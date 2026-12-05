@@ -17,7 +17,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 'latest'
 
       - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
@@ -25,11 +29,22 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
+      - name: Setup Android SDK (API 35)
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android SDK 35 platform & build-tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies with Bun
+        run: bun install --frozen-lockfile
 
       - name: Run TypeScript typecheck
-        run: npm run lint
+        run: bun run lint
 
       - name: Run core Level 1–20 release unit tests
         run: >-
@@ -44,16 +59,26 @@ jobs:
           src/game/adminPanelAndSecurity.test.ts
           src/game/threeLivesAndScenery.test.ts
 
-      - name: Build production web bundle & sync Capacitor Android
-        run: |
-          npm run build
-          npx cap sync android
+      - name: Build web bundle with Bun
+        run: bun run build
 
-      - name: Build installable Debug APK
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build Debug APK with Gradle
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Verify APK output exists and is non-empty
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "ERROR: Expected Debug APK not found or empty at $APK_PATH"
+            exit 1
+          fi
+          ls -lh "$APK_PATH"
 
       - name: Upload Swamp Ghost Debug APK artifact
         uses: actions/upload-artifact@v4
