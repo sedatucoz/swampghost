@@ -1,0 +1,287 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Authenticated player profile storing unique display username, aggregate Swamp Ghost game statistics across all 5 difficulties, independent XP and Coin balances, and caught counts for the 6 special ghosts (Levels 11-16). Contains zero PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Authentication user UID matching the document ID."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "description": "Unique display username chosen by the player."
+        },
+        "usernameLower": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$",
+          "description": "Normalized ASCII uniqueness key referencing /usernames/{usernameLower}."
+        },
+        "totalGames": {
+          "type": "integer",
+          "description": "Total completed games recorded for this player."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest single-run score across all difficulties."
+        },
+        "bestLevel": {
+          "type": "integer",
+          "description": "Highest level reached across all difficulties."
+        },
+        "bestCombo": {
+          "type": "integer",
+          "description": "Highest consecutive catch streak achieved."
+        },
+        "bestVeryEasy": {
+          "type": "integer",
+          "description": "Highest score achieved on Çok Kolay difficulty."
+        },
+        "bestEasy": {
+          "type": "integer",
+          "description": "Highest score achieved on Kolay difficulty."
+        },
+        "bestNormal": {
+          "type": "integer",
+          "description": "Highest score achieved on Normal difficulty."
+        },
+        "bestHard": {
+          "type": "integer",
+          "description": "Highest score achieved on Zor difficulty."
+        },
+        "bestMaster": {
+          "type": "integer",
+          "description": "Highest score achieved on Master difficulty."
+        },
+        "totalXp": {
+          "type": "integer",
+          "description": "Persistent cumulative XP earned across runs (5 XP normal, 30 XP Scholar Ghost)."
+        },
+        "totalCoins": {
+          "type": "integer",
+          "description": "Persistent cumulative Coins earned from Wealthy Ghost catches and tapped rare Gold Drops."
+        },
+        "extraLives": {
+          "type": "integer",
+          "description": "Available persistent extra lives collected from rare swamp Life Drops."
+        },
+        "totalLivesCollected": {
+          "type": "integer",
+          "description": "Lifetime cumulative extra lives collected from rare swamp Life Drops."
+        },
+        "caughtGiant": {
+          "type": "integer",
+          "description": "Total Dev Hayalet (Giant Ghost, Level 11+) catches."
+        },
+        "caughtScary": {
+          "type": "integer",
+          "description": "Total Korkunç Hayalet (Scary Ghost, Level 12+) catches."
+        },
+        "caughtScholar": {
+          "type": "integer",
+          "description": "Total Bilgin Hayalet (Scholar Ghost, Level 13+) catches."
+        },
+        "caughtFiery": {
+          "type": "integer",
+          "description": "Total Ateşli Hayalet (Fiery Ghost, Level 14+) catches."
+        },
+        "caughtPrankster": {
+          "type": "integer",
+          "description": "Total Şakacı Hayalet (Prankster Ghost, Level 15+) catches."
+        },
+        "caughtWealthy": {
+          "type": "integer",
+          "description": "Total Zengin Hayalet (Wealthy Ghost, Level 16+) catches."
+        },
+        "walletMigrated": {
+          "type": "boolean",
+          "description": "Terminal one-time lock indicating whether local guest XP/Coins were migrated to this account."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the player profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the player profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "usernameLower",
+        "totalGames",
+        "bestScore",
+        "bestLevel",
+        "bestCombo",
+        "bestVeryEasy",
+        "bestEasy",
+        "bestNormal",
+        "bestHard",
+        "bestMaster",
+        "totalXp",
+        "totalCoins",
+        "caughtGiant",
+        "caughtScary",
+        "caughtScholar",
+        "caughtFiery",
+        "caughtPrankster",
+        "caughtWealthy",
+        "walletMigrated",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Uniqueness lock mapping a normalized username key to its owning Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Owner Firebase Auth UID."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "description": "Original display username reserved by the owner."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the username was claimed."
+        }
+      },
+      "required": ["uid", "username", "createdAt"]
+    },
+    "LeaderboardScore": {
+      "title": "LeaderboardScore",
+      "description": "Server-validated public score entry keyed by unique game sessionId inside its difficulty-specific leaderboard collection. Contains zero PII.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique one-time game session identifier matching the document ID."
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Owner Firebase Auth UID."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "description": "Player display username shown on the leaderboard."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["very_easy", "easy", "normal", "hard", "master"],
+          "description": "Difficulty level played during this run."
+        },
+        "multiplier": {
+          "type": "number",
+          "description": "Difficulty score multiplier applied during this run (1.0, 1.25, 1.5, 2.0, or 3.0)."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Validated integer total score earned in this run."
+        },
+        "levelReached": {
+          "type": "integer",
+          "description": "Highest level reached during this run."
+        },
+        "maxCombo": {
+          "type": "integer",
+          "description": "Highest consecutive catch streak achieved during this run."
+        },
+        "caughtCount": {
+          "type": "integer",
+          "description": "Total ghosts caught during this run."
+        },
+        "durationSec": {
+          "type": "integer",
+          "description": "Validated gameplay duration in whole seconds."
+        },
+        "serverReceipt": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-f0-9]+$",
+          "description": "HMAC-SHA256 validation receipt issued by /api/session/validate."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the score was recorded."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the username display field was last synchronized."
+        }
+      },
+      "required": [
+        "sessionId",
+        "uid",
+        "username",
+        "difficulty",
+        "multiplier",
+        "score",
+        "levelReached",
+        "maxCombo",
+        "caughtCount",
+        "durationSec",
+        "serverReceipt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Owner-scoped player profiles storing unique username, aggregate stats, XP, Coins, and special ghost collection counts."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": { "$ref": "#/entities/UsernameReservation" },
+      "description": "Global username uniqueness locks keyed by normalized ASCII lowercase key."
+    },
+    "/scores_very_easy/{sessionId}": {
+      "schema": { "$ref": "#/entities/LeaderboardScore" },
+      "description": "Public leaderboard scores strictly for Çok Kolay (very_easy) difficulty."
+    },
+    "/scores_easy/{sessionId}": {
+      "schema": { "$ref": "#/entities/LeaderboardScore" },
+      "description": "Public leaderboard scores strictly for Kolay (easy) difficulty."
+    },
+    "/scores_normal/{sessionId}": {
+      "schema": { "$ref": "#/entities/LeaderboardScore" },
+      "description": "Public leaderboard scores strictly for Normal (normal) difficulty."
+    },
+    "/scores_hard/{sessionId}": {
+      "schema": { "$ref": "#/entities/LeaderboardScore" },
+      "description": "Public leaderboard scores strictly for Zor (hard) difficulty."
+    },
+    "/scores_master/{sessionId}": {
+      "schema": { "$ref": "#/entities/LeaderboardScore" },
+      "description": "Public leaderboard scores strictly for Master (master) difficulty."
+    }
+  }
+}

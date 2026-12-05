@@ -1,0 +1,2027 @@
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import { projectApproachPose } from '../game/approachMovement';
+import { swampAudio } from '../game/audio';
+import {
+  adminAddExp,
+  adminForceGhostEscape,
+  adminSetComboStreak,
+  adminSetDifficulty,
+  adminSetLevelExp,
+  adminTriggerLevelIntro,
+  advanceAdminBossToLowerBoundary,
+  createDefaultSeenGhostIntros,
+  createInitialState,
+  dismissNewGhostUnlock,
+  finishRound,
+  getGhostVisualBounds,
+  getHudSnapshot,
+  handlePointerTap,
+  isGhostTappable,
+  pauseGame,
+  resizeWorld,
+  resumeGame,
+  returnToTitle,
+  reviveFromGameOver,
+  setAdminBossHp,
+  setAdminSpeedMultiplier,
+  setDefeatedBosses,
+  setGameDifficulty,
+  setPointerPosition,
+  setSeenGhostIntros,
+  spawnAdminGhostBatch,
+  spawnAdminRegularGhost,
+  spawnBossForLevel,
+  spawnDropItem,
+  spawnRandomGhost,
+  startGame,
+  stepGame,
+} from '../game/engine';
+import { MAX_GAME_LEVEL } from '../game/levels';
+import { createDefaultDefeatedBossState, getCharacterDefinition } from '../game/characters';
+import {
+  DEFAULT_DIFFICULTY,
+  type DifficultyId,
+  getMaxEscapedGhosts,
+} from '../game/difficulty';
+import { preloadReferenceGhostSprites } from '../game/referenceGhostSprites';
+import { SwampSceneRenderer } from '../game/renderer';
+import { computeDepthScale, getSwampSpawnBounds } from '../game/spawnLayout';
+import {
+  resetSwampDeformationMesh,
+  sampleSwampMeshHorizonY,
+  stepSwampDeformationMesh,
+  triggerGlobalSwampDescent,
+} from '../game/swampDeformationMesh';
+import { buildSwampAttractors, resolveLiveGhostBaseY } from '../game/swampFlow';
+import type {
+  AdminGhostSpawnOptions,
+  AdminIntroTriggerRequest,
+  DefeatedBossState,
+  GameState,
+  GhostKind,
+  HudSnapshot,
+  PoolSurfaceState,
+  RunSummary,
+  SeenGhostIntrosState,
+  SpawnPoint,
+} from '../game/types';
+
+const DEFEATED_BOSSES_STORAGE_KEY = 'swamp-ghost-defeated-bosses-v1';
+const LEGACY_DEV_BOSS_KEY = 'swamp-ghost-dev-boss-defeated-v1';
+const SEEN_GHOST_INTROS_STORAGE_KEY = 'swamp-ghost-seen-intros-v1';
+
+function readPersistedDefeatedBosses(): DefeatedBossState {
+  const base = createDefaultDefeatedBossState();
+  try {
+    const raw = window.localStorage.getItem(DEFEATED_BOSSES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<DefeatedBossState> | null;
+      if (parsed && typeof parsed === 'object') {
+        base.rare = Boolean(parsed.rare);
+        base.giant = Boolean(parsed.giant);
+        base.angry_boss = Boolean(parsed.angry_boss);
+        base.poison_balloon = Boolean(parsed.poison_balloon);
+        base.swamp_monster = Boolean(parsed.swamp_monster);
+      }
+    }
+    if (window.localStorage.getItem(LEGACY_DEV_BOSS_KEY) === '1') {
+      base.giant = true;
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+  return base;
+}
+
+function writePersistedDefeatedBosses(defeated: DefeatedBossState): void {
+  try {
+    window.localStorage.setItem(DEFEATED_BOSSES_STORAGE_KEY, JSON.stringify(defeated));
+    if (defeated.giant) {
+      window.localStorage.setItem(LEGACY_DEV_BOSS_KEY, '1');
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+function readPersistedSeenGhostIntros(): SeenGhostIntrosState {
+  const base = createDefaultSeenGhostIntros();
+  try {
+    const raw = window.localStorage.getItem(SEEN_GHOST_INTROS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SeenGhostIntrosState> | null;
+      if (parsed && typeof parsed === 'object') {
+        base.normal = Boolean(parsed.normal);
+        base.small = Boolean(parsed.small);
+        base.approacher = Boolean(parsed.approacher);
+        base.tall = Boolean(parsed.tall);
+        base.fat = Boolean(parsed.fat);
+        base.scholar = Boolean(parsed.scholar);
+        base.scary = Boolean(parsed.scary);
+        base.fiery = Boolean(parsed.fiery);
+        base.prankster = Boolean(parsed.prankster);
+        base.wealthy = Boolean(parsed.wealthy);
+        base.level6 = Boolean(parsed.level6);
+        base.group11 = Boolean(parsed.group11);
+      }
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+  return base;
+}
+
+function writePersistedSeenGhostIntros(seen: SeenGhostIntrosState): void {
+  try {
+    window.localStorage.setItem(SEEN_GHOST_INTROS_STORAGE_KEY, JSON.stringify(seen));
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+export interface SwampCanvasHandle {
+  start: (difficulty?: DifficultyId) => void;
+  restart: (difficulty?: DifficultyId) => void;
+  startAdminLevel: (level: number, difficulty?: DifficultyId) => void;
+  spawnAdminRegularGhost: (kind: GhostKind, options?: AdminGhostSpawnOptions) => boolean;
+  spawnAdminGhostBatch: (kind: GhostKind, options?: AdminGhostSpawnOptions) => number;
+  setAdminSpeedMultiplier: (multiplier: number) => boolean;
+  setAdminBossHp: (hp: number) => boolean;
+  advanceAdminBossToLowerBoundary: () => boolean;
+  adminAddExp: (amount: number) => boolean;
+  adminSetLevelExp: (targetLevelXp: number) => boolean;
+  adminSetComboStreak: (streak: number) => boolean;
+  adminSetDifficulty: (difficulty: DifficultyId) => boolean;
+  adminTriggerLevelIntro: (req: AdminIntroTriggerRequest) => boolean;
+  adminForceGhostEscape: () => boolean;
+  dismissNewGhostUnlock: () => void;
+  revive: (mode: 'ad' | 'extra_life', consumeRunLife?: boolean) => boolean;
+  setDifficulty: (difficulty: DifficultyId) => void;
+  pause: () => void;
+  resume: () => void;
+  returnToTitle: () => void;
+}
+
+interface SwampCanvasProps {
+  initialBestScore: number;
+  initialDifficulty?: DifficultyId;
+  autostart: boolean;
+  initialLevel?: number;
+  onHudChange: (snapshot: HudSnapshot) => void;
+  onBestScoreChange: (bestScore: number) => void;
+  onRunFinished?: (summary: RunSummary) => void;
+  ref?: React.Ref<SwampCanvasHandle>;
+}
+
+declare global {
+  interface Window {
+    __SWAMP_GET_TARGETS__?: () => Array<{
+      x: number;
+      y: number;
+      kind: string;
+      mode: string;
+      scale: number;
+      isBoss?: boolean;
+      hp?: number;
+      maxHp?: number;
+    }>;
+    __SWAMP_SPAWN_CAST__?: () => number;
+    __SWAMP_SPAWN_MORPH_STAGES__?: () => number;
+    __SWAMP_SPAWN_CONVERGENCE_DEMO__?: (
+      nx?: number,
+      lifecycle?: 'bubbling' | 'rising' | 'hovering' | 'sinking',
+      phaseFrac?: number,
+      emergeProgress?: number,
+      depthFrac?: number
+    ) => number;
+    __SWAMP_SPAWN_MULTI_RETURN_DEMO__?: () => number;
+    __SWAMP_SPAWN_APPROACH_DEMO__?: (mode?: 'progression' | 'distant-gather') => number;
+    __SWAMP_SPAWN_MULTI_CROWD_DEMO__?: (
+      mode?: 'far-pair' | 'close-pair' | 'crowd-6' | 'align-20-75' | 'depth-pair' | 'staggered-depth'
+    ) => number;
+    __SWAMP_SPAWN_BOSS__?: (level?: number, advanceSec?: number) => number;
+    __SWAMP_PERSISTENT_DEMO__?: {
+      resetAndDescend: () => number;
+      addGhost: (
+        nx: number,
+        kind?: GhostKind,
+        depthT?: number
+      ) => { id: number; x: number; y: number; scale: number } | null;
+      addApproacher: (
+        nx?: number,
+        progress?: number
+      ) => { id: number; x: number; y: number; scale: number } | null;
+      clearAutoSpawn: () => void;
+    };
+    __SWAMP_GET_TOP_SURFACE__?: () => {
+      cols: number;
+      rows: number;
+      width: number;
+      height: number;
+      horizonY: number;
+      dispY: number[];
+      dispX: number[];
+      leftAnchorY: number;
+      rightAnchorY: number;
+      bottomMaxDisp: number;
+      persistentPhase: string;
+      globalDescentProgress: number;
+      globalDescentPx: number;
+      currentGlobalDropPx: number;
+      activeDeformationIds: number[];
+      ghosts: Array<{
+        id: number;
+        spawnX: number;
+        spawnY: number;
+        baseY: number;
+        sampledHorizonY: number;
+        errY: number;
+        scale: number;
+        kind: string;
+        lifecycle: string;
+      }>;
+    };
+    __SWAMP_END_ROUND__?: () => void;
+    __SWAMP_START_LEVEL__?: (level: number, difficulty?: DifficultyId) => number;
+    __SWAMP_SPAWN_NEW_CAST__?: () => number;
+    __SWAMP_SPAWN_KIND__?: (kind: GhostKind, nx?: number) => { id: number; x: number; y: number } | null;
+    __SWAMP_SPAWN_TEST_DROPS__?: () => Array<{
+      id: number;
+      kind: 'life' | 'gold';
+      x: number;
+      y: number;
+      amount: number;
+    }>;
+    __SWAMP_FORCE_ESCAPE_LIMIT__?: () => {
+      missedCount: number;
+      maxEscapedGhosts: number;
+      phase: string;
+    };
+    __SWAMP_GET_FLOATING_TEXTS__?: () => Array<{
+      text: string;
+      x: number;
+      y: number;
+      life: number;
+    }>;
+    __SWAMP_GET_STATE_SUMMARY__?: () => {
+      phase: string;
+      level: number;
+      levelXp: number;
+      levelRequiredXp: number;
+      score: number;
+      runXp: number;
+      runCoins: number;
+      missedCount: number;
+      maxEscapedGhosts: number;
+      lives: number;
+      maxLives: number;
+      streak: number;
+      isAdminTest: boolean;
+      defeatedBosses: DefeatedBossState;
+      seenGhostIntros: SeenGhostIntrosState;
+      shownLevelNoticesInRun: Record<number, boolean>;
+      newGhostUnlock: unknown;
+      levelIntro: unknown;
+      lastExpGain: unknown;
+      pendingGuaranteedIntro: { level: number; kind: string } | null;
+      guaranteedIntroSpawnedLevels: Record<number, boolean>;
+      boss: {
+        kind: string;
+        name: string;
+        hp: number;
+        maxHp: number;
+        approachProgress: number;
+        escapeTriggered: boolean;
+        escapeCount: number;
+        attackPhase: string;
+        attackCount: number;
+        attackWindup: number;
+        attackLunge: number;
+        reemergeDelay: number;
+        screenX: number;
+        screenY: number;
+        emergeProgress: number;
+      } | null;
+      ghosts: Array<{
+        id: number;
+        kind: string;
+        isBoss: boolean;
+        encounterCategory?: string;
+        hp: number;
+        maxHp: number;
+        lifecycle: string;
+        emergeProgress: number;
+        mirrored: boolean;
+      }>;
+    };
+    __SWAMP_ADVANCE_BOSS_TO_ESCAPE__?: () => boolean;
+  }
+}
+
+export function SwampCanvas({
+  initialBestScore,
+  initialDifficulty = DEFAULT_DIFFICULTY,
+  autostart,
+  initialLevel = 1,
+  onHudChange,
+  onBestScoreChange,
+  onRunFinished,
+  ref,
+}: SwampCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stateRef = useRef<GameState | null>(null);
+  const lastReportedRunIdRef = useRef<number>(0);
+
+  const onHudChangeRef = useRef(onHudChange);
+  const onBestScoreChangeRef = useRef(onBestScoreChange);
+  const onRunFinishedRef = useRef(onRunFinished);
+  onHudChangeRef.current = onHudChange;
+  onBestScoreChangeRef.current = onBestScoreChange;
+  onRunFinishedRef.current = onRunFinished;
+
+  const syncHudRef = useRef<() => void>(() => {});
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      start(difficulty?: DifficultyId) {
+        const st = stateRef.current;
+        if (!st) return;
+        swampAudio.unlock();
+        setDefeatedBosses(st, readPersistedDefeatedBosses());
+        setSeenGhostIntros(st, readPersistedSeenGhostIntros());
+        startGame(st, Math.random, 1, difficulty, false);
+        swampAudio.playStart();
+        document.body.dataset.state = st.phase;
+        bgCanvasRef.current?.focus();
+        syncHudRef.current();
+      },
+      restart(difficulty?: DifficultyId) {
+        const st = stateRef.current;
+        if (!st) return;
+        swampAudio.unlock();
+        setDefeatedBosses(st, readPersistedDefeatedBosses());
+        setSeenGhostIntros(st, readPersistedSeenGhostIntros());
+        startGame(st, Math.random, 1, difficulty, false);
+        swampAudio.playStart();
+        document.body.dataset.state = st.phase;
+        bgCanvasRef.current?.focus();
+        syncHudRef.current();
+      },
+      startAdminLevel(level: number, difficulty?: DifficultyId) {
+        const st = stateRef.current;
+        if (!st) return;
+        const safeLevel = Math.min(MAX_GAME_LEVEL, Math.max(1, Math.floor(level)));
+        swampAudio.unlock();
+        lastReportedRunIdRef.current = 0;
+        // Allow Admin Test Mode to inspect Level 1–5 & Level 11 intro cards without touching persisted player flags
+        setSeenGhostIntros(st, createDefaultSeenGhostIntros());
+        startGame(st, Math.random, safeLevel, difficulty, true);
+        swampAudio.playStart();
+        document.body.dataset.state = st.phase;
+        bgCanvasRef.current?.focus();
+        syncHudRef.current();
+      },
+      spawnAdminRegularGhost(kind: GhostKind, options?: AdminGhostSpawnOptions): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        if (!st.isAdminTest || (st.phase !== 'playing' && st.phase !== 'paused')) {
+          const fallbackLevel =
+            kind === 'rare'
+              ? 15
+              : kind === 'giant'
+              ? 25
+              : kind === 'angry_boss'
+              ? 35
+              : kind === 'poison_balloon'
+              ? 45
+              : 15;
+          lastReportedRunIdRef.current = 0;
+          setSeenGhostIntros(st, createDefaultSeenGhostIntros());
+          startGame(st, Math.random, fallbackLevel, st.difficulty, true);
+        }
+        if (st.phase === 'paused') {
+          resumeGame(st);
+        }
+        const spawned = spawnAdminRegularGhost(st, kind, Math.random, options);
+        if (spawned) {
+          document.body.dataset.state = st.phase;
+          bgCanvasRef.current?.focus();
+          syncHudRef.current();
+          return true;
+        }
+        return false;
+      },
+      spawnAdminGhostBatch(kind: GhostKind, options?: AdminGhostSpawnOptions): number {
+        const st = stateRef.current;
+        if (!st) return 0;
+        if (!st.isAdminTest || (st.phase !== 'playing' && st.phase !== 'paused')) {
+          const fallbackLevel =
+            kind === 'rare'
+              ? 15
+              : kind === 'giant'
+              ? 25
+              : kind === 'angry_boss'
+              ? 35
+              : kind === 'poison_balloon'
+              ? 45
+              : 15;
+          lastReportedRunIdRef.current = 0;
+          setSeenGhostIntros(st, createDefaultSeenGhostIntros());
+          startGame(st, Math.random, fallbackLevel, st.difficulty, true);
+        }
+        if (st.phase === 'paused') {
+          resumeGame(st);
+        }
+        const spawned = spawnAdminGhostBatch(st, kind, options, Math.random);
+        if (spawned.length > 0) {
+          document.body.dataset.state = st.phase;
+          bgCanvasRef.current?.focus();
+          syncHudRef.current();
+        }
+        return spawned.length;
+      },
+      setAdminSpeedMultiplier(multiplier: number): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        if (!st.isAdminTest || (st.phase !== 'playing' && st.phase !== 'paused')) {
+          lastReportedRunIdRef.current = 0;
+          setSeenGhostIntros(st, createDefaultSeenGhostIntros());
+          startGame(st, Math.random, st.level || 1, st.difficulty, true);
+        }
+        const ok = setAdminSpeedMultiplier(st, multiplier);
+        if (ok) {
+          syncHudRef.current();
+        }
+        return ok;
+      },
+      setAdminBossHp(hp: number): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        const ok = setAdminBossHp(st, hp);
+        if (ok) {
+          syncHudRef.current();
+        }
+        return ok;
+      },
+      advanceAdminBossToLowerBoundary(): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        const ok = advanceAdminBossToLowerBoundary(st);
+        if (ok) {
+          syncHudRef.current();
+        }
+        return ok;
+      },
+      adminAddExp(amount: number): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        if (!st.isAdminTest || (st.phase !== 'playing' && st.phase !== 'paused')) {
+          lastReportedRunIdRef.current = 0;
+          setSeenGhostIntros(st, createDefaultSeenGhostIntros());
+          startGame(st, Math.random, st.level || 1, st.difficulty, true);
+        }
+        const res = adminAddExp(st, amount);
+        if (res) {
+          if (res.leveledUpTo) {
+            swampAudio.playLevelUp();
+          }
+          document.body.dataset.state = st.phase;
+          syncHudRef.current();
+          return true;
+        }
+        return false;
+      },
+      adminSetLevelExp(targetLevelXp: number): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        if (!st.isAdminTest || (st.phase !== 'playing' && st.phase !== 'paused')) {
+          lastReportedRunIdRef.current = 0;
+          setSeenGhostIntros(st, createDefaultSeenGhostIntros());
+          startGame(st, Math.random, st.level || 1, st.difficulty, true);
+        }
+        const res = adminSetLevelExp(st, targetLevelXp);
+        if (res) {
+          if (res.leveledUpTo) {
+            swampAudio.playLevelUp();
+          }
+          document.body.dataset.state = st.phase;
+          syncHudRef.current();
+          return true;
+        }
+        return false;
+      },
+      adminSetComboStreak(streak: number): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        if (!st.isAdminTest || (st.phase !== 'playing' && st.phase !== 'paused')) {
+          lastReportedRunIdRef.current = 0;
+          setSeenGhostIntros(st, createDefaultSeenGhostIntros());
+          startGame(st, Math.random, st.level || 1, st.difficulty, true);
+        }
+        const ok = adminSetComboStreak(st, streak);
+        if (ok) {
+          syncHudRef.current();
+        }
+        return ok;
+      },
+      adminSetDifficulty(difficulty: DifficultyId): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        if (!st.isAdminTest || (st.phase !== 'playing' && st.phase !== 'paused')) {
+          lastReportedRunIdRef.current = 0;
+          setSeenGhostIntros(st, createDefaultSeenGhostIntros());
+          startGame(st, Math.random, st.level || 1, difficulty, true);
+          syncHudRef.current();
+          return true;
+        }
+        const ok = adminSetDifficulty(st, difficulty);
+        if (ok) {
+          syncHudRef.current();
+        }
+        return ok;
+      },
+      adminTriggerLevelIntro(req: AdminIntroTriggerRequest): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        if (!st.isAdminTest || (st.phase !== 'playing' && st.phase !== 'paused')) {
+          const startLvl =
+            req.variant === 'group_unlock'
+              ? 11
+              : req.variant === 'boss_intro' || req.variant === 'ghost_unlock' || req.variant === 'level_start'
+              ? req.level
+              : 1;
+          lastReportedRunIdRef.current = 0;
+          setSeenGhostIntros(st, createDefaultSeenGhostIntros());
+          startGame(st, Math.random, startLvl, st.difficulty, true);
+        }
+        if (st.phase === 'paused') {
+          resumeGame(st);
+        }
+        const notice = adminTriggerLevelIntro(st, req);
+        if (notice) {
+          document.body.dataset.state = st.phase;
+          syncHudRef.current();
+          return true;
+        }
+        return false;
+      },
+      adminForceGhostEscape(): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        if (!st.isAdminTest || (st.phase !== 'playing' && st.phase !== 'paused')) {
+          lastReportedRunIdRef.current = 0;
+          setSeenGhostIntros(st, createDefaultSeenGhostIntros());
+          startGame(st, Math.random, st.level || 1, st.difficulty, true);
+        }
+        if (st.phase === 'paused') {
+          resumeGame(st);
+        }
+        const res = adminForceGhostEscape(st, Math.random);
+        if (res) {
+          document.body.dataset.state = st.phase;
+          syncHudRef.current();
+          return res.escaped;
+        }
+        return false;
+      },
+      dismissNewGhostUnlock() {
+        const st = stateRef.current;
+        if (!st) return;
+        dismissNewGhostUnlock(st);
+        syncHudRef.current();
+      },
+      revive(mode: 'ad' | 'extra_life', consumeRunLife = false): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        const ok = reviveFromGameOver(st, mode, consumeRunLife);
+        if (!ok) return false;
+        // Allow subsequent final Game Over in the revived run to notify App.tsx once
+        lastReportedRunIdRef.current = 0;
+        swampAudio.unlock();
+        swampAudio.playRevive();
+        document.body.dataset.state = st.phase;
+        bgCanvasRef.current?.focus();
+        syncHudRef.current();
+        return true;
+      },
+      setDifficulty(difficulty: DifficultyId) {
+        const st = stateRef.current;
+        if (!st) return;
+        if (setGameDifficulty(st, difficulty)) {
+          syncHudRef.current();
+        }
+      },
+      pause() {
+        const st = stateRef.current;
+        if (!st) return;
+        pauseGame(st);
+        document.body.dataset.state = st.phase;
+        syncHudRef.current();
+      },
+      resume() {
+        const st = stateRef.current;
+        if (!st) return;
+        resumeGame(st);
+        document.body.dataset.state = st.phase;
+        bgCanvasRef.current?.focus();
+        syncHudRef.current();
+      },
+      returnToTitle() {
+        const st = stateRef.current;
+        if (!st) return;
+        returnToTitle(st);
+        document.body.dataset.state = st.phase;
+        syncHudRef.current();
+      },
+    }),
+    []
+  );
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const bgCanvas = bgCanvasRef.current;
+    const fxCanvas = fxCanvasRef.current;
+    if (!container || !bgCanvas || !fxCanvas) return;
+
+    const bgCtx = bgCanvas.getContext('2d', { alpha: false });
+    const fxCtx = fxCanvas.getContext('2d', { alpha: true });
+    if (!bgCtx || !fxCtx) return;
+
+    preloadReferenceGhostSprites();
+    const renderer = new SwampSceneRenderer();
+    const initialRect = container.getBoundingClientRect();
+    const initW = Math.max(320, Math.round(initialRect.width || window.innerWidth));
+    const initH = Math.max(300, Math.round(initialRect.height || window.innerHeight));
+
+    const gameState = createInitialState(initW, initH, initialBestScore, initialDifficulty);
+    setDefeatedBosses(gameState, readPersistedDefeatedBosses());
+    setSeenGhostIntros(gameState, readPersistedSeenGhostIntros());
+    stateRef.current = gameState;
+
+    if (autostart) {
+      startGame(gameState, Math.random, initialLevel, initialDifficulty);
+      if (!gameState.isAdminTest) {
+        writePersistedSeenGhostIntros(gameState.seenGhostIntros);
+      }
+    }
+
+    document.body.dataset.state = gameState.phase;
+    document.body.dataset.level = String(gameState.level);
+    document.body.dataset.difficulty = gameState.difficulty;
+
+    window.__SWAMP_GET_TARGETS__ = () => {
+      const results: Array<{
+        x: number;
+        y: number;
+        kind: string;
+        mode: string;
+        scale: number;
+        isBoss?: boolean;
+        hp?: number;
+        maxHp?: number;
+      }> = [];
+      for (let i = 0; i < gameState.ghosts.length; i++) {
+        const g = gameState.ghosts[i];
+        if (!isGhostTappable(g)) continue;
+        const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+        if (!sp) continue;
+        const b = getGhostVisualBounds(g, sp, gameState.swampMesh);
+        results.push({
+          x: Math.round(b.cx),
+          y: Math.round(b.hitCy),
+          kind: g.kind,
+          mode: g.movementMode,
+          scale: Number(sp.scale.toFixed(2)),
+          ...(g.isBoss && g.boss
+            ? { isBoss: true, hp: g.boss.hp, maxHp: g.boss.maxHp }
+            : g.maxHp > 1
+              ? { hp: g.hp, maxHp: g.maxHp }
+              : {}),
+        });
+      }
+      return results;
+    };
+
+    window.__SWAMP_SPAWN_CAST__ = () => {
+      gameState.ghosts = [];
+      gameState.spawnPoints = [];
+      gameState.poolSurfaces = [];
+      gameState.spawnCooldown = 99;
+      const horizonY = gameState.height * gameState.swampHorizonRatio;
+      const isNarrow = gameState.width < 560;
+      // Showcase all 6 core swamp ghosts cleanly separated on both desktop and mobile portrait
+      const cast: Array<{ kind: GhostKind; nx: number; dy: number; lane?: number }> = isNarrow
+        ? [
+            { kind: 'normal', nx: 0.18, dy: 44 },
+            { kind: 'small', nx: 0.50, dy: 38 },
+            { kind: 'tall', nx: 0.82, dy: 56 },
+            { kind: 'fat', nx: 0.20, dy: 218 },
+            { kind: 'approacher', nx: 0.52, dy: 222, lane: 0.18 },
+            { kind: 'rare', nx: 0.82, dy: 220 },
+          ]
+        : [
+            { kind: 'normal', nx: 0.10, dy: 58 },
+            { kind: 'small', nx: 0.25, dy: 48 },
+            { kind: 'tall', nx: 0.41, dy: 72 },
+            { kind: 'fat', nx: 0.58, dy: 64 },
+            { kind: 'approacher', nx: 0.74, dy: 62, lane: 0.72 },
+            { kind: 'rare', nx: 0.90, dy: 68 },
+          ];
+      for (const item of cast) {
+        const mode = item.kind === 'approacher' ? 'approach' : 'emerge';
+        const g = spawnRandomGhost(gameState, Math.random, false, item.kind, mode);
+        if (g) {
+          g.lifecycle = 'hovering';
+          g.phaseTime = 0;
+          g.phaseDuration = 12;
+          g.emergeProgress = 1;
+          g.scaleX = 1;
+          g.scaleY = 1;
+          g.opacity = 1;
+          const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+          if (sp) {
+            sp.x = gameState.width * item.nx;
+            sp.y = horizonY + item.dy;
+            sp.nx = item.nx;
+            sp.ny = sp.y / Math.max(1, gameState.height);
+            sp.scale = isNarrow ? 0.68 : 0.94;
+            sp.poolRadiusX = Math.round(58 * sp.scale);
+            sp.poolRadiusY = Math.round(18 * sp.scale);
+          }
+          if (g.movementMode === 'approach' && g.approach && sp) {
+            g.approach.lane = item.lane ?? 0.9;
+            g.approach.progress = isNarrow ? 0.68 : 0.46;
+            g.approach.duration = 99;
+            g.approach.screenX = sp.x;
+            g.approach.screenY = sp.y;
+            g.approach.perspectiveScale = isNarrow ? 0.78 : 0.94;
+            g.approach.wakeStrength = 0.72;
+          }
+          const surface = gameState.poolSurfaces.find((ps) => ps.spawnId === g.spawnId);
+          if (surface) {
+            surface.isApproaching = g.movementMode === 'approach';
+            surface.parting = 0.9;
+            surface.emergeProgress = 1;
+          }
+        }
+      }
+      return gameState.ghosts.length;
+    };
+
+    window.__SWAMP_SPAWN_MORPH_STAGES__ = () => {
+      gameState.ghosts = [];
+      gameState.spawnPoints = [];
+      gameState.poolSurfaces = [];
+      gameState.spawnCooldown = 99;
+      const horizonY = gameState.height * gameState.swampHorizonRatio;
+      const stages: Array<{
+        nx: number;
+        lifecycle: 'bubbling' | 'rising' | 'hovering' | 'sinking';
+        phaseFrac: number;
+        emergeProgress: number;
+      }> = [
+        // 1. Early bubbling: two oval eyes peek up FIRST out of gentle surface rise
+        { nx: 0.14, lifecycle: 'bubbling', phaseFrac: 0.24, emergeProgress: 0 },
+        // 2. Late bubbling: eyes rise smoothly upward with swelling #31364C mound
+        { nx: 0.32, lifecycle: 'bubbling', phaseFrac: 0.88, emergeProgress: 0 },
+        // 3. Mid rising: silhouette sculpts smoothly around rising oval eyes
+        { nx: 0.50, lifecycle: 'rising', phaseFrac: 0.18, emergeProgress: 0.42 },
+        // 4. Full hovering: complete swaying living-swamp ghost rooted in bog
+        { nx: 0.68, lifecycle: 'hovering', phaseFrac: 0.20, emergeProgress: 1.0 },
+        // 5. Sinking: eyes stay open and slip smoothly DOWN beneath the swamp waterline (y <= baseY)
+        { nx: 0.86, lifecycle: 'sinking', phaseFrac: 0.82, emergeProgress: 0.16 },
+      ];
+      for (const st of stages) {
+        const g = spawnRandomGhost(gameState, Math.random, false, 'normal', 'emerge');
+        if (g) {
+          g.lifecycle = st.lifecycle;
+          g.phaseDuration = 99;
+          g.phaseTime = 99 * st.phaseFrac;
+          g.emergeProgress = st.emergeProgress;
+          g.scaleX = 1;
+          g.scaleY = 1;
+          g.opacity = 1;
+          const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+          if (sp) {
+            sp.x = gameState.width * st.nx;
+            sp.y = horizonY + 36;
+            sp.nx = st.nx;
+            sp.ny = sp.y / Math.max(1, gameState.height);
+            sp.scale = gameState.width < 520 ? 0.68 : 0.95;
+            sp.poolRadiusX = Math.round(58 * sp.scale);
+            sp.poolRadiusY = Math.round(18 * sp.scale);
+          }
+        }
+      }
+      return gameState.ghosts.length;
+    };
+
+    window.__SWAMP_SPAWN_CONVERGENCE_DEMO__ = (
+      nx = 0.22,
+      lifecycle = 'rising',
+      phaseFrac = 0.55,
+      emergeProgress = 0.55,
+      depthFrac?: number
+    ) => {
+      gameState.ghosts = [];
+      gameState.spawnPoints = [];
+      gameState.poolSurfaces = [];
+      gameState.spawnCooldown = 99;
+      const horizonY = gameState.height * gameState.swampHorizonRatio;
+      const swampSpan = Math.max(60, gameState.height - horizonY - 46);
+      const g = spawnRandomGhost(gameState, Math.random, false, 'normal', 'emerge');
+      if (g) {
+        g.lifecycle = lifecycle;
+        g.phaseDuration = 99;
+        g.phaseTime = 99 * phaseFrac;
+        g.emergeProgress = emergeProgress;
+        g.scaleX = 1;
+        g.scaleY = 1;
+        g.opacity = 1;
+        const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+        if (sp) {
+          sp.x = gameState.width * nx;
+          sp.y =
+            depthFrac !== undefined
+              ? depthFrac > 1
+                ? Math.min(gameState.height - 32, horizonY + depthFrac)
+                : horizonY + Math.max(34, swampSpan * Math.max(0, Math.min(1, depthFrac)))
+              : horizonY + 34;
+          sp.nx = nx;
+          sp.ny = sp.y / Math.max(1, gameState.height);
+          sp.scale = gameState.width < 520 ? 0.84 : 0.98;
+          sp.poolRadiusX = Math.round(58 * sp.scale);
+          sp.poolRadiusY = Math.round(18 * sp.scale);
+        }
+      }
+      // Settle the 2D deformation mesh cleanly into the requested convergence stage
+      resetSwampDeformationMesh(
+        gameState.swampMesh,
+        gameState.width,
+        gameState.height,
+        horizonY
+      );
+      const spawnMap = new Map<number, SpawnPoint>(
+        gameState.spawnPoints.map((s) => [s.id, s])
+      );
+      const surfMap = new Map<number, PoolSurfaceState>(
+        gameState.poolSurfaces.map((s) => [s.spawnId, s])
+      );
+      const attractors = buildSwampAttractors(
+        gameState.ghosts,
+        spawnMap,
+        surfMap,
+        gameState.height,
+        horizonY,
+        gameState.width
+      );
+      for (let step = 0; step < 24; step++) {
+        stepSwampDeformationMesh(
+          gameState.swampMesh,
+          gameState.width,
+          gameState.height,
+          horizonY,
+          step * 0.025,
+          0.025,
+          attractors
+        );
+      }
+      gameState.timeRemaining = Math.max(gameState.timeRemaining, 25);
+      return gameState.ghosts.length;
+    };
+
+    window.__SWAMP_SPAWN_MULTI_RETURN_DEMO__ = () => {
+      gameState.ghosts = [];
+      gameState.spawnPoints = [];
+      gameState.poolSurfaces = [];
+      gameState.spawnCooldown = 99;
+      gameState.timeRemaining = Math.max(gameState.timeRemaining, 25);
+      const horizonY = gameState.height * gameState.swampHorizonRatio;
+
+      const left = spawnRandomGhost(gameState, Math.random, false, 'normal', 'emerge');
+      if (left) {
+        left.lifecycle = 'hovering';
+        left.phaseDuration = 12;
+        left.phaseTime = 0.2;
+        left.emergeProgress = 1.0;
+        const spL = gameState.spawnPoints.find((s) => s.id === left.spawnId);
+        if (spL) {
+          spL.x = gameState.width * 0.26;
+          spL.y = horizonY + 34;
+          spL.nx = 0.26;
+          spL.ny = spL.y / Math.max(1, gameState.height);
+          spL.scale = gameState.width < 520 ? 0.78 : 0.96;
+          spL.poolRadiusX = Math.round(58 * spL.scale);
+          spL.poolRadiusY = Math.round(18 * spL.scale);
+        }
+      }
+
+      const right = spawnRandomGhost(gameState, Math.random, false, 'tall', 'emerge');
+      if (right) {
+        right.lifecycle = 'rising';
+        right.phaseDuration = 4.5;
+        right.phaseTime = 2.4;
+        right.emergeProgress = 0.62;
+        const spR = gameState.spawnPoints.find((s) => s.id === right.spawnId);
+        if (spR) {
+          spR.x = gameState.width * 0.75;
+          spR.y = horizonY + 36;
+          spR.nx = 0.75;
+          spR.ny = spR.y / Math.max(1, gameState.height);
+          spR.scale = gameState.width < 520 ? 0.78 : 0.96;
+          spR.poolRadiusX = Math.round(58 * spR.scale);
+          spR.poolRadiusY = Math.round(18 * spR.scale);
+        }
+      }
+
+      resetSwampDeformationMesh(gameState.swampMesh, gameState.width, gameState.height, horizonY);
+      const spawnMap = new Map<number, SpawnPoint>(gameState.spawnPoints.map((s) => [s.id, s]));
+      const surfMap = new Map<number, PoolSurfaceState>(gameState.poolSurfaces.map((s) => [s.spawnId, s]));
+      const attractors = buildSwampAttractors(gameState.ghosts, spawnMap, surfMap, gameState.height, horizonY, gameState.width);
+      for (let step = 0; step < 24; step++) {
+        stepSwampDeformationMesh(gameState.swampMesh, gameState.width, gameState.height, horizonY, step * 0.025, 0.025, attractors);
+      }
+      return gameState.ghosts.length;
+    };
+
+    window.__SWAMP_SPAWN_APPROACH_DEMO__ = (mode = 'progression') => {
+      gameState.ghosts = [];
+      gameState.spawnPoints = [];
+      gameState.poolSurfaces = [];
+      gameState.spawnCooldown = 99;
+
+      if (mode === 'distant-gather') {
+        const g = spawnRandomGhost(gameState, Math.random, false, 'approacher', 'approach');
+        if (g && g.approach) {
+          g.lifecycle = 'rising';
+          g.emergeProgress = 0.85;
+          g.approach.lane = -0.24;
+          g.approach.startDepthJitter = 0.15;
+          g.approach.progress = 0.04;
+          g.approach.duration = 12;
+          const originProj = projectApproachPose(
+            { ...g.approach, progress: 0 },
+            gameState.width,
+            gameState.height,
+            0
+          );
+          const proj = projectApproachPose(g.approach, gameState.width, gameState.height, g.age);
+          g.approach.originX = originProj.screenX;
+          g.approach.originY = originProj.screenY;
+          g.approach.screenX = proj.screenX;
+          g.approach.screenY = proj.screenY;
+          g.approach.perspectiveScale = proj.perspectiveScale;
+          g.approach.depthCurve = proj.depthCurve;
+          g.approach.depthProminence = proj.depthProminence;
+          g.approach.apparentSpeed = proj.apparentSpeed;
+          g.approach.wakeStrength = 0.34;
+          g.opacity = proj.edgeOpacity;
+          const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+          if (sp) {
+            sp.x = proj.screenX;
+            sp.y = proj.screenY;
+            sp.scale = proj.worldScale;
+            sp.poolRadiusX = Math.round(58 * proj.worldScale);
+            sp.poolRadiusY = Math.round(18 * proj.worldScale);
+          }
+          const surface = gameState.poolSurfaces.find((ps) => ps.spawnId === g.spawnId);
+          if (surface) {
+            surface.isApproaching = true;
+            surface.parting = 0.52;
+            surface.emergeProgress = 0.85;
+          }
+        }
+      } else {
+        const approachSpecs: Array<{ kind: GhostKind; progress: number; lane: number }> = [
+          { kind: 'normal', progress: 0.06, lane: -0.46 },
+          { kind: 'tall', progress: 0.54, lane: 0.38 },
+          { kind: 'approacher', progress: 0.90, lane: -0.22 },
+        ];
+        for (const spec of approachSpecs) {
+          const g = spawnRandomGhost(gameState, Math.random, false, spec.kind, 'approach');
+          if (g && g.approach) {
+            g.lifecycle = 'hovering';
+            g.emergeProgress = 1;
+            g.approach.progress = spec.progress;
+            g.approach.lane = spec.lane;
+            g.approach.startDepthJitter = 0.2;
+            g.approach.duration = 9;
+            const originProj = projectApproachPose(
+              { ...g.approach, progress: 0 },
+              gameState.width,
+              gameState.height,
+              0
+            );
+            const proj = projectApproachPose(g.approach, gameState.width, gameState.height, g.age);
+            g.approach.originX = originProj.screenX;
+            g.approach.originY = originProj.screenY;
+            g.approach.screenX = proj.screenX;
+            g.approach.screenY = proj.screenY;
+            g.approach.perspectiveScale = proj.perspectiveScale;
+            g.approach.depthCurve = proj.depthCurve;
+            g.approach.depthProminence = proj.depthProminence;
+            g.approach.apparentSpeed = proj.apparentSpeed;
+            g.approach.wakeStrength = Math.min(1, 0.30 + proj.depthCurve * 0.70);
+            g.opacity = proj.edgeOpacity;
+            const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+            if (sp) {
+              sp.x = proj.screenX;
+              sp.y = proj.screenY;
+              sp.scale = proj.worldScale;
+              sp.poolRadiusX = Math.round(58 * proj.worldScale);
+              sp.poolRadiusY = Math.round(18 * proj.worldScale);
+            }
+            const surface = gameState.poolSurfaces.find((ps) => ps.spawnId === g.spawnId);
+            if (surface) {
+              surface.isApproaching = true;
+              surface.parting = g.approach.wakeStrength;
+              surface.emergeProgress = 1;
+            }
+          }
+        }
+
+        const emergeKinds: GhostKind[] = ['fat', 'rare'];
+        for (const kind of emergeKinds) {
+          const g = spawnRandomGhost(gameState, Math.random, false, kind, 'emerge');
+          if (g) {
+            g.lifecycle = 'hovering';
+            g.phaseTime = 0;
+            g.phaseDuration = 12;
+            g.emergeProgress = 1;
+            const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+            if (sp) {
+              const horizonY = gameState.height * gameState.swampHorizonRatio;
+              sp.x = gameState.width * (kind === 'fat' ? 0.16 : 0.82);
+              sp.y = horizonY + 40;
+              sp.scale = gameState.width < 520 ? 0.76 : 0.94;
+              sp.poolRadiusX = Math.round(58 * sp.scale);
+              sp.poolRadiusY = Math.round(18 * sp.scale);
+            }
+            const surface = gameState.poolSurfaces.find((ps) => ps.spawnId === g.spawnId);
+            if (surface) {
+              surface.parting = 0.92;
+              surface.emergeProgress = 1;
+            }
+          }
+        }
+      }
+
+      gameState.timeRemaining = Math.max(gameState.timeRemaining, 25);
+      const horizonY = gameState.height * gameState.swampHorizonRatio;
+      resetSwampDeformationMesh(gameState.swampMesh, gameState.width, gameState.height, horizonY);
+      const spawnMap = new Map<number, SpawnPoint>(gameState.spawnPoints.map((s) => [s.id, s]));
+      const surfMap = new Map<number, PoolSurfaceState>(gameState.poolSurfaces.map((s) => [s.spawnId, s]));
+      const attractors = buildSwampAttractors(gameState.ghosts, spawnMap, surfMap, gameState.height, horizonY, gameState.width);
+      for (let step = 0; step < 26; step++) {
+        stepSwampDeformationMesh(
+          gameState.swampMesh,
+          gameState.width,
+          gameState.height,
+          horizonY,
+          step * 0.025,
+          0.025,
+          attractors
+        );
+      }
+      return gameState.ghosts.length;
+    };
+
+    window.__SWAMP_SPAWN_MULTI_CROWD_DEMO__ = (mode = 'far-pair') => {
+      gameState.ghosts = [];
+      gameState.spawnPoints = [];
+      gameState.poolSurfaces = [];
+      gameState.spawnCooldown = 99;
+      gameState.timeRemaining = Math.max(gameState.timeRemaining, 25);
+      const horizonY = gameState.height * gameState.swampHorizonRatio;
+      const mobileScale = gameState.width < 520 ? 0.68 : 0.94;
+
+      const specs: Array<{
+        kind: GhostKind;
+        nx: number;
+        dy: number;
+        lifecycle: 'bubbling' | 'rising' | 'hovering';
+        emerge: number;
+        phaseFrac?: number;
+      }> =
+        mode === 'close-pair'
+          ? [
+              { kind: 'normal', nx: 0.43, dy: 34, lifecycle: 'hovering', emerge: 1.0 },
+              { kind: 'tall', nx: 0.56, dy: 38, lifecycle: 'hovering', emerge: 1.0 },
+            ]
+          : mode === 'crowd-6'
+            ? [
+                { kind: 'rare', nx: 0.14, dy: 32, lifecycle: 'rising', emerge: 0.72 },
+                { kind: 'normal', nx: 0.28, dy: 36, lifecycle: 'hovering', emerge: 1.0 },
+                { kind: 'small', nx: 0.41, dy: 28, lifecycle: 'hovering', emerge: 1.0 },
+                { kind: 'fat', nx: 0.56, dy: 44, lifecycle: 'hovering', emerge: 1.0 },
+                { kind: 'tall', nx: 0.72, dy: 38, lifecycle: 'rising', emerge: 0.85 },
+                { kind: 'normal', nx: 0.86, dy: 34, lifecycle: 'hovering', emerge: 1.0 },
+              ]
+          : mode === 'align-20-75'
+            ? [
+                { kind: 'normal', nx: 0.20, dy: 34, lifecycle: 'hovering', emerge: 1.0 },
+                { kind: 'tall', nx: 0.75, dy: 34, lifecycle: 'hovering', emerge: 1.0 },
+              ]
+          : mode === 'depth-pair'
+            ? [
+                { kind: 'normal', nx: 0.22, dy: 110, lifecycle: 'hovering', emerge: 1.0 },
+                { kind: 'tall', nx: 0.76, dy: 280, lifecycle: 'hovering', emerge: 1.0 },
+              ]
+          : mode === 'staggered-depth'
+            ? [
+                { kind: 'normal', nx: 0.26, dy: 170, lifecycle: 'rising', emerge: 0.72 },
+                { kind: 'fat', nx: 0.76, dy: 260, lifecycle: 'bubbling', emerge: 0.0, phaseFrac: 0.72 },
+              ]
+          : [
+              { kind: 'tall', nx: 0.21, dy: 36, lifecycle: 'hovering', emerge: 1.0 },
+              { kind: 'fat', nx: 0.79, dy: 40, lifecycle: 'hovering', emerge: 1.0 },
+            ];
+
+      for (const item of specs) {
+        const g = spawnRandomGhost(gameState, Math.random, false, item.kind, 'emerge');
+        if (g) {
+          g.lifecycle = item.lifecycle;
+          g.phaseDuration = 12;
+          g.phaseTime =
+            item.phaseFrac !== undefined
+              ? 12 * item.phaseFrac
+              : item.lifecycle === 'rising'
+                ? 12 * item.emerge
+                : 0.2;
+          g.emergeProgress = item.emerge;
+          g.scaleX = 1;
+          g.scaleY = 1;
+          g.opacity = 1;
+          const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+          if (sp) {
+            sp.x = gameState.width * item.nx;
+            sp.y = Math.min(gameState.height - 32, horizonY + item.dy);
+            sp.nx = item.nx;
+            sp.ny = sp.y / Math.max(1, gameState.height);
+            sp.scale = mode === 'crowd-6' && gameState.width < 520 ? 0.56 : mobileScale;
+            sp.poolRadiusX = Math.round(58 * sp.scale);
+            sp.poolRadiusY = Math.round(18 * sp.scale);
+          }
+          const surface = gameState.poolSurfaces.find((ps) => ps.spawnId === g.spawnId);
+          if (surface) {
+            surface.parting = 0.9;
+            surface.emergeProgress = item.emerge;
+          }
+        }
+      }
+
+      resetSwampDeformationMesh(gameState.swampMesh, gameState.width, gameState.height, horizonY);
+      const spawnMap = new Map<number, SpawnPoint>(gameState.spawnPoints.map((s) => [s.id, s]));
+      const surfMap = new Map<number, PoolSurfaceState>(
+        gameState.poolSurfaces.map((s) => [s.spawnId, s])
+      );
+      const attractors = buildSwampAttractors(
+        gameState.ghosts,
+        spawnMap,
+        surfMap,
+        gameState.height,
+        horizonY,
+        gameState.width
+      );
+      for (let step = 0; step < 26; step++) {
+        stepSwampDeformationMesh(
+          gameState.swampMesh,
+          gameState.width,
+          gameState.height,
+          horizonY,
+          step * 0.025,
+          0.025,
+          attractors
+        );
+      }
+      return gameState.ghosts.length;
+    };
+
+    window.__SWAMP_SPAWN_BOSS__ = (level = 10, advanceSec = 0) => {
+      startGame(gameState, Math.random, level);
+      if (!gameState.ghosts.some((g) => g.isBoss)) {
+        spawnBossForLevel(gameState, Math.random);
+      }
+      if (advanceSec > 0) {
+        const steps = Math.min(400, Math.ceil(advanceSec / 0.04));
+        for (let i = 0; i < steps; i++) {
+          stepGame(gameState, 0.04, Math.random);
+        }
+      }
+      syncHud(true);
+      return gameState.ghosts.length;
+    };
+
+    window.__SWAMP_PERSISTENT_DEMO__ = {
+      resetAndDescend() {
+        gameState.phase = 'playing';
+        gameState.ghosts = [];
+        gameState.spawnPoints = [];
+        gameState.poolSurfaces = [];
+        gameState.spawnCooldown = 999;
+        gameState.timeRemaining = Math.max(gameState.timeRemaining, 45);
+        const horizonY = gameState.height * gameState.swampHorizonRatio;
+        resetSwampDeformationMesh(gameState.swampMesh, gameState.width, gameState.height, horizonY);
+        triggerGlobalSwampDescent(gameState.swampMesh);
+        return gameState.swampMesh.persistentSurface.globalDescentProgress;
+      },
+      addGhost(nx: number, kind: GhostKind = 'normal', depthT = 0.25) {
+        gameState.spawnCooldown = 999;
+        gameState.timeRemaining = Math.max(gameState.timeRemaining, 60);
+        const g = spawnRandomGhost(gameState, Math.random, false, kind, 'emerge');
+        if (!g) return null;
+        g.lifecycle = 'hovering';
+        g.phaseTime = 0;
+        g.phaseDuration = 60;
+        g.emergeProgress = 1;
+        g.scaleX = 1;
+        g.scaleY = 1;
+        g.opacity = 1;
+        const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+        if (sp) {
+          const bounds = getSwampSpawnBounds(gameState.width, gameState.height, false);
+          const dt = Math.max(0, Math.min(1, depthT));
+          sp.x = gameState.width * nx;
+          sp.y = bounds.minY + dt * (bounds.maxY - bounds.minY);
+          sp.nx = nx;
+          sp.ny = sp.y / Math.max(1, gameState.height);
+          sp.row = dt < 0.33 ? 0 : dt < 0.67 ? 1 : 2;
+          sp.scale = bounds.responsiveBase * computeDepthScale(dt);
+          sp.poolRadiusX = Math.round(58 * sp.scale);
+          sp.poolRadiusY = Math.round(18 * sp.scale);
+        }
+        return sp ? { id: g.id, x: sp.x, y: sp.y, scale: sp.scale } : null;
+      },
+      addApproacher(nx = 0.5, progress = 0.35) {
+        gameState.spawnCooldown = 999;
+        gameState.timeRemaining = Math.max(gameState.timeRemaining, 60);
+        const g = spawnRandomGhost(gameState, Math.random, false, 'approacher', 'approach');
+        if (!g || !g.approach) return null;
+        g.lifecycle = 'hovering';
+        g.phaseTime = 0;
+        g.phaseDuration = 20;
+        g.emergeProgress = 1;
+        g.opacity = 1;
+        g.approach.lane = Math.max(-0.85, Math.min(0.85, (nx - 0.5) * 1.9));
+        g.approach.progress = Math.max(0.05, Math.min(0.95, progress));
+        const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+        if (sp) {
+          const proj = projectApproachPose(
+            g.approach,
+            gameState.width,
+            gameState.height,
+            0.5
+          );
+          sp.x = proj.screenX;
+          sp.y = proj.screenY;
+          sp.nx = proj.screenX / Math.max(1, gameState.width);
+          sp.ny = proj.screenY / Math.max(1, gameState.height);
+          sp.scale = proj.worldScale;
+          sp.poolRadiusX = Math.round(58 * proj.worldScale);
+          sp.poolRadiusY = Math.round(18 * proj.worldScale);
+          g.approach.perspectiveScale = proj.perspectiveScale;
+          g.approach.depthCurve = proj.depthCurve;
+          g.approach.depthProminence = proj.depthProminence;
+        }
+        return sp ? { id: g.id, x: sp.x, y: sp.y, scale: sp.scale } : null;
+      },
+      clearAutoSpawn() {
+        gameState.spawnCooldown = 999;
+      },
+    };
+
+    window.__SWAMP_GET_TOP_SURFACE__ = () => {
+      const m = gameState.swampMesh;
+      const ps = m.persistentSurface;
+      const dispY: number[] = [];
+      const dispX: number[] = [];
+      for (let c = 0; c < m.cols; c++) {
+        dispY.push(Number(m.dispY[c].toFixed(2)));
+        dispX.push(Number(m.dispX[c].toFixed(2)));
+      }
+      let bottomMaxDisp = 0;
+      const botOff = (m.rows - 1) * m.cols;
+      for (let c = 0; c < m.cols; c++) {
+        bottomMaxDisp = Math.max(
+          bottomMaxDisp,
+          Math.abs(m.dispX[botOff + c]),
+          Math.abs(m.dispY[botOff + c])
+        );
+      }
+      const ghosts: Array<{
+        id: number;
+        spawnX: number;
+        spawnY: number;
+        baseY: number;
+        sampledHorizonY: number;
+        errY: number;
+        scale: number;
+        kind: string;
+        lifecycle: string;
+      }> = [];
+      for (const g of gameState.ghosts) {
+        const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+        if (sp) {
+          const def = getCharacterDefinition(g.kind);
+          const fullH =
+            172 * sp.scale * def.heightScale * Math.min(1.14, Math.max(0.98, def.riseHeightFactor));
+          const baseY = resolveLiveGhostBaseY(sp, g.movementMode, m, Boolean(g.isBoss), fullH);
+          const sampledHorizonY = sampleSwampMeshHorizonY(m, sp.x);
+          ghosts.push({
+            id: g.id,
+            spawnX: Number(sp.x.toFixed(2)),
+            spawnY: Number(sp.y.toFixed(2)),
+            baseY: Number(baseY.toFixed(2)),
+            sampledHorizonY: Number(sampledHorizonY.toFixed(2)),
+            errY: Number((sampledHorizonY - baseY).toFixed(2)),
+            scale: Number(sp.scale.toFixed(3)),
+            kind: g.kind,
+            lifecycle: g.lifecycle,
+          });
+        }
+      }
+      return {
+        cols: m.cols,
+        rows: m.rows,
+        width: m.width,
+        height: m.height,
+        horizonY: m.horizonY,
+        dispY,
+        dispX,
+        leftAnchorY: m.dispY[0],
+        rightAnchorY: m.dispY[m.cols - 1],
+        bottomMaxDisp,
+        persistentPhase: ps.phase,
+        globalDescentProgress: Number(ps.globalDescentProgress.toFixed(3)),
+        globalDescentPx: Number(ps.globalDescentPx.toFixed(2)),
+        currentGlobalDropPx: Number(ps.currentGlobalDropPx.toFixed(2)),
+        activeDeformationIds: Array.from(ps.deformations.keys()),
+        ghosts,
+      };
+    };
+
+    const notifyRunFinishedOnce = () => {
+      const summary = gameState.summary;
+      if (summary && summary.runId !== lastReportedRunIdRef.current) {
+        lastReportedRunIdRef.current = summary.runId;
+        onRunFinishedRef.current?.(summary);
+      }
+    };
+
+    window.__SWAMP_END_ROUND__ = () => {
+      finishRound(gameState);
+      syncHud(true);
+      notifyRunFinishedOnce();
+    };
+
+    window.__SWAMP_START_LEVEL__ = (level: number, difficulty?: DifficultyId) => {
+      startGame(gameState, Math.random, Math.max(1, Math.floor(level)), difficulty);
+      document.body.dataset.state = gameState.phase;
+      syncHud(true);
+      return gameState.level;
+    };
+
+    window.__SWAMP_SPAWN_NEW_CAST__ = () => {
+      gameState.phase = 'playing';
+      gameState.ghosts = [];
+      gameState.spawnPoints = [];
+      gameState.poolSurfaces = [];
+      gameState.spawnCooldown = 99;
+      gameState.timeRemaining = Math.max(gameState.timeRemaining, 45);
+      const horizonY = gameState.height * gameState.swampHorizonRatio;
+      const isNarrow = gameState.width < 560;
+      const cast: Array<{ kind: GhostKind; nx: number; dy: number }> = isNarrow
+        ? [
+            { kind: 'giant', nx: 0.2, dy: 52 },
+            { kind: 'scary', nx: 0.5, dy: 46 },
+            { kind: 'scholar', nx: 0.8, dy: 48 },
+            { kind: 'fiery', nx: 0.22, dy: 210 },
+            { kind: 'prankster', nx: 0.5, dy: 205 },
+            { kind: 'wealthy', nx: 0.78, dy: 212 },
+          ]
+        : [
+            { kind: 'giant', nx: 0.1, dy: 56 },
+            { kind: 'scary', nx: 0.26, dy: 48 },
+            { kind: 'scholar', nx: 0.42, dy: 44 },
+            { kind: 'fiery', nx: 0.58, dy: 46 },
+            { kind: 'prankster', nx: 0.74, dy: 44 },
+            { kind: 'wealthy', nx: 0.9, dy: 52 },
+          ];
+      for (const item of cast) {
+        const g = spawnRandomGhost(gameState, Math.random, false, item.kind, 'emerge');
+        if (g) {
+          g.lifecycle = 'hovering';
+          g.phaseTime = 0;
+          g.phaseDuration = 20;
+          g.emergeProgress = 1;
+          g.scaleX = 1;
+          g.scaleY = 1;
+          g.opacity = 1;
+          if (item.kind === 'prankster') {
+            g.prankStage = 'real';
+          }
+          const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+          if (sp) {
+            sp.x = gameState.width * item.nx;
+            sp.y = horizonY + item.dy;
+            sp.nx = item.nx;
+            sp.ny = sp.y / Math.max(1, gameState.height);
+            sp.scale = isNarrow ? 0.62 : 0.86;
+            sp.poolRadiusX = Math.round(58 * sp.scale);
+            sp.poolRadiusY = Math.round(18 * sp.scale);
+          }
+          const surface = gameState.poolSurfaces.find((ps) => ps.spawnId === g.spawnId);
+          if (surface) {
+            surface.parting = 0.9;
+            surface.emergeProgress = 1;
+          }
+        }
+      }
+      syncHud(true);
+      return gameState.ghosts.length;
+    };
+
+    window.__SWAMP_SPAWN_KIND__ = (kind: GhostKind, nx = 0.5) => {
+      gameState.phase = 'playing';
+      gameState.spawnCooldown = 99;
+      gameState.timeRemaining = Math.max(gameState.timeRemaining, 45);
+      const horizonY = gameState.height * gameState.swampHorizonRatio;
+      const g = spawnRandomGhost(gameState, Math.random, false, kind, 'emerge');
+      if (!g) return null;
+      g.lifecycle = 'hovering';
+      g.phaseTime = 0;
+      g.phaseDuration = 20;
+      g.emergeProgress = 1;
+      g.scaleX = 1;
+      g.scaleY = 1;
+      g.opacity = 1;
+      const sp = gameState.spawnPoints.find((s) => s.id === g.spawnId);
+      if (sp) {
+        sp.x = gameState.width * nx;
+        sp.y = horizonY + 52;
+        sp.nx = nx;
+        sp.ny = sp.y / Math.max(1, gameState.height);
+        sp.scale = gameState.width < 560 ? 0.72 : 0.92;
+        sp.poolRadiusX = Math.round(58 * sp.scale);
+        sp.poolRadiusY = Math.round(18 * sp.scale);
+      }
+      syncHud(true);
+      return sp ? { id: g.id, x: Math.round(sp.x), y: Math.round(sp.y) } : null;
+    };
+
+    window.__SWAMP_SPAWN_TEST_DROPS__ = () => {
+      if (gameState.phase !== 'playing') {
+        startGame(gameState, Math.random, gameState.level, gameState.difficulty);
+      }
+      gameState.ghosts = [];
+      gameState.spawnPoints = [];
+      gameState.poolSurfaces = [];
+      gameState.spawnCooldown = 99;
+      const horizonY = gameState.height * gameState.swampHorizonRatio;
+      const dropY = Math.min(gameState.height - 90, horizonY + 130);
+      const lifeDrop = spawnDropItem(gameState, 'life', gameState.width * 0.36, dropY, 1, 90001);
+      const goldDrop = spawnDropItem(gameState, 'gold', gameState.width * 0.64, dropY, 3, 90002);
+      syncHud(true);
+      return [
+        {
+          id: lifeDrop.id,
+          kind: lifeDrop.kind,
+          x: Math.round(lifeDrop.x),
+          y: Math.round(lifeDrop.y),
+          amount: lifeDrop.amount,
+        },
+        {
+          id: goldDrop.id,
+          kind: goldDrop.kind,
+          x: Math.round(goldDrop.x),
+          y: Math.round(goldDrop.y),
+          amount: goldDrop.amount,
+        },
+      ];
+    };
+
+    window.__SWAMP_FORCE_ESCAPE_LIMIT__ = () => {
+      const limit = getMaxEscapedGhosts(gameState.difficulty);
+      gameState.lives = 0;
+      gameState.missedCount = limit;
+      finishRound(gameState, 'escaped_limit');
+      gameState.missedCount = 0;
+      syncHud(true);
+      notifyRunFinishedOnce();
+      return {
+        missedCount: gameState.missedCount,
+        maxEscapedGhosts: limit,
+        phase: gameState.phase,
+      };
+    };
+
+    window.__SWAMP_GET_FLOATING_TEXTS__ = () =>
+      gameState.floatingTexts
+        .filter((ft) => ft.active)
+        .map((ft) => ({
+          text: ft.text,
+          x: Math.round(ft.x),
+          y: Math.round(ft.y),
+          life: Number(ft.life.toFixed(3)),
+        }));
+
+    window.__SWAMP_GET_STATE_SUMMARY__ = () => {
+      const activeBoss = gameState.ghosts.find((g) => g.isBoss && g.boss);
+      return {
+        phase: gameState.phase,
+        level: gameState.level,
+        levelXp: gameState.levelXp,
+        levelRequiredXp: gameState.levelRequiredXp,
+        score: gameState.score,
+        runXp: gameState.runXp,
+        runCoins: gameState.runCoins,
+        missedCount: gameState.missedCount,
+        maxEscapedGhosts: gameState.maxEscapedGhosts,
+        lives: gameState.lives,
+        maxLives: gameState.maxLives,
+        streak: gameState.streak,
+        isAdminTest: gameState.isAdminTest,
+        defeatedBosses: { ...gameState.defeatedBosses },
+        seenGhostIntros: { ...gameState.seenGhostIntros },
+        shownLevelNoticesInRun: { ...gameState.shownLevelNoticesInRun },
+        newGhostUnlock: gameState.newGhostUnlockInfo,
+        levelIntro: gameState.levelIntroInfo,
+        lastExpGain: gameState.lastExpGain,
+        pendingGuaranteedIntro: gameState.pendingGuaranteedIntro
+          ? { ...gameState.pendingGuaranteedIntro }
+          : null,
+        guaranteedIntroSpawnedLevels: { ...gameState.guaranteedIntroSpawnedLevels },
+        boss:
+          activeBoss && activeBoss.boss
+            ? {
+                kind: activeBoss.kind,
+                name: activeBoss.boss.name,
+                hp: activeBoss.boss.hp,
+                maxHp: activeBoss.boss.maxHp,
+                approachProgress: Number(activeBoss.boss.approachProgress.toFixed(3)),
+                escapeTriggered: activeBoss.boss.escapeTriggered,
+                escapeCount: activeBoss.boss.escapeCount,
+                attackPhase: activeBoss.boss.attackPhase,
+                attackCount: activeBoss.boss.attackCount,
+                attackWindup: Number(activeBoss.boss.attackWindup.toFixed(3)),
+                attackLunge: Number(activeBoss.boss.attackLunge.toFixed(3)),
+                reemergeDelay: Number(activeBoss.boss.reemergeDelay.toFixed(3)),
+                screenX: Math.round(activeBoss.boss.screenX),
+                screenY: Math.round(activeBoss.boss.screenY),
+                emergeProgress: Number(activeBoss.emergeProgress.toFixed(3)),
+              }
+            : null,
+        ghosts: gameState.ghosts.map((g) => ({
+          id: g.id,
+          kind: g.kind,
+          isBoss: Boolean(g.isBoss),
+          encounterCategory: g.encounterCategory,
+          hp: g.hp,
+          maxHp: g.maxHp,
+          lifecycle: g.lifecycle,
+          emergeProgress: Number(g.emergeProgress.toFixed(3)),
+          mirrored: Boolean(g.mirrored),
+        })),
+      };
+    };
+
+    window.__SWAMP_ADVANCE_BOSS_TO_ESCAPE__ = () => {
+      const ok = advanceAdminBossToLowerBoundary(gameState);
+      if (ok) {
+        syncHud(true);
+      }
+      return ok;
+    };
+
+    let lastPhase = '';
+    let lastDifficulty = '';
+    let lastLevel = -1;
+    let lastLevelCaught = -1;
+    let lastLevelScore = -1;
+    let lastLevelStartScore = -1;
+    let lastLevelRequiredPoints = -1;
+    let lastLevelTarget = -1;
+    let lastLevelRemaining = -1;
+    let lastTransitionLevel = -1;
+    let lastScore = -1;
+    let lastBest = -1;
+    let lastTime = -1;
+    let lastCaught = -1;
+    let lastMissed = -1;
+    let lastMaxEscaped = -1;
+    let lastLives = -1;
+    let lastGameOverReason = '';
+    let lastReviveUsed = false;
+    let lastRunLives = -1;
+    let lastLifeGainTick = -1;
+    let lastStreak = -1;
+    let lastMaxCombo = -1;
+    let lastComboMult = -1;
+    let lastComboProgress = -1;
+    let lastComboBreak = false;
+    let lastComboLevelUp = false;
+    let lastRunXp = -1;
+    let lastLevelXp = -1;
+    let lastLevelRequiredXp = -1;
+    let lastExpGainId = 0;
+    let lastLevelIntroSig = '';
+    let lastRunCoins = -1;
+    let lastCoinGainTick = -1;
+    let lastUnlockSig = '';
+    let lastBossSig = '';
+    let lastBossDefeatSig = '';
+    let lastAdminTest = false;
+
+    const syncHud = (force = false) => {
+      const snap = getHudSnapshot(gameState);
+      const transLevel = snap.levelTransition ? snap.levelTransition.level : 0;
+      const unlockSig = snap.newGhostUnlock
+        ? `${snap.newGhostUnlock.kind}:${snap.newGhostUnlock.unlockLevel}`
+        : '';
+      const levelIntroSig = snap.levelIntro
+        ? `${snap.levelIntro.id}:${snap.levelIntro.noticeKey}:${snap.levelIntro.variant}:${snap.levelIntro.level}`
+        : '';
+      const expGainId = snap.lastExpGain ? snap.lastExpGain.id : 0;
+      const bossSig = snap.boss
+        ? `${snap.boss.tier}:${snap.boss.hp}/${snap.boss.maxHp}:${snap.boss.approaching ? 1 : 0}:${snap.boss.defeated ? 1 : 0}:${snap.boss.attackPhase ?? ''}:${snap.boss.attackCount ?? 0}`
+        : '';
+      const bossDefeatSig = snap.bossDefeat
+        ? `${snap.bossDefeat.level}:${snap.bossDefeat.rewardPoints}`
+        : '';
+      const isAdminTestNow = Boolean(snap.isAdminTest);
+      if (
+        force ||
+        snap.phase !== lastPhase ||
+        snap.difficulty !== lastDifficulty ||
+        snap.level !== lastLevel ||
+        snap.levelCaught !== lastLevelCaught ||
+        snap.levelScore !== lastLevelScore ||
+        snap.levelStartScore !== lastLevelStartScore ||
+        snap.levelRequiredPoints !== lastLevelRequiredPoints ||
+        snap.levelTarget !== lastLevelTarget ||
+        snap.levelRemaining !== lastLevelRemaining ||
+        snap.levelXp !== lastLevelXp ||
+        snap.levelRequiredXp !== lastLevelRequiredXp ||
+        expGainId !== lastExpGainId ||
+        levelIntroSig !== lastLevelIntroSig ||
+        transLevel !== lastTransitionLevel ||
+        snap.score !== lastScore ||
+        snap.bestScore !== lastBest ||
+        snap.timeRemaining !== lastTime ||
+        snap.caughtCount !== lastCaught ||
+        snap.missedCount !== lastMissed ||
+        snap.maxEscapedGhosts !== lastMaxEscaped ||
+        snap.lives !== lastLives ||
+        (snap.gameOverReason ?? '') !== lastGameOverReason ||
+        snap.reviveUsedInSession !== lastReviveUsed ||
+        snap.runLivesCollected !== lastRunLives ||
+        snap.lifeGainTick !== lastLifeGainTick ||
+        snap.streak !== lastStreak ||
+        snap.maxCombo !== lastMaxCombo ||
+        snap.comboMultiplier !== lastComboMult ||
+        snap.comboProgressInTier !== lastComboProgress ||
+        snap.comboBreakActive !== lastComboBreak ||
+        snap.comboLevelUpActive !== lastComboLevelUp ||
+        snap.runXp !== lastRunXp ||
+        snap.runCoins !== lastRunCoins ||
+        snap.coinGainTick !== lastCoinGainTick ||
+        unlockSig !== lastUnlockSig ||
+        bossSig !== lastBossSig ||
+        bossDefeatSig !== lastBossDefeatSig ||
+        isAdminTestNow !== lastAdminTest
+      ) {
+        if (snap.bestScore > lastBest && lastBest !== -1 && !isAdminTestNow) {
+          onBestScoreChangeRef.current(snap.bestScore);
+        }
+        const isPersistedIntroTrigger =
+          levelIntroSig !== lastLevelIntroSig &&
+          snap.levelIntro !== null &&
+          (snap.levelIntro.variant === 'ghost_unlock' ||
+            snap.levelIntro.variant === 'group_unlock');
+        if (
+          ((unlockSig !== lastUnlockSig && unlockSig !== '') || isPersistedIntroTrigger) &&
+          !isAdminTestNow
+        ) {
+          writePersistedSeenGhostIntros(gameState.seenGhostIntros);
+        }
+        lastAdminTest = isAdminTestNow;
+        lastPhase = snap.phase;
+        lastDifficulty = snap.difficulty;
+        lastLevel = snap.level;
+        lastLevelCaught = snap.levelCaught;
+        lastLevelScore = snap.levelScore;
+        lastLevelStartScore = snap.levelStartScore;
+        lastLevelRequiredPoints = snap.levelRequiredPoints;
+        lastLevelTarget = snap.levelTarget;
+        lastLevelRemaining = snap.levelRemaining;
+        lastLevelXp = snap.levelXp;
+        lastLevelRequiredXp = snap.levelRequiredXp;
+        lastExpGainId = expGainId;
+        lastLevelIntroSig = levelIntroSig;
+        lastTransitionLevel = transLevel;
+        lastScore = snap.score;
+        lastBest = snap.bestScore;
+        lastTime = snap.timeRemaining;
+        lastCaught = snap.caughtCount;
+        lastMissed = snap.missedCount;
+        lastMaxEscaped = snap.maxEscapedGhosts;
+        lastLives = snap.lives;
+        lastGameOverReason = snap.gameOverReason ?? '';
+        lastReviveUsed = snap.reviveUsedInSession;
+        lastRunLives = snap.runLivesCollected;
+        lastLifeGainTick = snap.lifeGainTick;
+        lastStreak = snap.streak;
+        lastMaxCombo = snap.maxCombo;
+        lastComboMult = snap.comboMultiplier;
+        lastComboProgress = snap.comboProgressInTier;
+        lastComboBreak = snap.comboBreakActive;
+        lastComboLevelUp = snap.comboLevelUpActive;
+        lastRunXp = snap.runXp;
+        lastRunCoins = snap.runCoins;
+        lastCoinGainTick = snap.coinGainTick;
+        lastUnlockSig = unlockSig;
+        lastBossSig = bossSig;
+        lastBossDefeatSig = bossDefeatSig;
+        document.body.dataset.state = snap.phase;
+        document.body.dataset.difficulty = snap.difficulty;
+        document.body.dataset.multiplier = String(snap.difficultyMultiplier);
+        document.body.dataset.level = String(snap.level);
+        document.body.dataset.levelXp = String(snap.levelXp);
+        document.body.dataset.levelRequiredXp = String(snap.levelRequiredXp);
+        document.body.dataset.levelXpPercent = String(snap.levelXpPercent);
+        document.body.dataset.score = String(snap.score);
+        document.body.dataset.levelScore = String(snap.levelScore);
+        document.body.dataset.target = String(snap.levelRequiredXp);
+        document.body.dataset.required = String(snap.levelRequiredXp);
+        document.body.dataset.remaining = String(snap.levelXpRemaining);
+        document.body.dataset.caught = String(snap.caughtCount);
+        document.body.dataset.missed = String(snap.missedCount);
+        document.body.dataset.maxEscaped = String(snap.maxEscapedGhosts);
+        document.body.dataset.lives = String(snap.lives);
+        document.body.dataset.runLives = String(snap.runLivesCollected);
+        document.body.dataset.combo = String(snap.streak);
+        document.body.dataset.comboMult = String(snap.comboMultiplier);
+        document.body.dataset.runXp = String(snap.runXp);
+        document.body.dataset.runCoins = String(snap.runCoins);
+        document.body.dataset.bossActive = snap.boss ? '1' : '0';
+        document.body.dataset.adminTest = isAdminTestNow ? '1' : '0';
+        document.body.dataset.bossHp = snap.boss ? String(snap.boss.hp) : '0';
+        document.body.dataset.bossMaxHp = snap.boss ? String(snap.boss.maxHp) : '0';
+        document.body.dataset.bossTier = snap.boss ? String(snap.boss.tier) : '0';
+        container.dataset.difficulty = snap.difficulty;
+        container.dataset.multiplier = String(snap.difficultyMultiplier);
+        container.dataset.level = String(snap.level);
+        container.dataset.levelXp = String(snap.levelXp);
+        container.dataset.levelRequiredXp = String(snap.levelRequiredXp);
+        container.dataset.score = String(snap.score);
+        container.dataset.levelScore = String(snap.levelScore);
+        container.dataset.target = String(snap.levelRequiredXp);
+        container.dataset.required = String(snap.levelRequiredXp);
+        container.dataset.remaining = String(snap.levelXpRemaining);
+        container.dataset.caught = String(snap.caughtCount);
+        container.dataset.missed = String(snap.missedCount);
+        container.dataset.maxEscaped = String(snap.maxEscapedGhosts);
+        container.dataset.runLives = String(snap.runLivesCollected);
+        container.dataset.combo = String(snap.streak);
+        container.dataset.comboMult = String(snap.comboMultiplier);
+        container.dataset.runXp = String(snap.runXp);
+        container.dataset.runCoins = String(snap.runCoins);
+        container.dataset.time = String(snap.timeRemaining);
+        container.dataset.bossActive = snap.boss ? '1' : '0';
+        container.dataset.bossHp = snap.boss ? String(snap.boss.hp) : '0';
+        container.dataset.bossMaxHp = snap.boss ? String(snap.boss.maxHp) : '0';
+        onHudChangeRef.current(snap);
+      }
+    };
+    syncHudRef.current = () => syncHud(true);
+    syncHud(true);
+
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const applyResize = () => {
+      const rect = container.getBoundingClientRect();
+      const w = Math.max(320, Math.round(rect.width || window.innerWidth));
+      const h = Math.max(300, Math.round(rect.height || window.innerHeight));
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+      for (const c of [bgCanvas, fxCanvas]) {
+        c.width = Math.round(w * dpr);
+        c.height = Math.round(h * dpr);
+        c.style.width = `${w}px`;
+        c.style.height = `${h}px`;
+      }
+      resizeWorld(gameState, w, h);
+      // Paint immediately after canvas clear so resize / mount never flashes a black frame
+      const nowSec = performance.now() / 1000;
+      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderer.renderBackground(bgCtx, gameState, nowSec, 0, 0);
+      fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderer.renderForegroundVfx(fxCtx, gameState, nowSec, 0, 0);
+    };
+    applyResize();
+
+    const resizeObserver = new ResizeObserver(() => {
+      applyResize();
+    });
+    resizeObserver.observe(container);
+
+    const screenToWorld = (clientX: number, clientY: number) => {
+      const rect = bgCanvas.getBoundingClientRect();
+      return {
+        x: clientX - rect.left,
+        y: clientY - rect.top,
+      };
+    };
+
+    const activePointerIds = new Set<number>();
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (gameState.phase !== 'playing') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      // Guarantee each physical press/touch is counted strictly ONCE
+      if (activePointerIds.has(e.pointerId)) return;
+      activePointerIds.add(e.pointerId);
+
+      e.preventDefault();
+      swampAudio.unlock();
+
+      const { x, y } = screenToWorld(e.clientX, e.clientY);
+      setPointerPosition(gameState, x, y, true);
+      const result = handlePointerTap(gameState, x, y);
+
+      if (result.collectedDrop) {
+        if (result.collectedDrop.kind === 'life') {
+          swampAudio.playCollectLife();
+        } else {
+          swampAudio.playCollectGold();
+        }
+      } else if (result.hit && result.bossHit) {
+        if (result.bossDefeated) {
+          swampAudio.playBossDefeat();
+          if (!gameState.isAdminTest) {
+            onBestScoreChangeRef.current(gameState.bestScore);
+            writePersistedDefeatedBosses(gameState.defeatedBosses);
+          }
+        } else {
+          swampAudio.playBossHit(result.bossHp ?? 1, result.bossMaxHp ?? 50);
+        }
+      } else if (result.prankFakeout) {
+        swampAudio.playBubble();
+      } else if (result.hit && result.partialHit) {
+        swampAudio.playBossHit(result.ghostHp ?? 1, result.ghostMaxHp ?? 2);
+      } else if (result.hit && result.ghostKind) {
+        swampAudio.playGhostCatch(result.ghostKind, result.combo);
+        if (result.leveledUpTo) {
+          swampAudio.playLevelUp();
+        }
+        if (!gameState.isAdminTest) {
+          onBestScoreChangeRef.current(gameState.bestScore);
+        }
+      } else {
+        swampAudio.playWaterMiss();
+      }
+
+      syncHud(false);
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (gameState.phase !== 'playing') return;
+      const { x, y } = screenToWorld(e.clientX, e.clientY);
+      setPointerPosition(gameState, x, y, true);
+    };
+
+    const handlePointerLeave = () => {
+      setPointerPosition(gameState, 0, 0, false);
+    };
+
+    const handlePointerRelease = (e: PointerEvent) => {
+      activePointerIds.delete(e.pointerId);
+    };
+
+    bgCanvas.addEventListener('pointerdown', handlePointerDown, { passive: false });
+    bgCanvas.addEventListener('pointermove', handlePointerMove, { passive: true });
+    bgCanvas.addEventListener('pointerleave', handlePointerLeave);
+    window.addEventListener('pointerup', handlePointerRelease);
+    window.addEventListener('pointercancel', handlePointerRelease);
+
+    let rafId = 0;
+    let lastTimestamp = performance.now();
+
+    const frame = (now: number) => {
+      const rawDt = (now - lastTimestamp) / 1000;
+      lastTimestamp = now;
+      const nowSec = now / 1000;
+
+      const stepEvents = stepGame(gameState, rawDt);
+
+      if (gameState.phase === 'playing') {
+        if (stepEvents.spawnedBubbles > 0) {
+          swampAudio.playBubble();
+        }
+        if (stepEvents.poppedAmbientBubbles > 0) {
+          swampAudio.playAmbientBubblePop();
+        }
+        if (stepEvents.bossEmerged) {
+          swampAudio.playBossEmerge();
+        }
+        if (stepEvents.bossAttacked) {
+          swampAudio.playBossEmerge();
+        }
+        for (let i = 0; i < stepEvents.emergedKinds.length; i++) {
+          swampAudio.playGhostEmerge(stepEvents.emergedKinds[i]);
+        }
+        if (stepEvents.burstGhosts > 0) {
+          swampAudio.playGhostBurst();
+        }
+        for (let i = 0; i < stepEvents.splashdownKinds.length; i++) {
+          swampAudio.playGhostSplashdown(stepEvents.splashdownKinds[i]);
+        }
+        if (stepEvents.sankGhosts > 0) {
+          swampAudio.playGhostSink();
+        }
+        if (stepEvents.leveledUpTo !== null) {
+          swampAudio.playLevelUp();
+        }
+      }
+      if (stepEvents.endedRound) {
+        swampAudio.playRoundEnd();
+        if (!gameState.isAdminTest) {
+          onBestScoreChangeRef.current(gameState.bestScore);
+        }
+        notifyRunFinishedOnce();
+      }
+
+      syncHud(false);
+
+      let shakeX = 0;
+      let shakeY = 0;
+      if (gameState.shakeTrauma > 0.005) {
+        const shakeMag = gameState.shakeTrauma * gameState.shakeTrauma * 8;
+        shakeX = Math.sin(nowSec * 58) * shakeMag;
+        shakeY = Math.cos(nowSec * 67) * shakeMag;
+      }
+
+      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderer.renderBackground(bgCtx, gameState, nowSec, shakeX, shakeY);
+
+      fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderer.renderForegroundVfx(fxCtx, gameState, nowSec, shakeX, shakeY);
+
+      rafId = window.requestAnimationFrame(frame);
+    };
+
+    rafId = window.requestAnimationFrame(frame);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      bgCanvas.removeEventListener('pointerdown', handlePointerDown);
+      bgCanvas.removeEventListener('pointermove', handlePointerMove);
+      bgCanvas.removeEventListener('pointerleave', handlePointerLeave);
+      window.removeEventListener('pointerup', handlePointerRelease);
+      window.removeEventListener('pointercancel', handlePointerRelease);
+      delete window.__SWAMP_GET_TARGETS__;
+      delete window.__SWAMP_SPAWN_CAST__;
+      delete window.__SWAMP_SPAWN_MORPH_STAGES__;
+      delete window.__SWAMP_SPAWN_CONVERGENCE_DEMO__;
+      delete window.__SWAMP_SPAWN_MULTI_RETURN_DEMO__;
+      delete window.__SWAMP_SPAWN_APPROACH_DEMO__;
+      delete window.__SWAMP_SPAWN_MULTI_CROWD_DEMO__;
+      delete window.__SWAMP_SPAWN_BOSS__;
+      delete window.__SWAMP_GET_TOP_SURFACE__;
+      delete window.__SWAMP_END_ROUND__;
+      delete window.__SWAMP_START_LEVEL__;
+      delete window.__SWAMP_SPAWN_NEW_CAST__;
+      delete window.__SWAMP_SPAWN_KIND__;
+      delete window.__SWAMP_SPAWN_TEST_DROPS__;
+      delete window.__SWAMP_FORCE_ESCAPE_LIMIT__;
+      delete window.__SWAMP_GET_FLOATING_TEXTS__;
+      delete window.__SWAMP_GET_STATE_SUMMARY__;
+      delete window.__SWAMP_ADVANCE_BOSS_TO_ESCAPE__;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid="swamp-arena"
+      className="fixed inset-0 w-full h-full overflow-hidden bg-[var(--color-background)]"
+    >
+      <canvas
+        ref={bgCanvasRef}
+        tabIndex={0}
+        aria-label="Swamp Ghost oyun alanı"
+        className="block absolute inset-0 z-0 w-full h-full touch-none select-none outline-none cursor-crosshair"
+      />
+
+      <canvas
+        ref={fxCanvasRef}
+        aria-hidden="true"
+        className="block absolute inset-0 z-[15] w-full h-full pointer-events-none select-none"
+      />
+    </div>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Swamp Ghost",
+  "description": "Bataklığın içinden çıkan hayaletleri tek dokunuşla yakaladığın, mobil ve masaüstü uyumlu 2D refleks oyunu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

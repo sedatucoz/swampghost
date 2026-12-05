@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Swamp Ghost</string>
+    <string name="title_activity_main">Swamp Ghost</string>
+    <string name="package_name">com.swampghost.game</string>
+    <string name="custom_url_scheme">com.swampghost.game</string>
+</resources>

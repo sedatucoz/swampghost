@@ -1,0 +1,63 @@
+name: Build Swamp Ghost Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run TypeScript typecheck
+        run: npm run lint
+
+      - name: Run core Level 1–20 release unit tests
+        run: >-
+          npx tsx --test
+          src/game/releaseLevel20AndDoubleSpawn.test.ts
+          src/game/spawnExpRetreatDifficulty.test.ts
+          src/game/level11To19SizingAndDepth.test.ts
+          src/game/level11To20Expansion.test.ts
+          src/game/level20DevBoss.test.ts
+          src/game/levelNotificationsAndMirror.test.ts
+          src/game/difficultyExpTargets.test.ts
+          src/game/adminPanelAndSecurity.test.ts
+          src/game/threeLivesAndScenery.test.ts
+
+      - name: Build production web bundle & sync Capacitor Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Build installable Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload Swamp Ghost Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: swamp-ghost-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

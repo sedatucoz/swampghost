@@ -1,0 +1,14 @@
+{
+  "appId": "com.swampghost.game",
+  "appName": "Swamp Ghost",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#1E242B",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

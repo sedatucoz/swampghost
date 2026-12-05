@@ -1,0 +1,472 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSessionId(id) {
+      return id is string && id.size() >= 8 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameKey(key) {
+      return key is string && key.size() >= 3 && key.size() <= 24 && key.matches('^[a-z0-9_\\-]+$');
+    }
+
+    function isValidDisplayName(name) {
+      return name is string && name.size() >= 3 && name.size() <= 20;
+    }
+
+    function isValidReceipt(receipt) {
+      return receipt is string && receipt.size() >= 16 && receipt.size() <= 128 && receipt.matches('^[a-f0-9]+$');
+    }
+
+    function isNonNegInt(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function prevIntOrZero(docData, key) {
+      return (key in docData && docData[key] is int) ? docData[key] : 0;
+    }
+
+    function isBoundedDelta(newVal, oldVal, maxDelta) {
+      return newVal is int && newVal >= oldVal && (newVal - oldVal) <= maxDelta;
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidPlayerProfile(data, playerId) {
+      return data.keys().hasAll([
+          'uid',
+          'username',
+          'usernameLower',
+          'totalGames',
+          'bestScore',
+          'bestLevel',
+          'bestCombo',
+          'bestVeryEasy',
+          'bestEasy',
+          'bestNormal',
+          'bestHard',
+          'bestMaster',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'username',
+          'usernameLower',
+          'totalGames',
+          'bestScore',
+          'bestLevel',
+          'bestCombo',
+          'bestVeryEasy',
+          'bestEasy',
+          'bestNormal',
+          'bestHard',
+          'bestMaster',
+          'totalXp',
+          'totalCoins',
+          'extraLives',
+          'totalLivesCollected',
+          'caughtGiant',
+          'caughtScary',
+          'caughtScholar',
+          'caughtFiery',
+          'caughtPrankster',
+          'caughtWealthy',
+          'walletMigrated',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string &&
+        data.uid.size() >= 1 &&
+        data.uid.size() <= 128 &&
+        data.uid == request.auth.uid &&
+        data.uid == playerId &&
+        isValidDisplayName(data.username) &&
+        isValidUsernameKey(data.usernameLower) &&
+        isNonNegInt(data.totalGames, 1000000) &&
+        isNonNegInt(data.bestScore, 5000000) &&
+        isNonNegInt(data.bestLevel, 500) &&
+        isNonNegInt(data.bestCombo, 5000) &&
+        isNonNegInt(data.bestVeryEasy, 5000000) &&
+        isNonNegInt(data.bestEasy, 5000000) &&
+        isNonNegInt(data.bestNormal, 5000000) &&
+        isNonNegInt(data.bestHard, 5000000) &&
+        isNonNegInt(data.bestMaster, 5000000) &&
+        (!('totalXp' in data) || isNonNegInt(data.totalXp, 50000000)) &&
+        (!('totalCoins' in data) || isNonNegInt(data.totalCoins, 5000000)) &&
+        (!('extraLives' in data) || isNonNegInt(data.extraLives, 10000)) &&
+        (!('totalLivesCollected' in data) || isNonNegInt(data.totalLivesCollected, 10000)) &&
+        (!('caughtGiant' in data) || isNonNegInt(data.caughtGiant, 1000000)) &&
+        (!('caughtScary' in data) || isNonNegInt(data.caughtScary, 1000000)) &&
+        (!('caughtScholar' in data) || isNonNegInt(data.caughtScholar, 1000000)) &&
+        (!('caughtFiery' in data) || isNonNegInt(data.caughtFiery, 1000000)) &&
+        (!('caughtPrankster' in data) || isNonNegInt(data.caughtPrankster, 1000000)) &&
+        (!('caughtWealthy' in data) || isNonNegInt(data.caughtWealthy, 1000000)) &&
+        (!('walletMigrated' in data) || data.walletMigrated is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isFreshZeroProfile(data) {
+      return data.keys().hasAll([
+          'totalXp',
+          'totalCoins',
+          'caughtGiant',
+          'caughtScary',
+          'caughtScholar',
+          'caughtFiery',
+          'caughtPrankster',
+          'caughtWealthy',
+          'walletMigrated'
+        ]) &&
+        data.totalGames == 0 &&
+        data.bestScore == 0 &&
+        data.bestLevel == 0 &&
+        data.bestCombo == 0 &&
+        data.bestVeryEasy == 0 &&
+        data.bestEasy == 0 &&
+        data.bestNormal == 0 &&
+        data.bestHard == 0 &&
+        data.bestMaster == 0 &&
+        data.totalXp == 0 &&
+        data.totalCoins == 0 &&
+        (!('extraLives' in data) || data.extraLives == 0) &&
+        (!('totalLivesCollected' in data) || data.totalLivesCollected == 0) &&
+        data.caughtGiant == 0 &&
+        data.caughtScary == 0 &&
+        data.caughtScholar == 0 &&
+        data.caughtFiery == 0 &&
+        data.caughtPrankster == 0 &&
+        data.caughtWealthy == 0 &&
+        data.walletMigrated == false;
+    }
+
+    function isValidGhostCatchDeltas(maxGhostDelta) {
+      let prevGiant = prevIntOrZero(existing(), 'caughtGiant');
+      let prevScary = prevIntOrZero(existing(), 'caughtScary');
+      let prevScholar = prevIntOrZero(existing(), 'caughtScholar');
+      let prevFiery = prevIntOrZero(existing(), 'caughtFiery');
+      let prevPrankster = prevIntOrZero(existing(), 'caughtPrankster');
+      let prevWealthy = prevIntOrZero(existing(), 'caughtWealthy');
+
+      return 'caughtGiant' in incoming() &&
+        'caughtScary' in incoming() &&
+        'caughtScholar' in incoming() &&
+        'caughtFiery' in incoming() &&
+        'caughtPrankster' in incoming() &&
+        'caughtWealthy' in incoming() &&
+        isBoundedDelta(incoming().caughtGiant, prevGiant, maxGhostDelta) &&
+        isBoundedDelta(incoming().caughtScary, prevScary, maxGhostDelta) &&
+        isBoundedDelta(incoming().caughtScholar, prevScholar, maxGhostDelta) &&
+        isBoundedDelta(incoming().caughtFiery, prevFiery, maxGhostDelta) &&
+        isBoundedDelta(incoming().caughtPrankster, prevPrankster, maxGhostDelta) &&
+        isBoundedDelta(incoming().caughtWealthy, prevWealthy, maxGhostDelta);
+    }
+
+    function isValidRewardDelta(maxXpDelta, maxCoinDelta, maxGhostDelta, maxLivesDelta) {
+      let prevXp = prevIntOrZero(existing(), 'totalXp');
+      let prevCoins = prevIntOrZero(existing(), 'totalCoins');
+      let prevExtraLives = prevIntOrZero(existing(), 'extraLives');
+      let prevTotalLives = prevIntOrZero(existing(), 'totalLivesCollected');
+      let prevWealthy = prevIntOrZero(existing(), 'caughtWealthy');
+      let nextExtraLives = prevIntOrZero(incoming(), 'extraLives');
+      let nextTotalLives = prevIntOrZero(incoming(), 'totalLivesCollected');
+
+      return 'totalXp' in incoming() &&
+        'totalCoins' in incoming() &&
+        isValidGhostCatchDeltas(maxGhostDelta) &&
+        isBoundedDelta(incoming().totalXp, prevXp, maxXpDelta) &&
+        isBoundedDelta(incoming().totalCoins, prevCoins, maxCoinDelta) &&
+        isBoundedDelta(nextTotalLives, prevTotalLives, maxLivesDelta) &&
+        nextExtraLives >= prevExtraLives &&
+        (nextExtraLives - prevExtraLives) == (nextTotalLives - prevTotalLives) &&
+        (incoming().totalCoins - prevCoins) >= (incoming().caughtWealthy - prevWealthy) * 5 &&
+        (incoming().totalCoins - prevCoins) <= (incoming().caughtWealthy - prevWealthy) * 10 + (incoming().totalXp - prevXp);
+    }
+
+    function isValidUsernameReservation(data) {
+      return data.keys().hasAll(['uid', 'username', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'createdAt']) &&
+        data.uid is string &&
+        data.uid.size() >= 1 &&
+        data.uid.size() <= 128 &&
+        data.uid == request.auth.uid &&
+        isValidDisplayName(data.username) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidScoreEntry(data, expectedDifficulty, expectedMultiplier, sessionId) {
+      return data.keys().hasAll([
+          'sessionId',
+          'uid',
+          'username',
+          'difficulty',
+          'multiplier',
+          'score',
+          'levelReached',
+          'maxCombo',
+          'caughtCount',
+          'durationSec',
+          'serverReceipt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sessionId',
+          'uid',
+          'username',
+          'difficulty',
+          'multiplier',
+          'score',
+          'levelReached',
+          'maxCombo',
+          'caughtCount',
+          'durationSec',
+          'serverReceipt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidSessionId(data.sessionId) &&
+        data.sessionId == sessionId &&
+        data.uid is string &&
+        data.uid.size() >= 1 &&
+        data.uid.size() <= 128 &&
+        data.uid == request.auth.uid &&
+        isValidDisplayName(data.username) &&
+        data.difficulty is string &&
+        data.difficulty.size() >= 4 &&
+        data.difficulty.size() <= 16 &&
+        data.difficulty == expectedDifficulty &&
+        data.multiplier is number &&
+        data.multiplier == expectedMultiplier &&
+        isNonNegInt(data.score, 5000000) &&
+        data.levelReached is int &&
+        data.levelReached >= 1 &&
+        data.levelReached <= 500 &&
+        isNonNegInt(data.maxCombo, 5000) &&
+        isNonNegInt(data.caughtCount, 50000) &&
+        data.durationSec is int &&
+        data.durationSec >= 1 &&
+        data.durationSec <= 86400 &&
+        data.score <= (data.caughtCount * 4500 + data.levelReached * 1500) &&
+        isValidReceipt(data.serverReceipt) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function canCreateScore(expectedDifficulty, expectedMultiplier, sessionId) {
+      return isVerifiedUser() &&
+        isValidSessionId(sessionId) &&
+        isValidScoreEntry(incoming(), expectedDifficulty, expectedMultiplier, sessionId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/players/$(request.auth.uid));
+    }
+
+    function canSyncScoreUsername(expectedDifficulty, expectedMultiplier, sessionId) {
+      return isVerifiedUser() &&
+        isValidSessionId(sessionId) &&
+        isValidScoreEntry(incoming(), expectedDifficulty, expectedMultiplier, sessionId) &&
+        existing().uid == request.auth.uid &&
+        incoming().uid == existing().uid &&
+        incoming().sessionId == existing().sessionId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'updatedAt']);
+    }
+
+    function canReadPublicScore(sessionId) {
+      return isValidSessionId(sessionId) && existing().score >= 0;
+    }
+
+    function canListPublicScores() {
+      return (resource.data.score >= 0) ||
+        (isSignedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    // --- Collection 1: Player Profiles (Owner-Only, Zero PII) ---
+    match /players/{playerId} {
+      allow get: if isSignedIn() && isValidId(playerId) && isOwner(playerId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(playerId) &&
+        isOwner(playerId) &&
+        isValidPlayerProfile(incoming(), playerId) &&
+        isFreshZeroProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/usernames/$(incoming().usernameLower)) &&
+        getAfter(/databases/$(database)/documents/usernames/$(incoming().usernameLower)).data.uid == request.auth.uid;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(playerId) &&
+        isOwner(playerId) &&
+        isValidPlayerProfile(incoming(), playerId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action A: Rename username atomically with uniqueness reservation
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/usernames/$(incoming().usernameLower)) &&
+            getAfter(/databases/$(database)/documents/usernames/$(incoming().usernameLower)).data.uid == request.auth.uid
+          ) ||
+          // Action B: Record completed run stats, XP, Coins & special ghost counts (strictly +1 game, bounded deltas)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalGames',
+              'bestScore',
+              'bestLevel',
+              'bestCombo',
+              'bestVeryEasy',
+              'bestEasy',
+              'bestNormal',
+              'bestHard',
+              'bestMaster',
+              'totalXp',
+              'totalCoins',
+              'extraLives',
+              'totalLivesCollected',
+              'caughtGiant',
+              'caughtScary',
+              'caughtScholar',
+              'caughtFiery',
+              'caughtPrankster',
+              'caughtWealthy',
+              'updatedAt'
+            ]) &&
+            incoming().totalGames == existing().totalGames + 1 &&
+            incoming().bestScore >= existing().bestScore &&
+            incoming().bestLevel >= existing().bestLevel &&
+            incoming().bestCombo >= existing().bestCombo &&
+            incoming().bestVeryEasy >= existing().bestVeryEasy &&
+            incoming().bestEasy >= existing().bestEasy &&
+            incoming().bestNormal >= existing().bestNormal &&
+            incoming().bestHard >= existing().bestHard &&
+            incoming().bestMaster >= existing().bestMaster &&
+            isValidRewardDelta(6000, 1000, 250, 10)
+          ) ||
+          // Action C: Controlled one-time guest->Google wallet migration (terminal walletMigrated lock)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalXp',
+              'totalCoins',
+              'extraLives',
+              'totalLivesCollected',
+              'caughtGiant',
+              'caughtScary',
+              'caughtScholar',
+              'caughtFiery',
+              'caughtPrankster',
+              'caughtWealthy',
+              'walletMigrated',
+              'updatedAt'
+            ]) &&
+            (!('walletMigrated' in existing()) || existing().walletMigrated == false) &&
+            'walletMigrated' in incoming() &&
+            incoming().walletMigrated == true &&
+            isValidRewardDelta(10000, 2500, 300, 20)
+          ) ||
+          // Action D: Spend exactly 1 collected extra life to revive from Game Over
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['extraLives', 'updatedAt']) &&
+            'extraLives' in existing() &&
+            existing().extraLives >= 1 &&
+            incoming().extraLives == existing().extraLives - 1
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection 2: Global Username Uniqueness Locks ---
+    match /usernames/{usernameLower} {
+      allow get: if isValidUsernameKey(usernameLower);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidUsernameKey(usernameLower) &&
+        isValidUsernameReservation(incoming()) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/players/$(request.auth.uid));
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() &&
+        isValidUsernameKey(usernameLower) &&
+        existing().uid == request.auth.uid;
+    }
+
+    // --- Collections 3-7: 5 Difficulty-Isolated Public Leaderboards ---
+    match /scores_very_easy/{sessionId} {
+      allow get: if canReadPublicScore(sessionId);
+      allow list: if canListPublicScores();
+      allow create: if canCreateScore('very_easy', 1.0, sessionId);
+      allow update: if canSyncScoreUsername('very_easy', 1.0, sessionId);
+      allow delete: if false;
+    }
+
+    match /scores_easy/{sessionId} {
+      allow get: if canReadPublicScore(sessionId);
+      allow list: if canListPublicScores();
+      allow create: if canCreateScore('easy', 1.25, sessionId);
+      allow update: if canSyncScoreUsername('easy', 1.25, sessionId);
+      allow delete: if false;
+    }
+
+    match /scores_normal/{sessionId} {
+      allow get: if canReadPublicScore(sessionId);
+      allow list: if canListPublicScores();
+      allow create: if canCreateScore('normal', 1.5, sessionId);
+      allow update: if canSyncScoreUsername('normal', 1.5, sessionId);
+      allow delete: if false;
+    }
+
+    match /scores_hard/{sessionId} {
+      allow get: if canReadPublicScore(sessionId);
+      allow list: if canListPublicScores();
+      allow create: if canCreateScore('hard', 2.0, sessionId);
+      allow update: if canSyncScoreUsername('hard', 2.0, sessionId);
+      allow delete: if false;
+    }
+
+    match /scores_master/{sessionId} {
+      allow get: if canReadPublicScore(sessionId);
+      allow list: if canListPublicScores();
+      allow create: if canCreateScore('master', 3.0, sessionId);
+      allow update: if canSyncScoreUsername('master', 3.0, sessionId);
+      allow delete: if false;
+    }
+  }
+}
