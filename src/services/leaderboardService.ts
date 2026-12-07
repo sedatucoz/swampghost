@@ -132,14 +132,18 @@ export interface ScoreSubmitFeedback {
   pendingCount: number;
 }
 
-export function getStoredDifficulty(): DifficultyId {
+export function getExplicitStoredDifficulty(): DifficultyId | null {
   try {
     const raw = window.localStorage.getItem(SELECTED_DIFFICULTY_KEY);
-    if (!raw) return DEFAULT_DIFFICULTY;
+    if (!raw) return null;
     return resolveDifficultyId(raw);
   } catch {
-    return DEFAULT_DIFFICULTY;
+    return null;
   }
+}
+
+export function getStoredDifficulty(): DifficultyId {
+  return getExplicitStoredDifficulty() ?? DEFAULT_DIFFICULTY;
 }
 
 export function setStoredDifficulty(difficulty: DifficultyId): void {

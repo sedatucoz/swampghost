@@ -1,4 +1,5 @@
 import { getCharacterDefinition } from './characters';
+import type { EquippedAccessoriesMap } from './cosmetics';
 import type { PaletteColors } from './palette';
 import {
   sampleSwampMesh,
@@ -3189,7 +3190,8 @@ export function drawMorphingSwampGhost(
   surface: PoolSurfaceState | undefined,
   nowSeconds: number,
   c: PaletteColors,
-  mesh?: SwampDeformationMesh
+  mesh?: SwampDeformationMesh,
+  equippedAccessories?: EquippedAccessoriesMap
 ): void {
   if (ghost.opacity <= 0.04) return;
   if (ghost.lifecycle === 'bubbling') return;
@@ -3384,18 +3386,22 @@ export function drawMorphingSwampGhost(
     if (isMirrored && !isPreMirrored) {
       // Fallback horizontal mirror when offscreen canvas caching is unavailable
       ctx.scale(-1, 1);
+      const drawX = -(rect.x - baseX) - rect.width;
+      const drawY = rect.y - immersionY;
       ctx.drawImage(
         drawSource,
-        -(rect.x - baseX) - rect.width,
-        rect.y - immersionY,
+        drawX,
+        drawY,
         rect.width,
         rect.height
       );
     } else {
+      const drawX = rect.x - baseX;
+      const drawY = rect.y - immersionY;
       ctx.drawImage(
         drawSource,
-        rect.x - baseX,
-        rect.y - immersionY,
+        drawX,
+        drawY,
         rect.width,
         rect.height
       );

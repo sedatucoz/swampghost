@@ -35,7 +35,11 @@ function writeStoredMute(muted: boolean): void {
  */
 class SwampAudioEngine {
   private ctx: AudioContext | null = null;
+  private sfxBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
   private muted: boolean = readStoredMute();
+  private sfxVolume = 0.85;
+  private musicVolume = 0.65;
   private lastAmbientBubbleMs = 0;
 
   public isMuted(): boolean {
@@ -45,11 +49,62 @@ class SwampAudioEngine {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     writeStoredMute(muted);
+    this.syncBusGains();
+  }
+
+  public getSfxVolume(): number {
+    return this.sfxVolume;
+  }
+
+  public setSfxVolume(volume01: number): void {
+    const clamped = Number.isFinite(volume01) ? Math.max(0, Math.min(1, volume01)) : 0.85;
+    this.sfxVolume = clamped;
+    this.syncBusGains();
+  }
+
+  public getMusicVolume(): number {
+    return this.musicVolume;
+  }
+
+  public setMusicVolume(volume01: number): void {
+    const clamped = Number.isFinite(volume01) ? Math.max(0, Math.min(1, volume01)) : 0.65;
+    this.musicVolume = clamped;
+    this.syncBusGains();
+  }
+
+  private syncBusGains(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.sfxBus) {
+      this.sfxBus.gain.setTargetAtTime(this.muted ? 0 : this.sfxVolume, now, 0.015);
+    }
+    if (this.musicBus) {
+      this.musicBus.gain.setTargetAtTime(this.muted ? 0 : this.musicVolume, now, 0.02);
+    }
+  }
+
+  private getSfxDestination(ctx: AudioContext): AudioNode {
+    if (!this.sfxBus) {
+      this.sfxBus = ctx.createGain();
+      this.sfxBus.gain.value = this.muted ? 0 : this.sfxVolume;
+      this.sfxBus.connect(ctx.destination);
+    }
+    return this.sfxBus;
+  }
+
+  private getMusicDestination(ctx: AudioContext): AudioNode {
+    if (!this.musicBus) {
+      this.musicBus = ctx.createGain();
+      this.musicBus.gain.value = this.muted ? 0 : this.musicVolume;
+      this.musicBus.connect(ctx.destination);
+    }
+    return this.musicBus;
   }
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
     writeStoredMute(this.muted);
+    this.syncBusGains();
     if (!this.muted) {
       this.unlock();
       this.playBubble();
@@ -107,7 +162,7 @@ class SwampAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.125);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxDestination(ctx));
     osc.start(now);
     osc.stop(now + 0.13);
   }
@@ -134,8 +189,9 @@ class SwampAudioEngine {
     gain.gain.linearRampToValueAtTime(0.024, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
 
+    if (this.musicVolume <= 0.001) return;
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getMusicDestination(ctx));
     osc.start(now);
     osc.stop(now + 0.09);
   }
@@ -191,7 +247,7 @@ class SwampAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + p.dur + 0.04);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxDestination(ctx));
     osc.start(now);
     lfo.start(now);
     osc.stop(now + p.dur + 0.05);
@@ -208,7 +264,7 @@ class SwampAudioEngine {
       sparkGain.gain.linearRampToValueAtTime(0.05, now + 0.09);
       sparkGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       spark.connect(sparkGain);
-      sparkGain.connect(ctx.destination);
+      sparkGain.connect(this.getSfxDestination(ctx));
       spark.start(now + 0.06);
       spark.stop(now + 0.29);
     }
@@ -256,7 +312,7 @@ class SwampAudioEngine {
     squishGain.gain.linearRampToValueAtTime(0.11, now + 0.01);
     squishGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
     squish.connect(squishGain);
-    squishGain.connect(ctx.destination);
+    squishGain.connect(this.getSfxDestination(ctx));
     squish.start(now);
     squish.stop(now + 0.12);
 
@@ -276,7 +332,7 @@ class SwampAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxDestination(ctx));
     osc.start(now);
     osc.stop(now + 0.25);
 
@@ -292,7 +348,7 @@ class SwampAudioEngine {
       shimmerGain.gain.linearRampToValueAtTime(kind === 'rare' ? 0.1 : 0.07, now + 0.068);
       shimmerGain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
       shimmer.connect(shimmerGain);
-      shimmerGain.connect(ctx.destination);
+      shimmerGain.connect(this.getSfxDestination(ctx));
       shimmer.start(now + 0.045);
       shimmer.stop(now + 0.28);
     }
@@ -319,7 +375,7 @@ class SwampAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxDestination(ctx));
     osc.start(now);
     osc.stop(now + 0.13);
   }
@@ -347,7 +403,7 @@ class SwampAudioEngine {
     plopGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
 
     plop.connect(plopGain);
-    plopGain.connect(ctx.destination);
+    plopGain.connect(this.getSfxDestination(ctx));
     plop.start(now);
     plop.stop(now + 0.23);
   }
@@ -373,7 +429,7 @@ class SwampAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxDestination(ctx));
     osc.start(now);
     osc.stop(now + 0.33);
   }
@@ -398,7 +454,7 @@ class SwampAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxDestination(ctx));
     osc.start(now);
     osc.stop(now + 0.11);
   }
@@ -419,7 +475,7 @@ class SwampAudioEngine {
       gain.gain.linearRampToValueAtTime(0.072, start + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxDestination(ctx));
       osc.start(start);
       osc.stop(start + 0.23);
     });
@@ -455,7 +511,7 @@ class SwampAudioEngine {
       osc.connect(gain);
       harm.connect(harmGain);
       harmGain.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxDestination(ctx));
 
       osc.start(start);
       harm.start(start);
@@ -495,7 +551,7 @@ class SwampAudioEngine {
       osc.connect(gain);
       sub.connect(subGain);
       subGain.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxDestination(ctx));
 
       osc.start(start);
       sub.start(start);
@@ -521,7 +577,7 @@ class SwampAudioEngine {
     bassGain.gain.linearRampToValueAtTime(0.11, now + 0.06);
     bassGain.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
     bass.connect(bassGain);
-    bassGain.connect(ctx.destination);
+    bassGain.connect(this.getSfxDestination(ctx));
     bass.start(now);
     bass.stop(now + 0.58);
 
@@ -534,7 +590,7 @@ class SwampAudioEngine {
     hornGain.gain.linearRampToValueAtTime(0.075, now + 0.14);
     hornGain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
     horn.connect(hornGain);
-    hornGain.connect(ctx.destination);
+    hornGain.connect(this.getSfxDestination(ctx));
     horn.start(now + 0.08);
     horn.stop(now + 0.54);
   }
@@ -559,7 +615,7 @@ class SwampAudioEngine {
     thudGain.gain.linearRampToValueAtTime(0.14, now + 0.012);
     thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     thud.connect(thudGain);
-    thudGain.connect(ctx.destination);
+    thudGain.connect(this.getSfxDestination(ctx));
     thud.start(now);
     thud.stop(now + 0.15);
 
@@ -574,7 +630,7 @@ class SwampAudioEngine {
     pingGain.gain.linearRampToValueAtTime(0.1, now + 0.024);
     pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     ping.connect(pingGain);
-    pingGain.connect(ctx.destination);
+    pingGain.connect(this.getSfxDestination(ctx));
     ping.start(now + 0.01);
     ping.stop(now + 0.2);
   }
@@ -599,7 +655,7 @@ class SwampAudioEngine {
       gain.gain.linearRampToValueAtTime(idx === notes.length - 1 ? 0.11 : 0.085, start + 0.018);
       gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxDestination(ctx));
       osc.start(start);
       osc.stop(start + dur + 0.03);
     });
@@ -624,7 +680,7 @@ class SwampAudioEngine {
       gain.gain.linearRampToValueAtTime(0.11, start + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxDestination(ctx));
       osc.start(start);
       osc.stop(start + 0.24);
     });
@@ -649,7 +705,7 @@ class SwampAudioEngine {
       gain.gain.linearRampToValueAtTime(0.115, start + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.34);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxDestination(ctx));
       osc.start(start);
       osc.stop(start + 0.36);
     });
@@ -674,7 +730,7 @@ class SwampAudioEngine {
       gain.gain.linearRampToValueAtTime(0.095, start + 0.018);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.38);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxDestination(ctx));
       osc.start(start);
       osc.stop(start + 0.4);
     });

@@ -35,8 +35,11 @@ export function getActiveMaxLevel(isAdminTest = false): number {
 /** Base points required to complete Level 1 on baseline scaling. */
 export const BASE_LEVEL_REQUIRED_POINTS = 100;
 
-/** Base EXP required to complete Level 1 before difficulty target scaling (1.0x reference, doubled from 80 -> 160). */
-export const BASE_LEVEL_REQUIRED_XP = 160;
+/** Base EXP required to complete Level 1 before difficulty target scaling (1.0x reference, doubled for L1-20: 160 -> 320). */
+export const BASE_LEVEL_REQUIRED_XP = 320;
+
+/** Single-pass 2x multiplier applied strictly to Level 1-20 EXP targets (Level 21-50 untouched). */
+export const LEVEL_1_TO_20_EXP_TARGET_MULTIPLIER = 2;
 
 function roundToNearestTen(value: number): number {
   return Math.max(50, Math.round(value / 10) * 10);
@@ -44,15 +47,14 @@ function roundToNearestTen(value: number): number {
 
 /**
  * Base Level 1–50 EXP target curve (1.0x reference before difficulty EXP target scaling).
- * Strictly doubled (×2) from the previous baseline curve across all Levels 1–50 while
- * preserving exact inter-level ratios:
- * - Level 1: 160 EXP (was 80)
- * - Level 2: 300 EXP (was 150)
- * - Level 5: 1,040 EXP (was 520)
- * - Level 11: 4,100 EXP (was 2,050)
- * - Level 25: 19,000 EXP (was 9,500)
- * - Level 49: 70,000 EXP (was 35,000)
- * - Level 50: Final Boss encounter (no Level 51)
+ * - Level 1–20: Current targets strictly doubled ONCE (×2) across all 5 difficulties:
+ *     Level 1: 320 EXP (was 160)
+ *     Level 2: 600 EXP (was 300)
+ *     Level 5: 2,080 EXP (was 1,040)
+ *     Level 11: 8,200 EXP (was 4,100)
+ *     Level 20: 24,800 EXP (was 12,400)
+ * - Level 21–50: Untouched (preserved verbatim for future expansion & Admin Test Mode):
+ *     Level 21: 13,600 EXP, Level 25: 19,000 EXP, Level 49: 70,000 EXP
  */
 export function getBaseLevelRequiredXp(rawLevel: number): number {
   const level = Math.max(1, Math.min(MAX_GAME_LEVEL, Math.floor(rawLevel)));
@@ -64,7 +66,10 @@ export function getBaseLevelRequiredXp(rawLevel: number): number {
       : level <= 24
       ? Math.round(legacyRaw / 50) * 50
       : Math.round(legacyRaw / 100) * 100;
-  return legacyBase * 2;
+  const prevBase = legacyBase * 2;
+  return level <= MAX_PLAYABLE_RELEASE_LEVEL
+    ? prevBase * LEVEL_1_TO_20_EXP_TARGET_MULTIPLIER
+    : prevBase;
 }
 
 /**

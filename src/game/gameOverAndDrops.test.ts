@@ -367,29 +367,33 @@ test('5. Life drops have exact ultra-rare per-ghost rates, require tap-to-collec
     assert.equal(rollCaptureDrops(kind, 1, makeDeterministicRng([rate, 0.99])).spawnLife, false);
   }
 
-  // Tap-to-collect & anti-duplicate collection
+  // Tap-to-collect & anti-duplicate collection under strict 3-heart rule
   const state = createInitialState(1280, 720, 0, 'easy');
   startGame(state, () => 0.5, 1, 'easy');
   state.spawnCooldown = 999;
+  state.lives = 2;
 
   const lifeDrop = spawnDropItem(state, 'life', 480, 480, 1, 777);
   // Stepping time without tapping MUST NOT auto-collect
   stepGame(state, 1.0, () => 0.5);
-  assert.equal(state.runLivesCollected, 0, 'Life drop must NEVER auto-collect');
+  assert.equal(state.lives, 2, 'Life drop must NEVER auto-collect');
 
-  // Tapping the drop collects it exactly once
+  // Tapping the drop restores 2/3 -> 3/3 exactly once
   const tap1 = handlePointerTap(state, lifeDrop.x, lifeDrop.y);
   assert.equal(tap1.hit, true);
   assert.equal(tap1.collectedDrop?.kind, 'life');
-  assert.equal(state.runLivesCollected, 1);
-  assert.equal(getHudSnapshot(state).runLivesCollected, 1);
+  assert.equal(tap1.collectedDrop?.lifeRestored, true);
+  assert.equal(state.lives, 3);
+  assert.equal(state.runLivesCollected, 0);
+  assert.equal(getHudSnapshot(state).lives, 3);
 
   // Second tap on same location during collection animation cannot double-collect
   const tap2 = handlePointerTap(state, lifeDrop.x, lifeDrop.y);
   assert.equal(tap2.collectedDrop, undefined);
-  assert.equal(state.runLivesCollected, 1, 'Life drop must never be collected twice');
+  assert.equal(state.lives, 3, 'Life drop must never be collected twice or exceed 3');
 
   // Uncollected drop disappears after SWAMP_DROP_LIFETIME_SEC (stepGame clamps dt to 0.05s)
+  state.lives = 2;
   const expiringDrop = spawnDropItem(state, 'life', 620, 480, 1, 778);
   assert.ok(state.drops.some((d) => d.id === expiringDrop.id));
   for (let i = 0; i < Math.ceil((SWAMP_DROP_LIFETIME_SEC + 0.5) / 0.05); i++) {
@@ -401,7 +405,7 @@ test('5. Life drops have exact ultra-rare per-ghost rates, require tap-to-collec
     false,
     'Uncollected drop must expire and disappear'
   );
-  assert.equal(state.runLivesCollected, 1, 'Expired drop must not auto-grant life');
+  assert.equal(state.lives, 2, 'Expired drop must not auto-grant life');
 });
 
 // =========================================================================

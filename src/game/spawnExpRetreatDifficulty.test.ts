@@ -135,13 +135,13 @@ test('1-4. Level 5–9 spawn balance: all 5 First Group ghosts balanced, Fast Gh
 });
 
 test('5-9. Level 1–50 EXP targets strictly doubled ONCE across all 5 difficulties; EXP rewards, combo, Level 50 cap, overflow carry, and saves preserved', () => {
-  assert.equal(BASE_LEVEL_REQUIRED_XP, 160);
+  assert.equal(BASE_LEVEL_REQUIRED_XP, 320);
 
   for (let level = 1; level <= MAX_GAME_LEVEL; level++) {
     const oldBase = legacyBaseRequiredXp(level);
     const newBase = getBaseLevelRequiredXp(level);
-    // Strictly 2x (never 4x double-multiplied!)
-    assert.equal(newBase, oldBase * 2, `Level ${level} base EXP must be exactly 2x legacy (${oldBase} -> ${oldBase * 2})`);
+    const expectedBase = level <= 20 ? oldBase * 4 : oldBase * 2;
+    assert.equal(newBase, expectedBase, `Level ${level} base EXP must match target (${expectedBase})`);
 
     for (const diff of DIFFICULTY_ORDER) {
       const targetMult = getDifficultyXpTargetMultiplier(diff);
@@ -174,10 +174,10 @@ test('5-9. Level 1–50 EXP targets strictly doubled ONCE across all 5 difficult
   const rng = makeSeededRng(909);
   const state = createInitialState(430, 900, 0, 'normal');
   startGame(state, rng, 1, 'normal', true);
-  const req1 = getLevelRequiredXp(1, 'normal'); // 160 * 1.2 = 192
-  const req2 = getLevelRequiredXp(2, 'normal'); // 300 * 1.2 = 360
-  assert.equal(req1, 192);
-  assert.equal(req2, 360);
+  const req1 = getLevelRequiredXp(1, 'normal'); // 320 * 1.2 = 384
+  const req2 = getLevelRequiredXp(2, 'normal'); // 600 * 1.2 = 720
+  assert.equal(req1, 384);
+  assert.equal(req2, 720);
 
   const over = adminAddExp(state, req1 + req2 + 45);
   assert.equal(over?.leveledUpTo, 3);

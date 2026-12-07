@@ -122,7 +122,7 @@ export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
       windupSec: 1.05,
       strikeSec: 0.34,
       recoverSec: 0.66,
-      approachSpeedScale: 0.8,
+      approachSpeedScale: 0.95,
     },
   },
   easy: {
@@ -161,7 +161,7 @@ export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
       windupSec: 0.9,
       strikeSec: 0.32,
       recoverSec: 0.58,
-      approachSpeedScale: 0.9,
+      approachSpeedScale: 1.12,
     },
   },
   normal: {
@@ -201,7 +201,7 @@ export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
       windupSec: 0.76,
       strikeSec: 0.3,
       recoverSec: 0.5,
-      approachSpeedScale: 1.0,
+      approachSpeedScale: 1.32,
     },
   },
   hard: {
@@ -241,7 +241,7 @@ export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
       windupSec: 0.64,
       strikeSec: 0.28,
       recoverSec: 0.44,
-      approachSpeedScale: 1.12,
+      approachSpeedScale: 1.56,
     },
   },
   master: {
@@ -281,7 +281,7 @@ export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
       windupSec: 0.54,
       strikeSec: 0.26,
       recoverSec: 0.38,
-      approachSpeedScale: 1.24,
+      approachSpeedScale: 1.82,
     },
   },
 };

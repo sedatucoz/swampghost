@@ -285,9 +285,14 @@ export function calculateGhostCatchRewards(
   kind: GhostKind,
   rng: () => number = Math.random,
   difficulty: DifficultyId = 'very_easy',
-  streak = 0
+  streak = 0,
+  options?: { isHelperAutoCatch?: boolean }
 ): CatchReward {
   const expBreakdown = calculateGhostExpGain(kind, difficulty, streak);
+  // Stage 5B rule: Helper ghost automatic catches NEVER generate gold.
+  if (options?.isHelperAutoCatch) {
+    return { xp: expBreakdown.earnedXp, coins: 0, expBreakdown };
+  }
   if (kind === 'wealthy') {
     const coins = rollWealthyGhostCoins(rng);
     return { xp: expBreakdown.earnedXp, coins, expBreakdown };
@@ -489,16 +494,19 @@ export function rollCaptureDrops(
   kind: GhostKind,
   level: number,
   rng: () => number = Math.random,
-  encounterCategory: GhostEncounterCategory = 'standard'
+  encounterCategory: GhostEncounterCategory = 'standard',
+  options?: { isHelperAutoCatch?: boolean }
 ): CaptureDropRollResult {
   const lifeChance = getLifeDropRate(kind, encounterCategory);
-  const goldChance = getEffectiveGoldDropRate(kind, level, encounterCategory);
+  // Stage 5B rule: Helper ghost automatic catches NEVER spawn gold drops.
+  const helperNoGold = Boolean(options?.isHelperAutoCatch);
+  const goldChance = helperNoGold ? 0 : getEffectiveGoldDropRate(kind, level, encounterCategory);
   const rawLife = rng();
   const rawGold = rng();
   const lifeRoll = Number.isFinite(rawLife) ? rawLife : 1;
   const goldRoll = Number.isFinite(rawGold) ? rawGold : 1;
   const spawnLife = lifeRoll >= 0 && lifeRoll < lifeChance;
-  const spawnGold = goldRoll >= 0 && goldRoll < goldChance;
+  const spawnGold = !helperNoGold && goldRoll >= 0 && goldRoll < goldChance;
   return {
     spawnLife,
     spawnGold,

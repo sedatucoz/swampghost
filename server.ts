@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ScoreSessionRegistry } from './src/server/scoreValidator.ts';
 import { AdminAuthService } from './src/server/adminAuth.ts';
+import { GooglePlayPurchaseVerifier } from './src/server/googlePlayVerifier.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -11,6 +12,13 @@ const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 
 const registry = new ScoreSessionRegistry(process.env.SESSION_SECRET);
+const googlePlayVerifier = new GooglePlayPurchaseVerifier({
+  packageName: process.env.GOOGLE_PLAY_PACKAGE_NAME,
+  serviceAccountJson: process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON,
+  serviceAccountEmail: process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL,
+  serviceAccountPrivateKey: process.env.GOOGLE_PLAY_PRIVATE_KEY,
+  ledgerDir: path.resolve(__dirname, 'data'),
+});
 
 async function startServer() {
   const app = express();
@@ -26,6 +34,21 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'swamp-ghost-api' });
+  });
+
+  // Stage 11: Google Play Billing Server-Side Verification Endpoints
+  app.get('/api/billing/google-play/status', (_req, res) => {
+    res.status(200).json(googlePlayVerifier.getStatus());
+  });
+
+  app.post('/api/billing/google-play/verify', async (req, res) => {
+    const result = await googlePlayVerifier.verifyPurchase(req.body);
+    res.status(result.httpStatus).json(result.body);
+  });
+
+  app.post('/api/billing/google-play/restore', async (req, res) => {
+    const result = await googlePlayVerifier.restorePurchases(req.body);
+    res.status(result.httpStatus).json(result.body);
   });
 
   app.post('/api/session/start', (req, res) => {

@@ -1,5 +1,16 @@
+import type {
+  AbilityHudSnapshot,
+  AbilityRuntimeState,
+} from './abilities';
+import type { CosmeticEffectsRuntime } from './cosmeticEffects';
+import type { EffectId, EquippedAccessoriesMap } from './cosmetics';
 import type { DifficultyId } from './difficulty';
 import type { GhostFacingBalancer } from './ghostFacing';
+import type {
+  HelperCompanionHudInfo,
+  HelperCompanionState,
+  HelperId,
+} from './helperCompanion';
 import type { SwampDeformationMesh } from './swampDeformationMesh';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
@@ -247,6 +258,8 @@ export interface GhostEntity {
   hitFlash: number;
   /** True once the ghost has been caught (prevents any duplicate scoring) */
   caught: boolean;
+  /** True when caught by an active Helper Companion (produces zero EXP/Gold/Combo) */
+  caughtByHelper?: boolean;
   /** Emergence progress recorded at moment of catch so death fall never snaps upward */
   deathStartEmerge: number;
   /** True once the dying ghost has reached its mid-air squash-pop burst */
@@ -669,6 +682,10 @@ export interface HudSnapshot {
   isAdminTest?: boolean;
   /** Test-only speed multiplier active in Admin Test Mode (1.0 in normal gameplay) */
   adminSpeedMultiplier?: number;
+  /** Active Helper Companion HUD readout (null when no helper is equipped) */
+  helperCompanion: HelperCompanionHudInfo | null;
+  /** Active ability runtime snapshot for the compact in-game Ability Bar */
+  abilities: AbilityHudSnapshot;
   summary: RunSummary | null;
 }
 
@@ -734,6 +751,14 @@ export interface TapResult {
     id: number;
     kind: SwampDropKind;
     amount: number;
+    /** True only when a Life drop actually restored a missing heart (< 3/3) */
+    lifeRestored?: boolean;
+  };
+  /** Populated when an equipped Helper Companion triggered 1 automatic normal-ghost catch on this valid tap */
+  helperAutoCaught?: {
+    ghostId: number;
+    ghostKind: GhostKind;
+    helperId: HelperId;
   };
   x: number;
   y: number;
@@ -750,6 +775,7 @@ export interface GameStepEvents {
   sankGhosts: number;
   bossEscaped?: boolean;
   bossAttacked?: boolean;
+  shieldBlockedEscape?: boolean;
   leveledUpTo: number | null;
   endedRound: boolean;
 }
@@ -757,6 +783,20 @@ export interface GameStepEvents {
 export interface PendingGuaranteedIntro {
   level: number;
   kind: GhostKind;
+}
+
+export interface CompletedLevelStats {
+  completionId: string;
+  difficulty: DifficultyId;
+  level: number;
+  score: number;
+  coins: number;
+  xp: number;
+  escapedCount: number;
+  escapeLimit: number;
+  livesRemaining: number;
+  isBoss: boolean;
+  rewardPoints: number;
 }
 
 export interface GameState {
@@ -847,10 +887,20 @@ export interface GameState {
   levelCaught: number;
   /** EXP accumulated inside the current level (drives EXP-based level-ups; overflow carries over) */
   levelXp: number;
-  /** EXP required to finish the current level (identical across difficulties) */
+  /** EXP required to finish the current level */
   levelRequiredXp: number;
   /** Points earned inside the current level (resets to 0 when completing the level; total score stays preserved) */
   levelScore: number;
+  /** Gold earned inside the current level (ghost catches + gold drops) */
+  levelEarnedCoins: number;
+  /** Total EXP earned inside the current level (for real level-complete display) */
+  levelEarnedXp: number;
+  /** Total escaped ghosts + Boss attacks inside the current level (for 3-star evaluation; never alters missedCount) */
+  levelEscapedCount: number;
+  /** Monotonic counter creating unique idempotent completion IDs per completed level */
+  levelCompletionSeq: number;
+  /** Snapshot of the most recently completed level's exact real stats before counters reset */
+  lastCompletedLevelStats: CompletedLevelStats | null;
   /** Preserved total score when entering the current level */
   levelStartScore: number;
   /** Additional points benchmark retained for score compatibility */
@@ -923,5 +973,17 @@ export interface GameState {
   isAdminTest: boolean;
   /** Test-only speed multiplier applied exclusively inside Admin Test sessions */
   adminSpeedMultiplier: number;
+  /** Stage 7 active Helper Companion tap counter & effective cadence state */
+  helperCompanion: HelperCompanionState;
+  /** Active ability timers, cooldowns, and per-level usage tracking */
+  abilities: AbilityRuntimeState;
+  /** Legacy field kept empty (wearable accessories removed) */
+  equippedAccessories: EquippedAccessoriesMap;
+  /** Stage 8 active cosmetic catch & pointer motion trail effect ID (null when none equipped) */
+  equippedEffectId: EffectId | null;
+  /** Stage 8 persistent settings flag allowing players to disable cosmetic effects */
+  effectsEnabled: boolean;
+  /** Stage 8 lightweight pooled runtime for cosmetic catch bursts & motion trails */
+  cosmeticEffects: CosmeticEffectsRuntime;
   summary: RunSummary | null;
 }

@@ -1,0 +1,1998 @@
+import {
+  DEFAULT_DIFFICULTY,
+  DIFFICULTY_ORDER,
+  type DifficultyId,
+  getDifficultyProfile,
+  resolveDifficultyId,
+} from './difficulty';
+import { getCharacterDefinition } from './characters';
+import { ABILITY_IDS, ABILITY_MAX_CHARGES, isAbilityId } from './abilities';
+import {
+  creditGoldToWallet,
+  formatLocalDateKey,
+  grantAbilityChargeToWallet,
+  grantRewardCosmeticToWallet,
+  type GoldWalletState,
+  type WalletStorageLike,
+} from './goldEconomy';
+import { MAX_PLAYABLE_RELEASE_LEVEL } from './levels';
+import type { WorldMapProgressStore } from './mapProgress';
+import {
+  getShopCatalogItem,
+  SHOP_CATALOG,
+  type ShopCatalogItem,
+  type ShopItemRarity,
+} from './shopCatalog';
+import type { GhostKind } from './types';
+
+// ============================================================================
+// Stage 9 — Level 1–20 Collection Book, Daily Quests, Permanent Achievements,
+// Earned Treasure Chests & Per-Difficulty Level 5/10/15/20 Milestones
+// ============================================================================
+
+export const PROGRESSION_STORAGE_KEY = 'swamp_ghost_progression_v1';
+const MAX_PROCESSED_COMPLETION_IDS = 120;
+
+export type CollectionGroupId = 'first_group' | 'second_group' | 'boss';
+
+export interface GhostCollectionEntryDefinition {
+  readonly id: string;
+  readonly kind: GhostKind;
+  readonly isBoss: boolean;
+  readonly group: CollectionGroupId;
+  readonly name: string;
+  readonly unlockLevel: number;
+  readonly description: string;
+  readonly tapHint: string;
+  /** Strictly true ONLY for Level 20 Dev Ghost Boss */
+  readonly bossOnly?: boolean;
+}
+
+/**
+ * Authoritative Level 1–20 playable Collection Book catalog (12 entries total):
+ * - 5 First Group ghosts (Levels 1–5)
+ * - 5 Second Group ghosts (Levels 11–15)
+ * - 2 First-Release Bosses (Level 10 Rare Ghost Boss & Level 20 Dev Ghost Boss ONLY)
+ *
+ * Strictly excludes Level 21–50 bosses (angry_boss, poison_balloon, swamp_monster).
+ */
+export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Object.freeze([
+  // 1. Grup — Bataklık Bölgesi (Level 1–9)
+  {
+    id: 'ghost_normal',
+    kind: 'normal',
+    isBoss: false,
+    group: 'first_group',
+    name: 'Normal Hayalet',
+    unlockLevel: 1,
+    description: 'Bataklığın en sevimli ve meraklı sakinidir. Tek dokunuşla kolayca yakalanır.',
+    tapHint: '1 dokunuş',
+  },
+  {
+    id: 'ghost_small',
+    kind: 'small',
+    isBoss: false,
+    group: 'first_group',
+    name: 'Küçük Hayalet',
+    unlockLevel: 2,
+    description: 'Minik boyu ve kıvrak hareketleriyle su yüzeyinden hızla sıçrayıp gizlenir.',
+    tapHint: '1 dokunuş',
+  },
+  {
+    id: 'ghost_approacher',
+    kind: 'approacher',
+    isBoss: false,
+    group: 'first_group',
+    name: 'Hızlı Hayalet',
+    unlockLevel: 3,
+    description: 'Uzak bataklıktan pilot gözlükleriyle hızla öne doğru süzülür; kaçmadan yakala!',
+    tapHint: '1 dokunuş',
+  },
+  {
+    id: 'ghost_tall',
+    kind: 'tall',
+    isBoss: false,
+    group: 'first_group',
+    name: 'Uzun Hayalet',
+    unlockLevel: 4,
+    description: 'Uzun ince gövdesiyle su üstünde neşeyle yükselir; iki başarılı dokunuş ister.',
+    tapHint: '2 dokunuş',
+  },
+  {
+    id: 'ghost_fat',
+    kind: 'fat',
+    isBoss: false,
+    group: 'first_group',
+    name: 'Şişman Hayalet',
+    unlockLevel: 5,
+    description: 'Tombul ve dayanıklı bataklık dostudur; üç başarılı dokunuşla yakalanır.',
+    tapHint: '3 dokunuş',
+  },
+
+  // 2. Grup — Gizemli Köy Bölgesi (Level 11–19)
+  {
+    id: 'ghost_scholar',
+    kind: 'scholar',
+    isBoss: false,
+    group: 'second_group',
+    name: 'Bilgin Hayalet',
+    unlockLevel: 11,
+    description: 'Elindeki eski kitabıyla bol EXP kazandıran bilge hayalettir.',
+    tapHint: '1 dokunuş · Yüksek EXP',
+  },
+  {
+    id: 'ghost_scary',
+    kind: 'scary',
+    isBoss: false,
+    group: 'second_group',
+    name: 'Korkunç Hayalet',
+    unlockLevel: 12,
+    description: 'İlk dokunuşta korkutucu bir hamle yapar; ikinci dokunuşta hemen teslim olur.',
+    tapHint: '2 dokunuş',
+  },
+  {
+    id: 'ghost_fiery',
+    kind: 'fiery',
+    isBoss: false,
+    group: 'second_group',
+    name: 'Ateşli Hayalet',
+    unlockLevel: 13,
+    description: 'İlk dokunuşta yana doğru alev gibi kaçar; takibi bırakmadan ikinci kez dokun!',
+    tapHint: '2 dokunuş',
+  },
+  {
+    id: 'ghost_prankster',
+    kind: 'prankster',
+    isBoss: false,
+    group: 'second_group',
+    name: 'Şakacı Hayalet',
+    unlockLevel: 14,
+    description: 'İlk seferde şaka yapıp suya dalar ve hemen başka yerden başını uzatır.',
+    tapHint: '2 dokunuş',
+  },
+  {
+    id: 'ghost_wealthy',
+    kind: 'wealthy',
+    isBoss: false,
+    group: 'second_group',
+    name: 'Zengin Hayalet',
+    unlockLevel: 15,
+    description: 'Altın zincirleri ve para kesesiyle yakalandığında cömert altın ödülü bırakır.',
+    tapHint: '1 dokunuş · Altın Ödülü',
+  },
+
+  // Bosslar — İlk Sürüm (Level 10 & Level 20)
+  {
+    id: 'boss_rare',
+    kind: 'rare',
+    isBoss: true,
+    group: 'boss',
+    name: 'Nadir Hayalet Boss',
+    unlockLevel: 10,
+    description:
+      'Bataklık bölgesinin Seviye 10 Boss’udur. Yenildikten sonra Seviye 15+ bölümlerde çok nadir de görünebilir.',
+    tapHint: 'Seviye 10 Boss',
+  },
+  {
+    id: 'boss_giant',
+    kind: 'giant',
+    isBoss: true,
+    group: 'boss',
+    name: 'Dev Hayalet Boss',
+    unlockLevel: 20,
+    description:
+      'Gizemli Köy bölgesinin görkemli Seviye 20 Boss’udur. Yalnızca Seviye 20 Boss savaşında ortaya çıkar.',
+    tapHint: 'Yalnızca Seviye 20 Boss',
+    bossOnly: true,
+  },
+]);
+
+export const COLLECTION_GROUP_LABELS: Readonly<Record<CollectionGroupId, string>> = Object.freeze({
+  first_group: '1. GRUP · BATAKLIK (SV. 1–9)',
+  second_group: '2. GRUP · GİZEMLİ KÖY (SV. 11–19)',
+  boss: 'BOSSLAR (SV. 10 & SV. 20)',
+});
+
+export interface GhostCollectionRecord {
+  readonly encountered: boolean;
+  readonly encounteredCount: number;
+  readonly caughtCount: number;
+  readonly firstEncounteredAt: number | null;
+  readonly firstCaughtAt: number | null;
+  /** Optional golden collector's crest awarded from Treasure Chests for discovered ghosts */
+  readonly goldCrestUnlocked?: boolean;
+}
+
+export function resolveCollectionEntryId(kind: GhostKind, isBoss: boolean): string | null {
+  if (kind === 'giant') {
+    // Dev Ghost is strictly shown ONLY as Level 20 Boss in the Level 1-20 Collection Book
+    return isBoss ? 'boss_giant' : null;
+  }
+  if (kind === 'rare') {
+    return 'boss_rare';
+  }
+  const found = COLLECTION_CATALOG.find((entry) => entry.kind === kind && entry.isBoss === isBoss);
+  if (found) return found.id;
+  // Regular ghosts never match boss-only entries
+  if (!isBoss) {
+    const regular = COLLECTION_CATALOG.find((entry) => entry.kind === kind && !entry.isBoss);
+    return regular?.id ?? null;
+  }
+  return null;
+}
+
+// ============================================================================
+// B. Daily Quests (5-Difficulty Scaled, Deterministic Daily Rotation)
+// ============================================================================
+
+export type DailyQuestMetric =
+  | 'catch_normal'
+  | 'combo_x5'
+  | 'complete_level'
+  | 'collect_gold'
+  | 'defeat_boss'
+  | 'valid_taps';
+
+export type TreasureChestType = 'normal' | 'gold' | 'special';
+
+export interface DailyQuestTemplate {
+  readonly id: string;
+  readonly metric: DailyQuestMetric;
+  readonly title: string;
+  readonly descriptionTemplate: string;
+  /** Difficulty-scaled target values: Bebek easiest -> Usta hardest */
+  readonly targetsByDifficulty: Readonly<Record<DifficultyId, number>>;
+  readonly rewardGold: number;
+  readonly rewardChest: TreasureChestType | null;
+}
+
+export const DAILY_QUEST_TEMPLATES: readonly DailyQuestTemplate[] = Object.freeze([
+  {
+    id: 'dq_catch_normal',
+    metric: 'catch_normal',
+    title: 'Hayalet Avı',
+    descriptionTemplate: '{target} normal hayalet yakala.',
+    targetsByDifficulty: Object.freeze({
+      very_easy: 8,
+      easy: 14,
+      normal: 22,
+      hard: 30,
+      master: 40,
+    }),
+    rewardGold: 15,
+    rewardChest: null,
+  },
+  {
+    id: 'dq_complete_level',
+    metric: 'complete_level',
+    title: 'Bölüm Fatihi',
+    descriptionTemplate: '{target} bölüm tamamla.',
+    targetsByDifficulty: Object.freeze({
+      very_easy: 1,
+      easy: 1,
+      normal: 2,
+      hard: 2,
+      master: 3,
+    }),
+    rewardGold: 20,
+    rewardChest: 'normal',
+  },
+  {
+    id: 'dq_combo_x5',
+    metric: 'combo_x5',
+    title: 'Combo x5 Ustası',
+    descriptionTemplate: 'Combo x5 seviyesine {target} kez ulaş.',
+    targetsByDifficulty: Object.freeze({
+      very_easy: 1,
+      easy: 1,
+      normal: 2,
+      hard: 2,
+      master: 3,
+    }),
+    rewardGold: 25,
+    rewardChest: null,
+  },
+  {
+    id: 'dq_collect_gold',
+    metric: 'collect_gold',
+    title: 'Altın Toplayıcı',
+    descriptionTemplate: 'Oyunda toplam {target} altın topla.',
+    targetsByDifficulty: Object.freeze({
+      very_easy: 10,
+      easy: 18,
+      normal: 28,
+      hard: 40,
+      master: 55,
+    }),
+    rewardGold: 20,
+    rewardChest: null,
+  },
+  {
+    id: 'dq_defeat_boss',
+    metric: 'defeat_boss',
+    title: 'Boss Meydan Okuması',
+    descriptionTemplate: '{target} Boss yen (Seviye 10 veya 20).',
+    targetsByDifficulty: Object.freeze({
+      very_easy: 1,
+      easy: 1,
+      normal: 1,
+      hard: 1,
+      master: 2,
+    }),
+    rewardGold: 35,
+    rewardChest: 'gold',
+  },
+  {
+    id: 'dq_valid_taps',
+    metric: 'valid_taps',
+    title: 'Keskin Dokunuş',
+    descriptionTemplate: 'Hayaletlere {target} başarılı dokunuş yap.',
+    targetsByDifficulty: Object.freeze({
+      very_easy: 12,
+      easy: 22,
+      normal: 34,
+      hard: 48,
+      master: 65,
+    }),
+    rewardGold: 15,
+    rewardChest: null,
+  },
+]);
+
+export interface ActiveDailyQuestView {
+  readonly id: string;
+  readonly metric: DailyQuestMetric;
+  readonly title: string;
+  readonly description: string;
+  readonly progress: number;
+  readonly target: number;
+  readonly completed: boolean;
+  readonly claimed: boolean;
+  readonly rewardGold: number;
+  readonly rewardChest: TreasureChestType | null;
+}
+
+function hashDateKey(dateKey: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < dateKey.length; i++) {
+    h ^= dateKey.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h >>> 0);
+}
+
+/**
+ * Deterministically picks 4 balanced Daily Quests for a given local YYYY-MM-DD date.
+ * Always includes `dq_catch_normal` and `dq_complete_level`, plus 2 rotating special quests.
+ */
+export function selectDailyQuestIdsForDate(dateKey: string): readonly string[] {
+  const rotatingPool = [
+    'dq_combo_x5',
+    'dq_collect_gold',
+    'dq_defeat_boss',
+    'dq_valid_taps',
+  ] as const;
+  const seed = hashDateKey(dateKey);
+  const idxA = seed % rotatingPool.length;
+  const idxB = (idxA + 1 + (Math.floor(seed / 7) % (rotatingPool.length - 1))) % rotatingPool.length;
+  return ['dq_catch_normal', 'dq_complete_level', rotatingPool[idxA], rotatingPool[idxB]];
+}
+
+// ============================================================================
+// C. Permanent Achievements (Level 1–20 Scope, One-Time Rewards)
+// ============================================================================
+
+export type AchievementMetric =
+  | 'boss_defeats'
+  | 'total_catches'
+  | 'levels_completed'
+  | 'three_star_clears'
+  | 'combo_x5_hits'
+  | 'collection_unlocked'
+  | 'level_20_boss_defeats';
+
+export interface AchievementDefinition {
+  readonly id: string;
+  readonly metric: AchievementMetric;
+  readonly title: string;
+  readonly description: string;
+  readonly target: number;
+  readonly rewardGold: number;
+  readonly rewardChest: TreasureChestType;
+}
+
+export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = Object.freeze([
+  {
+    id: 'ach_first_boss',
+    metric: 'boss_defeats',
+    title: 'İlk Boss Zaferi',
+    description: 'Seviye 10 veya Seviye 20 Boss’unu ilk kez yen.',
+    target: 1,
+    rewardGold: 45,
+    rewardChest: 'gold',
+  },
+  {
+    id: 'ach_catch_100',
+    metric: 'total_catches',
+    title: '100 Hayalet Avcısı',
+    description: 'Toplam 100 hayalet yakala.',
+    target: 100,
+    rewardGold: 40,
+    rewardChest: 'normal',
+  },
+  {
+    id: 'ach_complete_10_levels',
+    metric: 'levels_completed',
+    title: 'Bataklık Gezgini',
+    description: 'Seviye 1–20 arasında toplam 10 bölüm tamamla.',
+    target: 10,
+    rewardGold: 35,
+    rewardChest: 'normal',
+  },
+  {
+    id: 'ach_three_star',
+    metric: 'three_star_clears',
+    title: 'Kusursuz 3 Yıldız',
+    description: 'Herhangi bir bölümü 3 yıldızla tamamla.',
+    target: 1,
+    rewardGold: 30,
+    rewardChest: 'normal',
+  },
+  {
+    id: 'ach_combo_x5',
+    metric: 'combo_x5_hits',
+    title: 'Combo x5 Şampiyonu',
+    description: 'Kesintisiz yakalama ile Combo x5 çarpanına ulaş.',
+    target: 1,
+    rewardGold: 25,
+    rewardChest: 'normal',
+  },
+  {
+    id: 'ach_collection_6',
+    metric: 'collection_unlocked',
+    title: 'Koleksiyon Kaşifi',
+    description: 'Hayalet Koleksiyon Kitabında 6 farklı hayalet keşfet.',
+    target: 6,
+    rewardGold: 35,
+    rewardChest: 'gold',
+  },
+  {
+    id: 'ach_collection_12',
+    metric: 'collection_unlocked',
+    title: 'Bataklık Ansiklopedisi',
+    description: 'Seviye 1–20 koleksiyonundaki tüm 12 hayaleti keşfet.',
+    target: COLLECTION_CATALOG.length,
+    rewardGold: 80,
+    rewardChest: 'special',
+  },
+  {
+    id: 'ach_level_20_boss',
+    metric: 'level_20_boss_defeats',
+    title: 'İlk Sürüm Kahramanı',
+    description: 'Seviye 20 Dev Hayalet Boss’unu yenerek ilk sürümü tamamla.',
+    target: 1,
+    rewardGold: 75,
+    rewardChest: 'special',
+  },
+]);
+
+export interface AchievementView extends AchievementDefinition {
+  readonly progress: number;
+  readonly completed: boolean;
+  readonly claimed: boolean;
+}
+
+// ============================================================================
+// D. Treasure Chests (Earned-Only, Transparent Drop Odds, Zero Paid Gacha)
+// ============================================================================
+
+export type ChestDropCategory = 'gold' | 'ability' | 'effect' | 'collection';
+
+export interface ChestDropRateRow {
+  readonly category: ChestDropCategory;
+  readonly label: string;
+  /** Exact transparent probability percentage (sum of rows = 100) */
+  readonly chancePercent: number;
+  readonly detail: string;
+}
+
+export interface TreasureChestDefinition {
+  readonly type: TreasureChestType;
+  readonly name: string;
+  readonly subtitle: string;
+  readonly earnSourcesText: string;
+  readonly goldRange: readonly [number, number];
+  readonly abilityGrantCount: number;
+  readonly duplicateAbilityGold: number;
+  readonly duplicateEffectGold: number;
+  readonly collectionBonusGold: number;
+  readonly dropTable: readonly ChestDropRateRow[];
+}
+
+export const CHEST_TYPE_ORDER: readonly TreasureChestType[] = Object.freeze([
+  'normal',
+  'gold',
+  'special',
+]);
+
+export const CHEST_DEFINITIONS: Readonly<Record<TreasureChestType, TreasureChestDefinition>> =
+  Object.freeze({
+    normal: Object.freeze({
+      type: 'normal',
+      name: 'Normal Sandık',
+      subtitle: 'Günlük görev, başarım, 3 yıldız ve Seviye 5 ödülü',
+      earnSourcesText: 'Satın alınamaz · Yalnızca oynayarak kazanılır',
+      goldRange: [15, 30] as const,
+      abilityGrantCount: 1,
+      duplicateAbilityGold: 35,
+      duplicateEffectGold: 45,
+      collectionBonusGold: 25,
+      dropTable: Object.freeze<readonly ChestDropRateRow[]>([
+        { category: 'gold', label: 'Altın', chancePercent: 60, detail: '15–30 Altın' },
+        {
+          category: 'ability',
+          label: 'Yetenek Paketi',
+          chancePercent: 25,
+          detail: '+1 Rastgele Yetenek (doluysa +35 Altın)',
+        },
+        {
+          category: 'effect',
+          label: 'Yakalama Efekti',
+          chancePercent: 10,
+          detail: 'Rastgele efekt (sahipse +45 Altın)',
+        },
+        {
+          category: 'collection',
+          label: 'Koleksiyon Ödülü',
+          chancePercent: 5,
+          detail: 'Altın Koleksiyon Rozeti + 25 Altın',
+        },
+      ]),
+    }),
+    gold: Object.freeze({
+      type: 'gold',
+      name: 'Altın Sandık',
+      subtitle: 'Boss başarımı, Boss görevi ve Seviye 10 / 15 ödülü',
+      earnSourcesText: 'Satın alınamaz · Yalnızca oynayarak kazanılır',
+      goldRange: [35, 60] as const,
+      abilityGrantCount: 1,
+      duplicateAbilityGold: 55,
+      duplicateEffectGold: 65,
+      collectionBonusGold: 45,
+      dropTable: Object.freeze<readonly ChestDropRateRow[]>([
+        { category: 'gold', label: 'Altın', chancePercent: 40, detail: '35–60 Altın' },
+        {
+          category: 'ability',
+          label: 'Yetenek Paketi',
+          chancePercent: 30,
+          detail: '+1 Rastgele Yetenek (doluysa +55 Altın)',
+        },
+        {
+          category: 'effect',
+          label: 'Yakalama Efekti',
+          chancePercent: 20,
+          detail: 'Rastgele efekt (sahipse +65 Altın)',
+        },
+        {
+          category: 'collection',
+          label: 'Koleksiyon Ödülü',
+          chancePercent: 10,
+          detail: 'Altın Koleksiyon Rozeti + 45 Altın',
+        },
+      ]),
+    }),
+    special: Object.freeze({
+      type: 'special',
+      name: 'Özel Ödül Sandığı',
+      subtitle: 'Seviye 20 Boss kilometre taşı ve büyük başarımlar',
+      earnSourcesText: 'Satın alınamaz · Yalnızca oynayarak kazanılır',
+      goldRange: [75, 110] as const,
+      abilityGrantCount: 2,
+      duplicateAbilityGold: 95,
+      duplicateEffectGold: 110,
+      collectionBonusGold: 85,
+      dropTable: Object.freeze<readonly ChestDropRateRow[]>([
+        {
+          category: 'gold',
+          label: 'Yüksek Altın Hazinesi',
+          chancePercent: 20,
+          detail: '75–110 Altın',
+        },
+        {
+          category: 'ability',
+          label: 'Özel Yetenek Paketi',
+          chancePercent: 40,
+          detail: '+2 Rastgele Yetenek (doluysa +95 Altın)',
+        },
+        {
+          category: 'effect',
+          label: 'Özel Yakalama Efekti',
+          chancePercent: 25,
+          detail: 'Sahip olunmayan efekt (tümü sahipse +110 Altın)',
+        },
+        {
+          category: 'collection',
+          label: 'Özel Koleksiyon Ödülü',
+          chancePercent: 15,
+          detail: 'Altın Koleksiyon Rozeti + 85 Altın',
+        },
+      ]),
+    }),
+  });
+
+export interface ChestOpenOutcome {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly chestType: TreasureChestType;
+  readonly rewardKind: 'gold' | 'ability' | 'effect' | 'collection';
+  readonly goldAwarded: number;
+  readonly itemAwarded: ShopCatalogItem | null;
+  readonly collectionEntryAwarded?: GhostCollectionEntryDefinition | null;
+  readonly convertedFromDuplicate: boolean;
+  readonly headline: string;
+  readonly subtext: string;
+  readonly nextState: ProgressionState;
+  readonly nextWallet: GoldWalletState;
+}
+
+// ============================================================================
+// E. Level Milestones (Levels 5, 10, 15, 20 — Per Difficulty, Distinct from Boss Gold)
+// ============================================================================
+
+export type MilestoneLevel = 5 | 10 | 15 | 20;
+
+export const MILESTONE_LEVELS: readonly MilestoneLevel[] = Object.freeze([5, 10, 15, 20]);
+
+export interface LevelMilestoneDefinition {
+  readonly level: MilestoneLevel;
+  readonly title: string;
+  readonly description: string;
+  readonly rewardChest: TreasureChestType;
+  readonly chestCount: number;
+  /** Note clarifying Boss gold is paid separately on L10/L20 (zero double-payment) */
+  readonly distinctRewardNote: string;
+}
+
+export const LEVEL_MILESTONE_DEFINITIONS: readonly LevelMilestoneDefinition[] = Object.freeze([
+  {
+    level: 5,
+    title: 'Seviye 5 Kilometre Taşı',
+    description: 'Bataklık bölgesinin yarısına ulaştın!',
+    rewardChest: 'normal',
+    chestCount: 1,
+    distinctRewardNote: '1× Normal Sandık (her zorlukta ayrı kazanılır)',
+  },
+  {
+    level: 10,
+    title: 'Seviye 10 Kilometre Taşı',
+    description: 'Nadir Hayalet Boss’unu yenip Harita 1’i tamamladın!',
+    rewardChest: 'gold',
+    chestCount: 1,
+    distinctRewardNote: '1× Altın Sandık (Boss altın ödülünden ayrıdır)',
+  },
+  {
+    level: 15,
+    title: 'Seviye 15 Kilometre Taşı',
+    description: 'Gizemli Köy’ün derinliklerinde ustalaştın!',
+    rewardChest: 'gold',
+    chestCount: 1,
+    distinctRewardNote: '1× Altın Sandık (her zorlukta ayrı kazanılır)',
+  },
+  {
+    level: 20,
+    title: 'Seviye 20 İlk Sürüm Kilometre Taşı',
+    description: 'Dev Hayalet Boss’unu yenip ilk sürümü tamamladın!',
+    rewardChest: 'special',
+    chestCount: 1,
+    distinctRewardNote: '1× Özel Ödül Sandığı (Boss altın ödülünden ayrıdır)',
+  },
+]);
+
+/** First-time 3-star chest bonus levels (anti-farming, balanced, one-time per difficulty) */
+export const THREE_STAR_CHEST_BONUS_LEVELS: readonly number[] = Object.freeze([3, 7, 13, 17]);
+
+// ============================================================================
+// Persisted Progression State
+// ============================================================================
+
+export interface DailyQuestProgressBucket {
+  readonly catch_normal: number;
+  readonly combo_x5: number;
+  readonly complete_level: number;
+  readonly collect_gold: number;
+  readonly defeat_boss: number;
+  readonly valid_taps: number;
+}
+
+export interface LifetimeProgressionStats {
+  readonly totalCatches: number;
+  readonly totalValidTaps: number;
+  readonly totalBossDefeats: number;
+  readonly level20BossDefeats: number;
+  readonly totalLevelsCompleted: number;
+  readonly totalThreeStarClears: number;
+  readonly totalComboX5Hits: number;
+  readonly totalChestsOpened: number;
+}
+
+export interface DifficultyMilestoneProgress {
+  readonly unlockedLevels: readonly MilestoneLevel[];
+  readonly claimedLevels: readonly MilestoneLevel[];
+}
+
+export interface ProgressionState {
+  readonly version: 1;
+  readonly collection: Readonly<Record<string, GhostCollectionRecord>>;
+  readonly dailyDateKey: string;
+  readonly dailyQuestIds: readonly string[];
+  readonly dailyProgress: DailyQuestProgressBucket;
+  readonly dailyClaimedIds: readonly string[];
+  readonly stats: LifetimeProgressionStats;
+  readonly claimedAchievementIds: readonly string[];
+  readonly chests: Readonly<Record<TreasureChestType, number>>;
+  readonly milestonesByDifficulty: Readonly<Record<DifficultyId, DifficultyMilestoneProgress>>;
+  /** Keys of already-awarded first-time 3-star chest bonuses (`${diff}:L${level}`) */
+  readonly awardedThreeStarChestKeys: readonly string[];
+  /** Deduplication ledger for completed level events */
+  readonly processedCompletionIds: readonly string[];
+}
+
+function createEmptyCollectionRecord(): GhostCollectionRecord {
+  return {
+    encountered: false,
+    encounteredCount: 0,
+    caughtCount: 0,
+    firstEncounteredAt: null,
+    firstCaughtAt: null,
+  };
+}
+
+function createEmptyDailyProgress(): DailyQuestProgressBucket {
+  return {
+    catch_normal: 0,
+    combo_x5: 0,
+    complete_level: 0,
+    collect_gold: 0,
+    defeat_boss: 0,
+    valid_taps: 0,
+  };
+}
+
+function createEmptyMilestonesByDifficulty(): Record<DifficultyId, DifficultyMilestoneProgress> {
+  return {
+    very_easy: { unlockedLevels: [], claimedLevels: [] },
+    easy: { unlockedLevels: [], claimedLevels: [] },
+    normal: { unlockedLevels: [], claimedLevels: [] },
+    hard: { unlockedLevels: [], claimedLevels: [] },
+    master: { unlockedLevels: [], claimedLevels: [] },
+  };
+}
+
+export function createInitialProgressionState(now: Date = new Date()): ProgressionState {
+  const dateKey = formatLocalDateKey(now);
+  const collection: Record<string, GhostCollectionRecord> = {};
+  for (const entry of COLLECTION_CATALOG) {
+    collection[entry.id] = createEmptyCollectionRecord();
+  }
+  return {
+    version: 1,
+    collection,
+    dailyDateKey: dateKey,
+    dailyQuestIds: selectDailyQuestIdsForDate(dateKey),
+    dailyProgress: createEmptyDailyProgress(),
+    dailyClaimedIds: [],
+    stats: {
+      totalCatches: 0,
+      totalValidTaps: 0,
+      totalBossDefeats: 0,
+      level20BossDefeats: 0,
+      totalLevelsCompleted: 0,
+      totalThreeStarClears: 0,
+      totalComboX5Hits: 0,
+      totalChestsOpened: 0,
+    },
+    claimedAchievementIds: [],
+    chests: {
+      normal: 0,
+      gold: 0,
+      special: 0,
+    },
+    milestonesByDifficulty: createEmptyMilestonesByDifficulty(),
+    awardedThreeStarChestKeys: [],
+    processedCompletionIds: [],
+  };
+}
+
+function sanitizeCount(val: unknown): number {
+  const n = Math.floor(Number(val));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function sanitizeMilestoneArray(raw: unknown): MilestoneLevel[] {
+  if (!Array.isArray(raw)) return [];
+  const valid = new Set<MilestoneLevel>();
+  for (const v of raw) {
+    if (v === 5 || v === 10 || v === 15 || v === 20) {
+      valid.add(v);
+    }
+  }
+  return MILESTONE_LEVELS.filter((lv) => valid.has(lv));
+}
+
+export function normalizeProgressionState(
+  raw: unknown,
+  now: Date = new Date()
+): ProgressionState {
+  const fallback = createInitialProgressionState(now);
+  if (!raw || typeof raw !== 'object') return fallback;
+  const obj = raw as Record<string, unknown>;
+
+  const todayKey = formatLocalDateKey(now);
+  const rawDateKey =
+    typeof obj.dailyDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.dailyDateKey)
+      ? obj.dailyDateKey
+      : todayKey;
+
+  const isSameDay = rawDateKey === todayKey;
+  const dailyQuestIds = selectDailyQuestIdsForDate(todayKey);
+
+  // Normalize Collection (strictly limited to the 12 Level 1-20 catalog entries)
+  const rawCollection =
+    obj.collection && typeof obj.collection === 'object'
+      ? (obj.collection as Record<string, unknown>)
+      : {};
+  const collection: Record<string, GhostCollectionRecord> = {};
+  for (const entry of COLLECTION_CATALOG) {
+    const rec =
+      rawCollection[entry.id] && typeof rawCollection[entry.id] === 'object'
+        ? (rawCollection[entry.id] as Record<string, unknown>)
+        : null;
+    const encounteredCount = sanitizeCount(rec?.encounteredCount);
+    const caughtCount = sanitizeCount(rec?.caughtCount);
+    const encountered = Boolean(rec?.encountered) || encounteredCount > 0 || caughtCount > 0;
+    collection[entry.id] = {
+      encountered,
+      encounteredCount: Math.max(encountered ? 1 : 0, encounteredCount, caughtCount),
+      caughtCount,
+      firstEncounteredAt:
+        typeof rec?.firstEncounteredAt === 'number' && Number.isFinite(rec.firstEncounteredAt)
+          ? rec.firstEncounteredAt
+          : null,
+      firstCaughtAt:
+        typeof rec?.firstCaughtAt === 'number' && Number.isFinite(rec.firstCaughtAt)
+          ? rec.firstCaughtAt
+          : null,
+      goldCrestUnlocked: Boolean(rec?.goldCrestUnlocked),
+    };
+  }
+
+  // Normalize Daily Progress (automatically refreshes when local date rolls over)
+  const rawDaily =
+    isSameDay && obj.dailyProgress && typeof obj.dailyProgress === 'object'
+      ? (obj.dailyProgress as Record<string, unknown>)
+      : {};
+  const dailyProgress: DailyQuestProgressBucket = isSameDay
+    ? {
+        catch_normal: sanitizeCount(rawDaily.catch_normal),
+        combo_x5: sanitizeCount(rawDaily.combo_x5),
+        complete_level: sanitizeCount(rawDaily.complete_level),
+        collect_gold: sanitizeCount(rawDaily.collect_gold),
+        defeat_boss: sanitizeCount(rawDaily.defeat_boss),
+        valid_taps: sanitizeCount(rawDaily.valid_taps),
+      }
+    : createEmptyDailyProgress();
+
+  const validQuestIdSet = new Set(dailyQuestIds);
+  const dailyClaimedIds =
+    isSameDay && Array.isArray(obj.dailyClaimedIds)
+      ? Array.from(
+          new Set(
+            obj.dailyClaimedIds.filter(
+              (id): id is string => typeof id === 'string' && validQuestIdSet.has(id)
+            )
+          )
+        )
+      : [];
+
+  // Normalize Lifetime Stats
+  const rawStats =
+    obj.stats && typeof obj.stats === 'object'
+      ? (obj.stats as Record<string, unknown>)
+      : {};
+  const stats: LifetimeProgressionStats = {
+    totalCatches: sanitizeCount(rawStats.totalCatches),
+    totalValidTaps: sanitizeCount(rawStats.totalValidTaps),
+    totalBossDefeats: sanitizeCount(rawStats.totalBossDefeats),
+    level20BossDefeats: sanitizeCount(rawStats.level20BossDefeats),
+    totalLevelsCompleted: sanitizeCount(rawStats.totalLevelsCompleted),
+    totalThreeStarClears: sanitizeCount(rawStats.totalThreeStarClears),
+    totalComboX5Hits: sanitizeCount(rawStats.totalComboX5Hits),
+    totalChestsOpened: sanitizeCount(rawStats.totalChestsOpened),
+  };
+
+  // Normalize Achievements
+  const validAchSet = new Set(ACHIEVEMENT_CATALOG.map((a) => a.id));
+  const claimedAchievementIds = Array.isArray(obj.claimedAchievementIds)
+    ? Array.from(
+        new Set(
+          obj.claimedAchievementIds.filter(
+            (id): id is string => typeof id === 'string' && validAchSet.has(id)
+          )
+        )
+      )
+    : [];
+
+  // Normalize Chest Inventory
+  const rawChests =
+    obj.chests && typeof obj.chests === 'object'
+      ? (obj.chests as Record<string, unknown>)
+      : {};
+  const chests: Record<TreasureChestType, number> = {
+    normal: sanitizeCount(rawChests.normal),
+    gold: sanitizeCount(rawChests.gold),
+    special: sanitizeCount(rawChests.special),
+  };
+
+  // Normalize Per-Difficulty Milestones
+  const rawMilestones =
+    obj.milestonesByDifficulty && typeof obj.milestonesByDifficulty === 'object'
+      ? (obj.milestonesByDifficulty as Record<string, unknown>)
+      : {};
+  const milestonesByDifficulty = createEmptyMilestonesByDifficulty();
+  for (const diff of DIFFICULTY_ORDER) {
+    const entry =
+      rawMilestones[diff] && typeof rawMilestones[diff] === 'object'
+        ? (rawMilestones[diff] as Record<string, unknown>)
+        : null;
+    const claimed = sanitizeMilestoneArray(entry?.claimedLevels);
+    const unlockedSet = new Set<MilestoneLevel>([
+      ...sanitizeMilestoneArray(entry?.unlockedLevels),
+      ...claimed,
+    ]);
+    milestonesByDifficulty[diff] = {
+      unlockedLevels: MILESTONE_LEVELS.filter((lv) => unlockedSet.has(lv)),
+      claimedLevels: claimed,
+    };
+  }
+
+  const awardedThreeStarChestKeys = Array.isArray(obj.awardedThreeStarChestKeys)
+    ? Array.from(
+        new Set(
+          obj.awardedThreeStarChestKeys.filter((k): k is string => typeof k === 'string')
+        )
+      ).slice(0, 120)
+    : [];
+
+  const processedCompletionIds = Array.isArray(obj.processedCompletionIds)
+    ? Array.from(
+        new Set(
+          obj.processedCompletionIds.filter((k): k is string => typeof k === 'string')
+        )
+      ).slice(0, MAX_PROCESSED_COMPLETION_IDS)
+    : [];
+
+  return {
+    version: 1,
+    collection,
+    dailyDateKey: todayKey,
+    dailyQuestIds,
+    dailyProgress,
+    dailyClaimedIds,
+    stats,
+    claimedAchievementIds,
+    chests,
+    milestonesByDifficulty,
+    awardedThreeStarChestKeys,
+    processedCompletionIds,
+  };
+}
+
+export function loadProgressionState(
+  storage?: WalletStorageLike | null,
+  now: Date = new Date()
+): ProgressionState {
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!store) return createInitialProgressionState(now);
+  try {
+    const raw = store.getItem(PROGRESSION_STORAGE_KEY);
+    if (!raw) {
+      const init = createInitialProgressionState(now);
+      saveProgressionState(init, store);
+      return init;
+    }
+    const normalized = normalizeProgressionState(JSON.parse(raw), now);
+    // Persist immediately if date rolled over
+    if (raw.indexOf(normalized.dailyDateKey) === -1) {
+      saveProgressionState(normalized, store);
+    }
+    return normalized;
+  } catch {
+    return createInitialProgressionState(now);
+  }
+}
+
+export function saveProgressionState(
+  state: ProgressionState,
+  storage?: WalletStorageLike | null
+): boolean {
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!store) return false;
+  try {
+    store.setItem(PROGRESSION_STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function refreshDailyQuestsIfNeeded(
+  state: ProgressionState,
+  now: Date = new Date()
+): ProgressionState {
+  const todayKey = formatLocalDateKey(now);
+  if (state.dailyDateKey === todayKey) return state;
+  return {
+    ...state,
+    dailyDateKey: todayKey,
+    dailyQuestIds: selectDailyQuestIdsForDate(todayKey),
+    dailyProgress: createEmptyDailyProgress(),
+    dailyClaimedIds: [],
+  };
+}
+
+/**
+ * Retroactively unlocks earned Level 5, 10, 15, 20 milestones from existing per-difficulty
+ * map progress saves without claiming them automatically or duplicating rewards.
+ */
+export function syncMilestonesFromMapStore(
+  state: ProgressionState,
+  mapStore: WorldMapProgressStore
+): ProgressionState {
+  let changed = false;
+  const nextMilestones = { ...state.milestonesByDifficulty };
+
+  for (const diff of DIFFICULTY_ORDER) {
+    const diffMap = mapStore.byDifficulty[diff];
+    if (!diffMap) continue;
+    const current = state.milestonesByDifficulty[diff] ?? {
+      unlockedLevels: [],
+      claimedLevels: [],
+    };
+    const unlockedSet = new Set<MilestoneLevel>(current.unlockedLevels);
+    for (const lv of MILESTONE_LEVELS) {
+      if (diffMap.completedLevels[lv]) {
+        if (!unlockedSet.has(lv)) {
+          unlockedSet.add(lv);
+          changed = true;
+        }
+      }
+    }
+    if (unlockedSet.size !== current.unlockedLevels.length) {
+      nextMilestones[diff] = {
+        ...current,
+        unlockedLevels: MILESTONE_LEVELS.filter((lv) => unlockedSet.has(lv)),
+      };
+    }
+  }
+
+  return changed ? { ...state, milestonesByDifficulty: nextMilestones } : state;
+}
+
+// ============================================================================
+// F. Real Gameplay Event Processor (Zero Fake Completions, Strict Admin Guard)
+// ============================================================================
+
+export type GameplayProgressionEvent =
+  | {
+      readonly type: 'ghost_emerged';
+      readonly ghostId: number;
+      readonly kind: GhostKind;
+      readonly isBoss: boolean;
+      readonly level: number;
+      readonly difficulty: DifficultyId;
+      readonly isAdminTest?: boolean;
+      readonly timestampMs?: number;
+    }
+  | {
+      readonly type: 'valid_tap';
+      readonly level: number;
+      readonly difficulty: DifficultyId;
+      readonly isAdminTest?: boolean;
+      readonly timestampMs?: number;
+    }
+  | {
+      readonly type: 'ghost_caught';
+      readonly ghostId: number;
+      readonly kind: GhostKind;
+      readonly isBoss: boolean;
+      readonly level: number;
+      readonly difficulty: DifficultyId;
+      readonly comboMultiplier: number;
+      readonly comboReachedX5ThisCatch?: boolean;
+      readonly coinsAwarded: number;
+      readonly isAdminTest?: boolean;
+      readonly timestampMs?: number;
+    }
+  | {
+      readonly type: 'gold_collected';
+      readonly amount: number;
+      readonly level: number;
+      readonly difficulty: DifficultyId;
+      readonly isAdminTest?: boolean;
+      readonly timestampMs?: number;
+    }
+  | {
+      readonly type: 'level_completed';
+      readonly completionId: string;
+      readonly level: number;
+      readonly difficulty: DifficultyId;
+      readonly starsEarned: 1 | 2 | 3;
+      readonly isBoss: boolean;
+      readonly isAdminTest?: boolean;
+      readonly timestampMs?: number;
+    };
+
+export interface ProgressionEventResult {
+  readonly state: ProgressionState;
+  readonly changed: boolean;
+  readonly bonusChestAwarded: TreasureChestType | null;
+}
+
+/**
+ * Applies a single real gameplay event to Stage 9 progression state.
+ * - Strictly ignores Admin Test Mode (`isAdminTest: true`)
+ * - Strictly restricts scope to Level 1–20 first release
+ * - Guarantees 1 level completion / 1 catch never double-counts
+ */
+export function applyGameplayProgressionEvent(
+  prevState: ProgressionState,
+  event: GameplayProgressionEvent,
+  now: Date = new Date()
+): ProgressionEventResult {
+  if (event.isAdminTest) {
+    return { state: prevState, changed: false, bonusChestAwarded: null };
+  }
+  if (event.level < 1 || event.level > MAX_PLAYABLE_RELEASE_LEVEL) {
+    return { state: prevState, changed: false, bonusChestAwarded: null };
+  }
+
+  const state = refreshDailyQuestsIfNeeded(prevState, now);
+  const ts = event.timestampMs ?? now.getTime();
+
+  if (event.type === 'ghost_emerged') {
+    const entryId = resolveCollectionEntryId(event.kind, event.isBoss);
+    if (!entryId) {
+      return { state, changed: state !== prevState, bonusChestAwarded: null };
+    }
+    const existing = state.collection[entryId] ?? createEmptyCollectionRecord();
+    const updated: GhostCollectionRecord = {
+      ...existing,
+      encountered: true,
+      encounteredCount: existing.encounteredCount + 1,
+      firstEncounteredAt: existing.firstEncounteredAt ?? ts,
+    };
+    return {
+      state: {
+        ...state,
+        collection: {
+          ...state.collection,
+          [entryId]: updated,
+        },
+      },
+      changed: true,
+      bonusChestAwarded: null,
+    };
+  }
+
+  if (event.type === 'valid_tap') {
+    return {
+      state: {
+        ...state,
+        dailyProgress: {
+          ...state.dailyProgress,
+          valid_taps: state.dailyProgress.valid_taps + 1,
+        },
+        stats: {
+          ...state.stats,
+          totalValidTaps: state.stats.totalValidTaps + 1,
+        },
+      },
+      changed: true,
+      bonusChestAwarded: null,
+    };
+  }
+
+  if (event.type === 'gold_collected') {
+    const safeGold = Math.max(0, Math.floor(event.amount));
+    if (safeGold <= 0) {
+      return { state, changed: state !== prevState, bonusChestAwarded: null };
+    }
+    return {
+      state: {
+        ...state,
+        dailyProgress: {
+          ...state.dailyProgress,
+          collect_gold: state.dailyProgress.collect_gold + safeGold,
+        },
+      },
+      changed: true,
+      bonusChestAwarded: null,
+    };
+  }
+
+  if (event.type === 'ghost_caught') {
+    const entryId = resolveCollectionEntryId(event.kind, event.isBoss);
+    const nextCollection = { ...state.collection };
+    if (entryId) {
+      const existing = state.collection[entryId] ?? createEmptyCollectionRecord();
+      nextCollection[entryId] = {
+        encountered: true,
+        encounteredCount: Math.max(existing.encounteredCount, existing.caughtCount + 1),
+        caughtCount: existing.caughtCount + 1,
+        firstEncounteredAt: existing.firstEncounteredAt ?? ts,
+        firstCaughtAt: existing.firstCaughtAt ?? ts,
+      };
+    }
+
+    const hitComboX5 = Boolean(event.comboReachedX5ThisCatch);
+    const coins = Math.max(0, Math.floor(event.coinsAwarded));
+    const isLevel20DevBoss = event.isBoss && event.kind === 'giant' && event.level === 20;
+
+    return {
+      state: {
+        ...state,
+        collection: nextCollection,
+        dailyProgress: {
+          ...state.dailyProgress,
+          catch_normal: state.dailyProgress.catch_normal + (event.isBoss ? 0 : 1),
+          defeat_boss: state.dailyProgress.defeat_boss + (event.isBoss ? 1 : 0),
+          combo_x5: state.dailyProgress.combo_x5 + (hitComboX5 ? 1 : 0),
+          collect_gold: state.dailyProgress.collect_gold + coins,
+        },
+        stats: {
+          ...state.stats,
+          totalCatches: state.stats.totalCatches + 1,
+          totalBossDefeats: state.stats.totalBossDefeats + (event.isBoss ? 1 : 0),
+          level20BossDefeats: state.stats.level20BossDefeats + (isLevel20DevBoss ? 1 : 0),
+          totalComboX5Hits: state.stats.totalComboX5Hits + (hitComboX5 ? 1 : 0),
+        },
+      },
+      changed: true,
+      bonusChestAwarded: null,
+    };
+  }
+
+  if (event.type === 'level_completed') {
+    if (state.processedCompletionIds.includes(event.completionId)) {
+      return { state, changed: false, bonusChestAwarded: null };
+    }
+
+    const diff = resolveDifficultyId(event.difficulty);
+    const nextProcessed = [event.completionId, ...state.processedCompletionIds].slice(
+      0,
+      MAX_PROCESSED_COMPLETION_IDS
+    );
+
+    // Unlock per-difficulty Level 5, 10, 15, 20 milestone if reached
+    const nextMilestones = { ...state.milestonesByDifficulty };
+    if (
+      event.level === 5 ||
+      event.level === 10 ||
+      event.level === 15 ||
+      event.level === 20
+    ) {
+      const cur = state.milestonesByDifficulty[diff] ?? {
+        unlockedLevels: [],
+        claimedLevels: [],
+      };
+      if (!cur.unlockedLevels.includes(event.level)) {
+        const set = new Set<MilestoneLevel>([...cur.unlockedLevels, event.level]);
+        nextMilestones[diff] = {
+          ...cur,
+          unlockedLevels: MILESTONE_LEVELS.filter((lv) => set.has(lv)),
+        };
+      }
+    }
+
+    // Balanced first-time 3-star Normal Chest bonus on select non-milestone levels (L3, L7, L13, L17)
+    let bonusChest: TreasureChestType | null = null;
+    let nextChests = state.chests;
+    let nextThreeStarKeys = state.awardedThreeStarChestKeys;
+    if (
+      event.starsEarned === 3 &&
+      THREE_STAR_CHEST_BONUS_LEVELS.includes(event.level)
+    ) {
+      const key = `${diff}:L${event.level}`;
+      if (!state.awardedThreeStarChestKeys.includes(key)) {
+        bonusChest = 'normal';
+        nextChests = {
+          ...state.chests,
+          normal: state.chests.normal + 1,
+        };
+        nextThreeStarKeys = [key, ...state.awardedThreeStarChestKeys].slice(0, 120);
+      }
+    }
+
+    return {
+      state: {
+        ...state,
+        dailyProgress: {
+          ...state.dailyProgress,
+          complete_level: state.dailyProgress.complete_level + 1,
+        },
+        stats: {
+          ...state.stats,
+          totalLevelsCompleted: state.stats.totalLevelsCompleted + 1,
+          totalThreeStarClears:
+            state.stats.totalThreeStarClears + (event.starsEarned === 3 ? 1 : 0),
+        },
+        chests: nextChests,
+        milestonesByDifficulty: nextMilestones,
+        awardedThreeStarChestKeys: nextThreeStarKeys,
+        processedCompletionIds: nextProcessed,
+      },
+      changed: true,
+      bonusChestAwarded: bonusChest,
+    };
+  }
+
+  return { state, changed: false, bonusChestAwarded: null };
+}
+
+// ============================================================================
+// Selectors & View Builders
+// ============================================================================
+
+export function getUnlockedCollectionCount(state: ProgressionState): number {
+  let count = 0;
+  for (const entry of COLLECTION_CATALOG) {
+    if (state.collection[entry.id]?.encountered) {
+      count++;
+    }
+  }
+  return count;
+}
+
+export function getCollectionEntryRequiredHits(entry: GhostCollectionEntryDefinition): number {
+  if (entry.isBoss) return entry.unlockLevel === 10 ? 25 : 40;
+  return getCharacterDefinition(entry.kind).requiredHits;
+}
+
+export function getDailyQuestsView(
+  state: ProgressionState,
+  difficulty: DifficultyId = DEFAULT_DIFFICULTY
+): readonly ActiveDailyQuestView[] {
+  const safeDiff = resolveDifficultyId(difficulty);
+  return state.dailyQuestIds
+    .map((id) => DAILY_QUEST_TEMPLATES.find((t) => t.id === id))
+    .filter((t): t is DailyQuestTemplate => Boolean(t))
+    .map((template) => {
+      const target = template.targetsByDifficulty[safeDiff];
+      const progress = Math.min(target, state.dailyProgress[template.metric] ?? 0);
+      const claimed = state.dailyClaimedIds.includes(template.id);
+      return {
+        id: template.id,
+        metric: template.metric,
+        title: template.title,
+        description: template.descriptionTemplate.replace('{target}', String(target)),
+        progress,
+        target,
+        completed: progress >= target,
+        claimed,
+        rewardGold: template.rewardGold,
+        rewardChest: template.rewardChest,
+      };
+    });
+}
+
+export function getAchievementMetricValue(
+  state: ProgressionState,
+  metric: AchievementMetric
+): number {
+  switch (metric) {
+    case 'boss_defeats':
+      return state.stats.totalBossDefeats;
+    case 'total_catches':
+      return state.stats.totalCatches;
+    case 'levels_completed':
+      return state.stats.totalLevelsCompleted;
+    case 'three_star_clears':
+      return state.stats.totalThreeStarClears;
+    case 'combo_x5_hits':
+      return state.stats.totalComboX5Hits;
+    case 'collection_unlocked':
+      return getUnlockedCollectionCount(state);
+    case 'level_20_boss_defeats':
+      return state.stats.level20BossDefeats;
+  }
+}
+
+export function getAchievementsView(state: ProgressionState): readonly AchievementView[] {
+  return ACHIEVEMENT_CATALOG.map((ach) => {
+    const raw = getAchievementMetricValue(state, ach.metric);
+    const progress = Math.min(ach.target, raw);
+    const claimed = state.claimedAchievementIds.includes(ach.id);
+    return {
+      ...ach,
+      progress,
+      completed: raw >= ach.target,
+      claimed,
+    };
+  });
+}
+
+export interface LevelMilestoneView extends LevelMilestoneDefinition {
+  readonly difficulty: DifficultyId;
+  readonly unlocked: boolean;
+  readonly claimed: boolean;
+}
+
+export function getLevelMilestonesView(
+  state: ProgressionState,
+  difficulty: DifficultyId
+): readonly LevelMilestoneView[] {
+  const safeDiff = resolveDifficultyId(difficulty);
+  const entry = state.milestonesByDifficulty[safeDiff] ?? {
+    unlockedLevels: [],
+    claimedLevels: [],
+  };
+  return LEVEL_MILESTONE_DEFINITIONS.map((def) => ({
+    ...def,
+    difficulty: safeDiff,
+    unlocked: entry.unlockedLevels.includes(def.level),
+    claimed: entry.claimedLevels.includes(def.level),
+  }));
+}
+
+export function getTotalOwnedChests(state: ProgressionState): number {
+  return state.chests.normal + state.chests.gold + state.chests.special;
+}
+
+export function countClaimableProgressionBadges(
+  state: ProgressionState,
+  difficulty: DifficultyId
+): {
+  readonly quests: number;
+  readonly achievements: number;
+  readonly milestones: number;
+  readonly chests: number;
+  readonly total: number;
+} {
+  const quests = getDailyQuestsView(state, difficulty).filter(
+    (q) => q.completed && !q.claimed
+  ).length;
+  const achievements = getAchievementsView(state).filter(
+    (a) => a.completed && !a.claimed
+  ).length;
+  let milestones = 0;
+  for (const diff of DIFFICULTY_ORDER) {
+    milestones += getLevelMilestonesView(state, diff).filter(
+      (m) => m.unlocked && !m.claimed
+    ).length;
+  }
+  const chests = getTotalOwnedChests(state);
+  return {
+    quests,
+    achievements,
+    milestones,
+    chests,
+    total: quests + achievements + milestones + chests,
+  };
+}
+
+// ============================================================================
+// Claiming Daily Quests, Permanent Achievements, Milestones & Opening Chests
+// ============================================================================
+
+export interface ClaimRewardOutcome {
+  readonly ok: boolean;
+  readonly duplicate: boolean;
+  readonly error?: string;
+  readonly goldAwarded: number;
+  readonly chestAwarded: TreasureChestType | null;
+  readonly nextState: ProgressionState;
+  readonly nextWallet: GoldWalletState;
+}
+
+export function claimDailyQuestReward(
+  state: ProgressionState,
+  wallet: GoldWalletState,
+  questId: string,
+  difficulty: DifficultyId,
+  options?: { readonly isAdminTest?: boolean; readonly timestampMs?: number }
+): ClaimRewardOutcome {
+  if (options?.isAdminTest) {
+    return {
+      ok: false,
+      duplicate: false,
+      error: 'Admin test modunda günlük görev ödülü alınamaz.',
+      goldAwarded: 0,
+      chestAwarded: null,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const quest = getDailyQuestsView(state, difficulty).find((q) => q.id === questId);
+  if (!quest) {
+    return {
+      ok: false,
+      duplicate: false,
+      error: 'Görev bugün aktif değil.',
+      goldAwarded: 0,
+      chestAwarded: null,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+  if (quest.claimed) {
+    return {
+      ok: false,
+      duplicate: true,
+      error: 'Bu görev ödülü zaten alındı.',
+      goldAwarded: 0,
+      chestAwarded: null,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+  if (!quest.completed) {
+    return {
+      ok: false,
+      duplicate: false,
+      error: 'Görev henüz tamamlanmadı.',
+      goldAwarded: 0,
+      chestAwarded: null,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const credit = creditGoldToWallet(wallet, {
+    amount: quest.rewardGold,
+    source: 'daily_quest',
+    label: `Günlük Görev: ${quest.title}`,
+    idempotencyKey: `dq:${state.dailyDateKey}:${quest.id}`,
+    difficulty,
+    timestampMs: options?.timestampMs,
+  });
+
+  const nextChests = quest.rewardChest
+    ? {
+        ...state.chests,
+        [quest.rewardChest]: state.chests[quest.rewardChest] + 1,
+      }
+    : state.chests;
+
+  return {
+    ok: true,
+    duplicate: false,
+    goldAwarded: credit.appliedAmount,
+    chestAwarded: quest.rewardChest,
+    nextState: {
+      ...state,
+      dailyClaimedIds: [...state.dailyClaimedIds, quest.id],
+      chests: nextChests,
+    },
+    nextWallet: credit.wallet,
+  };
+}
+
+export function claimAchievementReward(
+  state: ProgressionState,
+  wallet: GoldWalletState,
+  achievementId: string,
+  options?: { readonly isAdminTest?: boolean; readonly timestampMs?: number }
+): ClaimRewardOutcome {
+  if (options?.isAdminTest) {
+    return {
+      ok: false,
+      duplicate: false,
+      error: 'Admin test modunda başarım ödülü alınamaz.',
+      goldAwarded: 0,
+      chestAwarded: null,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const ach = getAchievementsView(state).find((a) => a.id === achievementId);
+  if (!ach) {
+    return {
+      ok: false,
+      duplicate: false,
+      error: 'Başarım bulunamadı.',
+      goldAwarded: 0,
+      chestAwarded: null,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+  if (ach.claimed) {
+    return {
+      ok: false,
+      duplicate: true,
+      error: 'Bu başarım ödülü zaten alındı.',
+      goldAwarded: 0,
+      chestAwarded: null,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+  if (!ach.completed) {
+    return {
+      ok: false,
+      duplicate: false,
+      error: 'Başarım koşulu henüz tamamlanmadı.',
+      goldAwarded: 0,
+      chestAwarded: null,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const credit = creditGoldToWallet(wallet, {
+    amount: ach.rewardGold,
+    source: 'achievement',
+    label: `Başarım: ${ach.title}`,
+    idempotencyKey: `ach:${ach.id}`,
+    timestampMs: options?.timestampMs,
+  });
+
+  const nextChests = {
+    ...state.chests,
+    [ach.rewardChest]: state.chests[ach.rewardChest] + 1,
+  };
+
+  return {
+    ok: true,
+    duplicate: false,
+    goldAwarded: credit.appliedAmount,
+    chestAwarded: ach.rewardChest,
+    nextState: {
+      ...state,
+      claimedAchievementIds: [...state.claimedAchievementIds, ach.id],
+      chests: nextChests,
+    },
+    nextWallet: credit.wallet,
+  };
+}
+
+export function claimLevelMilestoneReward(
+  state: ProgressionState,
+  difficulty: DifficultyId,
+  level: MilestoneLevel,
+  options?: { readonly isAdminTest?: boolean }
+): {
+  readonly ok: boolean;
+  readonly duplicate: boolean;
+  readonly error?: string;
+  readonly chestAwarded: TreasureChestType | null;
+  readonly chestCount: number;
+  readonly nextState: ProgressionState;
+} {
+  if (options?.isAdminTest) {
+    return {
+      ok: false,
+      duplicate: false,
+      error: 'Admin test modunda kilometre taşı ödülü alınamaz.',
+      chestAwarded: null,
+      chestCount: 0,
+      nextState: state,
+    };
+  }
+
+  const safeDiff = resolveDifficultyId(difficulty);
+  const milestone = getLevelMilestonesView(state, safeDiff).find((m) => m.level === level);
+  if (!milestone) {
+    return {
+      ok: false,
+      duplicate: false,
+      error: 'Kilometre taşı bulunamadı.',
+      chestAwarded: null,
+      chestCount: 0,
+      nextState: state,
+    };
+  }
+  if (milestone.claimed) {
+    return {
+      ok: false,
+      duplicate: true,
+      error: `${getDifficultyProfile(safeDiff).label} · Seviye ${level} ödülü zaten alındı.`,
+      chestAwarded: null,
+      chestCount: 0,
+      nextState: state,
+    };
+  }
+  if (!milestone.unlocked) {
+    return {
+      ok: false,
+      duplicate: false,
+      error: `Önce ${getDifficultyProfile(safeDiff).label} zorluğunda Seviye ${level}'i tamamla.`,
+      chestAwarded: null,
+      chestCount: 0,
+      nextState: state,
+    };
+  }
+
+  const diffBucket = state.milestonesByDifficulty[safeDiff];
+  const nextClaimed = MILESTONE_LEVELS.filter(
+    (lv) => diffBucket.claimedLevels.includes(lv) || lv === level
+  );
+
+  return {
+    ok: true,
+    duplicate: false,
+    chestAwarded: milestone.rewardChest,
+    chestCount: milestone.chestCount,
+    nextState: {
+      ...state,
+      chests: {
+        ...state.chests,
+        [milestone.rewardChest]: state.chests[milestone.rewardChest] + milestone.chestCount,
+      },
+      milestonesByDifficulty: {
+        ...state.milestonesByDifficulty,
+        [safeDiff]: {
+          ...diffBucket,
+          claimedLevels: nextClaimed,
+        },
+      },
+    },
+  };
+}
+
+/**
+ * Opens 1 owned Treasure Chest using the published transparent drop table.
+ * Strictly earned-only (no paid lootbox purchase). If a cosmetic/effect roll hits an
+ * already-owned pool, converts fairly into a duplicate-safe Gold bonus.
+ */
+export function openTreasureChest(
+  state: ProgressionState,
+  wallet: GoldWalletState,
+  chestType: TreasureChestType,
+  options?: {
+    readonly rng?: () => number;
+    readonly isAdminTest?: boolean;
+    readonly timestampMs?: number;
+  }
+): ChestOpenOutcome {
+  if (options?.isAdminTest) {
+    return {
+      ok: false,
+      error: 'Admin test modunda sandık açılamaz.',
+      chestType,
+      rewardKind: 'gold',
+      goldAwarded: 0,
+      itemAwarded: null,
+      convertedFromDuplicate: false,
+      headline: 'Admin Test Koruması',
+      subtext: 'Gerçek sandıklar etkilenmedi.',
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const ownedCount = state.chests[chestType] ?? 0;
+  if (ownedCount <= 0) {
+    return {
+      ok: false,
+      error: 'Bu sandıktan elinde bulunmuyor.',
+      chestType,
+      rewardKind: 'gold',
+      goldAwarded: 0,
+      itemAwarded: null,
+      convertedFromDuplicate: false,
+      headline: 'Sandık Yok',
+      subtext: 'Görevler, başarımlar ve kilometre taşlarıyla sandık kazan!',
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const def = CHEST_DEFINITIONS[chestType];
+  const rng = options?.rng ?? Math.random;
+  const rollPercent = Math.max(0, Math.min(99.9999, rng() * 100));
+  const ts = options?.timestampMs ?? Date.now();
+
+  let chosenCategory: ChestDropCategory = 'gold';
+  let cumulative = 0;
+  for (const row of def.dropTable) {
+    cumulative += row.chancePercent;
+    if (rollPercent < cumulative) {
+      chosenCategory = row.category;
+      break;
+    }
+  }
+
+  const decrementedState: ProgressionState = {
+    ...state,
+    chests: {
+      ...state.chests,
+      [chestType]: ownedCount - 1,
+    },
+    stats: {
+      ...state.stats,
+      totalChestsOpened: state.stats.totalChestsOpened + 1,
+    },
+  };
+
+  if (chosenCategory === 'ability') {
+    const candidates = ABILITY_IDS.filter(
+      (id) => (wallet.abilityCharges[id] ?? 0) < ABILITY_MAX_CHARGES
+    );
+    if (candidates.length > 0) {
+      const pickedId =
+        candidates[Math.floor(Math.max(0, Math.min(0.9999, rng())) * candidates.length)];
+      const pickedItem = getShopCatalogItem(pickedId);
+      if (pickedItem && isAbilityId(pickedItem.id)) {
+        const grant = grantAbilityChargeToWallet(wallet, pickedItem.id, def.abilityGrantCount, {
+          sourceLabel: `${def.name}: +${def.abilityGrantCount} ${pickedItem.name}`,
+          timestampMs: ts,
+        });
+        if (grant.ok) {
+          return {
+            ok: true,
+            chestType,
+            rewardKind: 'ability',
+            goldAwarded: 0,
+            itemAwarded: pickedItem,
+            convertedFromDuplicate: false,
+            headline: `+${grant.addedCount} ${pickedItem.name}`,
+            subtext: `${def.name} içinden oyun içi yetenek kazandın!`,
+            nextState: decrementedState,
+            nextWallet: grant.wallet,
+          };
+        }
+      }
+    }
+    // Duplicate-safe Gold fallback when all abilities are already at max stack
+    const credit = creditGoldToWallet(wallet, {
+      amount: def.duplicateAbilityGold,
+      source: 'treasure_chest',
+      label: `${def.name} (Yetenek Altın Dönüşümü)`,
+      timestampMs: ts,
+    });
+    return {
+      ok: true,
+      chestType,
+      rewardKind: 'gold',
+      goldAwarded: credit.appliedAmount,
+      itemAwarded: null,
+      convertedFromDuplicate: true,
+      headline: `+${credit.appliedAmount} Altın`,
+      subtext: 'Tüm yetenek stokların dolu olduğu için altın bonusu verildi!',
+      nextState: decrementedState,
+      nextWallet: credit.wallet,
+    };
+  }
+
+  if (chosenCategory === 'effect') {
+    const candidates = SHOP_CATALOG.filter(
+      (item) => item.category === 'effect' && !wallet.ownedItemIds.includes(item.id)
+    );
+    if (candidates.length > 0) {
+      const picked = candidates[Math.floor(Math.max(0, Math.min(0.9999, rng())) * candidates.length)];
+      const grant = grantRewardCosmeticToWallet(wallet, picked.id, {
+        sourceLabel: `${def.name}: ${picked.name}`,
+        timestampMs: ts,
+      });
+      if (grant.ok && grant.item) {
+        return {
+          ok: true,
+          chestType,
+          rewardKind: 'effect',
+          goldAwarded: 0,
+          itemAwarded: grant.item,
+          convertedFromDuplicate: false,
+          headline: grant.item.name,
+          subtext: `${def.name} içinden yeni yakalama efekti kazandın!`,
+          nextState: decrementedState,
+          nextWallet: grant.wallet,
+        };
+      }
+    }
+    const credit = creditGoldToWallet(wallet, {
+      amount: def.duplicateEffectGold,
+      source: 'treasure_chest',
+      label: `${def.name} (Efekt Altın Dönüşümü)`,
+      timestampMs: ts,
+    });
+    return {
+      ok: true,
+      chestType,
+      rewardKind: 'gold',
+      goldAwarded: credit.appliedAmount,
+      itemAwarded: null,
+      convertedFromDuplicate: true,
+      headline: `+${credit.appliedAmount} Altın`,
+      subtext: 'Tüm efektlere sahip olduğun için altın bonusu verildi!',
+      nextState: decrementedState,
+      nextWallet: credit.wallet,
+    };
+  }
+
+  if (chosenCategory === 'collection') {
+    const discoveredWithoutCrest = COLLECTION_CATALOG.filter((entry) => {
+      const rec = state.collection[entry.id];
+      return Boolean(rec?.encountered) && !rec?.goldCrestUnlocked;
+    });
+    const credit = creditGoldToWallet(wallet, {
+      amount: def.collectionBonusGold,
+      source: 'treasure_chest',
+      label: `${def.name} (Koleksiyon Ödülü)`,
+      timestampMs: ts,
+    });
+    if (discoveredWithoutCrest.length > 0) {
+      const pickedEntry =
+        discoveredWithoutCrest[
+          Math.floor(Math.max(0, Math.min(0.9999, rng())) * discoveredWithoutCrest.length)
+        ];
+      const prevRec = decrementedState.collection[pickedEntry.id] ?? createEmptyCollectionRecord();
+      const nextCollectionState: ProgressionState = {
+        ...decrementedState,
+        collection: {
+          ...decrementedState.collection,
+          [pickedEntry.id]: {
+            ...prevRec,
+            goldCrestUnlocked: true,
+          },
+        },
+      };
+      return {
+        ok: true,
+        chestType,
+        rewardKind: 'collection',
+        goldAwarded: credit.appliedAmount,
+        itemAwarded: null,
+        collectionEntryAwarded: pickedEntry,
+        convertedFromDuplicate: false,
+        headline: `${pickedEntry.name} Altın Rozeti`,
+        subtext: `Koleksiyon kartına Altın Rozet eklendi + ${credit.appliedAmount} Altın kazandın!`,
+        nextState: nextCollectionState,
+        nextWallet: credit.wallet,
+      };
+    }
+    return {
+      ok: true,
+      chestType,
+      rewardKind: 'collection',
+      goldAwarded: credit.appliedAmount,
+      itemAwarded: null,
+      collectionEntryAwarded: null,
+      convertedFromDuplicate: false,
+      headline: `Koleksiyon Bonusu +${credit.appliedAmount} Altın`,
+      subtext: `${def.name} içinden koleksiyon altın ödülü kazandın!`,
+      nextState: decrementedState,
+      nextWallet: credit.wallet,
+    };
+  }
+
+  // Gold reward roll within published range
+  const [minGold, maxGold] = def.goldRange;
+  const span = Math.max(0, maxGold - minGold);
+  const rolledGold = minGold + Math.floor(Math.max(0, Math.min(0.9999, rng())) * (span + 1));
+  const credit = creditGoldToWallet(wallet, {
+    amount: rolledGold,
+    source: 'treasure_chest',
+    label: `${def.name} Altın Ödülü`,
+    timestampMs: ts,
+  });
+
+  return {
+    ok: true,
+    chestType,
+    rewardKind: 'gold',
+    goldAwarded: credit.appliedAmount,
+    itemAwarded: null,
+    convertedFromDuplicate: false,
+    headline: `+${credit.appliedAmount} Altın`,
+    subtext: `${def.name} ortak altın cüzdanına eklendi!`,
+    nextState: decrementedState,
+    nextWallet: credit.wallet,
+  };
+}
+
+export function getShopItemForChestPreview(itemId: string): ShopCatalogItem | undefined {
+  return getShopCatalogItem(itemId) ?? undefined;
+}

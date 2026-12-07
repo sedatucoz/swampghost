@@ -1,5 +1,27 @@
 import React from 'react';
-import { Coins, Crown, Heart, ShieldCheck, Sparkles, Trophy, Tv, User as UserIcon, WifiOff } from 'lucide-react';
+import {
+  BookOpen,
+  Coins,
+  Crown,
+  Gift,
+  Heart,
+  HelpCircle,
+  Map as MapIcon,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  Trophy,
+  Tv,
+  User as UserIcon,
+  WifiOff,
+} from 'lucide-react';
+import {
+  ABILITY_DEFINITIONS,
+  ABILITY_IDS,
+  type AbilityChargesMap,
+  type AbilityId,
+} from '../game/abilities';
 import {
   DIFFICULTY_ORDER,
   DIFFICULTY_PROFILES,
@@ -8,11 +30,14 @@ import {
 } from '../game/difficulty';
 import { formatComboMultiplier, getComboVisualTier } from '../game/engine';
 import { MAX_PLAYABLE_RELEASE_LEVEL } from '../game/levels';
+import type { SmartTutorialEntry } from '../game/playerSystems';
 import type { HudSnapshot } from '../game/types';
 import type {
   PlayerProfileData,
   ScoreSubmitFeedback,
 } from '../services/leaderboardService';
+import swampHeroMenuBg from '../assets/images/swamp_hero_menu_bg_1796644885865.jpg';
+import { ShopItemArt } from './ShopItemArt';
 import { SwampGhostSprite } from './SwampGhostSprite';
 import {
   PauseIcon,
@@ -25,7 +50,12 @@ import {
 interface GameHudProps {
   hud: HudSnapshot;
   muted: boolean;
+  effectsEnabled?: boolean;
+  showHelperCompanion?: boolean;
+  activeSmartTutorial?: SmartTutorialEntry | null;
   selectedDifficulty: DifficultyId;
+  titleSelectedDifficulty?: DifficultyId | null;
+  difficultySelectionWarning?: string | null;
   profile: PlayerProfileData;
   isSignedIn: boolean;
   isOnline: boolean;
@@ -36,11 +66,28 @@ interface GameHudProps {
   reviveBusy: boolean;
   reviveNotice: string | null;
   goldOptionsOpen: boolean;
+  shopOpen?: boolean;
+  progressionOpen?: boolean;
+  progressionBadgeCount?: number;
+  dailyLoginOpen?: boolean;
+  dailyLoginAvailable?: boolean;
+  settingsOpen?: boolean;
+  tutorialGuideOpen?: boolean;
+  parentalGateOpen?: boolean;
+  levelCompleteOpen?: boolean;
   canAccessAdmin?: boolean;
+  abilityCharges?: AbilityChargesMap;
+  abilityNotice?: string | null;
+  onActivateAbility?: (abilityId: AbilityId) => void;
   onSelectDifficulty: (difficulty: DifficultyId) => void;
   onOpenLeaderboard: (difficulty?: DifficultyId) => void;
   onOpenProfile: () => void;
   onOpenGoldOptions: () => void;
+  onOpenShop?: () => void;
+  onOpenProgression?: () => void;
+  onOpenDailyLogin?: () => void;
+  onOpenSettings?: () => void;
+  onOpenTutorialGuide?: () => void;
   onOpenAdminPanel?: () => void;
   onSignIn: () => Promise<void>;
   onRetryPending: () => Promise<void>;
@@ -50,9 +97,12 @@ interface GameHudProps {
   onRestart: () => void;
   onPause: () => void;
   onResume: () => void;
+  onReturnToMap?: () => void;
   onReturnToTitle: () => void;
   onToggleMute: () => void;
+  onToggleEffectsEnabled?: () => void;
   onDismissNewGhostUnlock?: () => void;
+  onDismissSmartTutorial?: () => void;
 }
 
 function formatScore(value: number): string {
@@ -80,7 +130,12 @@ function formatExpBreakdownFormula(gain: NonNullable<HudSnapshot['lastExpGain']>
 export function GameHud({
   hud,
   muted,
+  effectsEnabled = true,
+  showHelperCompanion = true,
+  activeSmartTutorial = null,
   selectedDifficulty,
+  titleSelectedDifficulty,
+  difficultySelectionWarning = null,
   profile,
   isSignedIn,
   isOnline,
@@ -91,11 +146,28 @@ export function GameHud({
   reviveBusy,
   reviveNotice,
   goldOptionsOpen,
+  shopOpen = false,
+  progressionOpen = false,
+  progressionBadgeCount = 0,
+  dailyLoginOpen = false,
+  dailyLoginAvailable = false,
+  settingsOpen = false,
+  tutorialGuideOpen = false,
+  parentalGateOpen = false,
+  levelCompleteOpen = false,
   canAccessAdmin = false,
+  abilityCharges,
+  abilityNotice = null,
+  onActivateAbility,
   onSelectDifficulty,
   onOpenLeaderboard,
   onOpenProfile,
   onOpenGoldOptions,
+  onOpenShop,
+  onOpenProgression,
+  onOpenDailyLogin,
+  onOpenSettings,
+  onOpenTutorialGuide,
   onOpenAdminPanel,
   onSignIn,
   onRetryPending,
@@ -105,9 +177,12 @@ export function GameHud({
   onRestart,
   onPause,
   onResume,
+  onReturnToMap,
   onReturnToTitle,
   onToggleMute,
+  onToggleEffectsEnabled,
   onDismissNewGhostUnlock,
+  onDismissSmartTutorial,
 }: GameHudProps) {
   const isUrgentTime = hud.phase === 'playing' && !hud.boss && hud.timeRemaining <= 8;
   const isCompletedSummary =
@@ -117,17 +192,21 @@ export function GameHud({
     hud.missedCount >= Math.max(1, Math.ceil(hud.maxEscapedGhosts * 0.75));
   const comboTier = getComboVisualTier(hud.streak);
   const activeDiffProfile = DIFFICULTY_PROFILES[hud.difficulty];
-  const selectedDiffProfile = DIFFICULTY_PROFILES[selectedDifficulty];
+  const activeTitleDifficulty =
+    titleSelectedDifficulty === undefined ? selectedDifficulty : titleSelectedDifficulty;
+  const selectedDiffProfile = activeTitleDifficulty
+    ? DIFFICULTY_PROFILES[activeTitleDifficulty]
+    : null;
   const includeRunWallet =
-    hud.phase === 'playing' ||
-    hud.phase === 'paused' ||
-    (hud.phase === 'gameover' && !summaryCommitted);
+    !levelCompleteOpen &&
+    (hud.phase === 'playing' ||
+      hud.phase === 'paused' ||
+      (hud.phase === 'gameover' && !summaryCommitted));
   const liveTotalCoins = profile.totalCoins + (includeRunWallet ? hud.runCoins : 0);
   const liveTotalXp = profile.totalXp + (includeRunWallet ? hud.runXp : 0);
   const liveExtraLives = profile.extraLives + (includeRunWallet ? hud.runLivesCollected : 0);
   const currentRunLives = hud.phase === 'gameover' ? 0 : Math.max(0, hud.lives);
   const filledHearts = Math.min(3, currentRunLives);
-  const overflowLives = Math.max(0, liveExtraLives);
   const escapedRatio =
     hud.maxEscapedGhosts > 0 ? Math.min(1, hud.missedCount / hud.maxEscapedGhosts) : 0;
   const comboTierClass =
@@ -251,12 +330,13 @@ export function GameHud({
               {/* TOP RIGHT: Simple Lives, Gold (+), XP & Utility Controls */}
               <div className="flex flex-col items-end gap-1.5 shrink-0 pointer-events-auto">
                 <div className="flex items-center gap-1.5">
-                  {/* Lives Counter */}
+                  {/* Lives Counter — Strictly 3 Hearts Maximum (never renders +N overflow) */}
                   <div
                     key={`hud-life-${hud.lifeGainTick}`}
                     data-testid="hud-lives"
-                    aria-label={`Canlar: ${filledHearts}`}
-                    title={`Mevcut Can: ${filledHearts} / ${hud.maxLives} (Ekstra: ${liveExtraLives})`}
+                    data-lives-count={filledHearts}
+                    aria-label={`Canlar: ${filledHearts} / 3`}
+                    title={`Mevcut Can: ${filledHearts} / 3`}
                     className={`${
                       hud.lifeGainTick > 0 ? 'swamp-coin-pop' : ''
                     } swamp-hud-box h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg flex items-center gap-1 shrink-0`}
@@ -275,11 +355,6 @@ export function GameHud({
                         />
                       );
                     })}
-                    {overflowLives > 0 && (
-                      <span className="font-mono-num text-[10px] sm:text-xs font-extrabold text-[var(--color-cream)] leading-none">
-                        +{overflowLives}
-                      </span>
-                    )}
                   </div>
 
                   {/* Utility Icon Buttons */}
@@ -801,107 +876,347 @@ export function GameHud({
                 </div>
               </div>
             )}
+
+            {/* STAGE 10C: COMPACT NON-BLOCKING SMART TUTORIAL PILL (Never obscures ghosts or touch hitboxes) */}
+            {activeSmartTutorial && !hud.levelIntro && !hud.bossDefeat && (
+              <div className="relative w-full h-0 overflow-visible pointer-events-none z-25">
+                <div
+                  key={`smart-tip-${activeSmartTutorial.id}`}
+                  data-testid="smart-tutorial-pill"
+                  data-tutorial-id={activeSmartTutorial.id}
+                  aria-live="polite"
+                  className="absolute top-1 inset-x-0 flex justify-center px-2 pointer-events-none"
+                >
+                  <div className="swamp-panel rounded-xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 max-w-[min(360px,calc(100vw-20px))] w-full flex items-center gap-2.5 border-2 border-[var(--color-cream)]/85 shadow-lg">
+                    <div className="w-10 h-10 rounded-lg bg-[var(--color-background)] border border-[var(--color-swamp)] flex items-center justify-center shrink-0 p-1">
+                      <SwampGhostSprite
+                        kind={activeSmartTutorial.kind}
+                        className="w-full h-full"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 text-left">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11px] sm:text-xs font-extrabold text-[var(--color-light)] leading-none">
+                          {activeSmartTutorial.title}
+                        </span>
+                        <span
+                          data-testid="smart-tutorial-hits"
+                          className="rounded bg-[var(--color-cream)] text-[var(--color-dark)] px-1.5 py-0.5 font-mono-num text-[9.5px] font-black leading-none whitespace-nowrap"
+                        >
+                          {activeSmartTutorial.requiredHits} Dokunuş
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10.5px] sm:text-[11px] font-medium text-[var(--color-cream)] leading-snug">
+                        {activeSmartTutorial.shortTip}
+                      </p>
+                    </div>
+                    {onDismissSmartTutorial && (
+                      <button
+                        type="button"
+                        data-testid="dismiss-smart-tutorial-btn"
+                        aria-label="İpucunu Kapat"
+                        onClick={onDismissSmartTutorial}
+                        className="pointer-events-auto w-6 h-6 rounded-md bg-[var(--color-background)] border border-[var(--color-swamp)] text-[var(--color-cream)] flex items-center justify-center text-[11px] font-bold shrink-0 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* BOTTOM HUD BAR: Simple Flat-Matte Combo Indicator */}
-          <div className="w-full max-w-[1440px] mx-auto px-2.5 sm:px-5 pb-[max(0.6rem,env(safe-area-inset-bottom))] flex items-end justify-between gap-2">
-            <div className="flex flex-col items-start">
-              {hud.comboBreakActive && hud.streak === 0 && (
-                <div
-                  key={`combo-break-${hud.missedCount}`}
-                  data-testid="hud-combo-break"
-                  aria-live="polite"
-                  className="mb-1 px-2 py-0.5 rounded-md bg-[var(--color-dark)] border border-[#FCA5A5]/70 font-mono-num text-[10px] sm:text-xs font-bold text-[#FCA5A5] whitespace-nowrap"
-                >
-                  COMBO KIRILDI · x1
-                </div>
-              )}
-
-              <div
-                key={`combo-${hud.comboMultiplier}-${hud.comboLevelUpActive ? 1 : 0}`}
-                data-testid="hud-combo"
-                data-combo-tier={comboTier}
-                data-combo-mult={hud.comboMultiplier}
-                aria-live="polite"
-                className={`swamp-hud-box ${comboTierClass} ${comboMotionClass} rounded-xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-2.5`}
-              >
-                <div className="flex items-baseline gap-1 whitespace-nowrap">
-                  <span
-                    className={`text-[10px] sm:text-xs font-bold tracking-[0.12em] uppercase leading-none ${
-                      hud.comboMultiplier >= 4 ? 'text-[var(--color-dark)]/80' : 'text-[var(--color-muted)]'
-                    }`}
+          {/* BOTTOM HUD BAR: Combo Indicator, Helper Companion, and Compact Non-Blocking In-Game Ability Bar */}
+          <div className="w-full max-w-[1440px] mx-auto px-2.5 sm:px-5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex flex-col gap-1.5">
+            {/* Row 1: Combo (Left) & Active Helper Companion + Mobile Restart (Right) */}
+            <div className="w-full flex items-end justify-between gap-2">
+              <div className="flex flex-col items-start">
+                {hud.comboBreakActive && hud.streak === 0 && (
+                  <div
+                    key={`combo-break-${hud.missedCount}`}
+                    data-testid="hud-combo-break"
+                    aria-live="polite"
+                    className="mb-1 px-2 py-0.5 rounded-md bg-[var(--color-dark)] border border-[#FCA5A5]/70 font-mono-num text-[10px] sm:text-xs font-bold text-[#FCA5A5] whitespace-nowrap"
                   >
-                    COMBO
-                  </span>
-                  <span
-                    className={`font-mono-num text-base sm:text-xl font-extrabold leading-none tabular-nums ${
-                      hud.comboMultiplier >= 4
-                        ? 'text-[var(--color-dark)]'
-                        : hud.comboMultiplier >= 2
-                        ? 'text-[var(--color-cream)]'
-                        : 'text-[var(--color-light)]'
-                    }`}
-                  >
-                    x{formatComboMultiplier(hud.streak)}
-                  </span>
-                </div>
-
-                <span
-                  className={`w-[1px] h-5 shrink-0 ${
-                    hud.comboMultiplier >= 4 ? 'bg-[var(--color-dark)]/30' : 'bg-[var(--color-swamp)]/50'
-                  }`}
-                  aria-hidden="true"
-                />
-
-                <div className="flex flex-col items-center min-w-[66px] sm:min-w-[84px] gap-1">
-                  <span
-                    data-testid="hud-combo-progress"
-                    className={`font-mono-num text-[10px] sm:text-xs font-bold leading-none whitespace-nowrap tabular-nums ${
-                      hud.comboMultiplier >= 4 ? 'text-[var(--color-dark)]' : 'text-[var(--color-light)]'
-                    }`}
-                  >
-                    {hud.comboNextThreshold !== null
-                      ? `${hud.streak} / ${hud.comboNextThreshold}`
-                      : `${hud.streak} · MAX!`}
-                  </span>
-
-                  <div className="h-1.5 w-full grid grid-cols-5 gap-1" aria-hidden="true">
-                    {Array.from({ length: hud.comboStepSize }).map((_, idx) => {
-                      const active = hud.comboMultiplier >= 5 || idx < hud.comboProgressInTier;
-                      return (
-                        <span
-                          key={idx}
-                          className={`h-full rounded-full transition-colors duration-150 ${
-                            active
-                              ? hud.comboMultiplier >= 4
-                                ? 'bg-[var(--color-dark)]'
-                                : 'bg-[var(--color-cream)]'
-                              : 'bg-[var(--color-background)]'
-                          }`}
-                        />
-                      );
-                    })}
+                    COMBO KIRILDI · x1
                   </div>
+                )}
+
+                <div
+                  key={`combo-${hud.comboMultiplier}-${hud.comboLevelUpActive ? 1 : 0}`}
+                  data-testid="hud-combo"
+                  data-combo-tier={comboTier}
+                  data-combo-mult={hud.comboMultiplier}
+                  aria-live="polite"
+                  className={`swamp-hud-box ${comboTierClass} ${comboMotionClass} rounded-xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-2.5`}
+                >
+                  <div className="flex items-baseline gap-1 whitespace-nowrap">
+                    <span
+                      className={`text-[10px] sm:text-xs font-bold tracking-[0.12em] uppercase leading-none ${
+                        hud.comboMultiplier >= 4 ? 'text-[var(--color-dark)]/80' : 'text-[var(--color-muted)]'
+                      }`}
+                    >
+                      COMBO
+                    </span>
+                    <span
+                      className={`font-mono-num text-base sm:text-xl font-extrabold leading-none tabular-nums ${
+                        hud.comboMultiplier >= 4
+                          ? 'text-[var(--color-dark)]'
+                          : hud.comboMultiplier >= 2
+                          ? 'text-[var(--color-cream)]'
+                          : 'text-[var(--color-light)]'
+                      }`}
+                    >
+                      x{formatComboMultiplier(hud.streak)}
+                    </span>
+                  </div>
+
+                  <span
+                    className={`w-[1px] h-5 shrink-0 ${
+                      hud.comboMultiplier >= 4 ? 'bg-[var(--color-dark)]/30' : 'bg-[var(--color-swamp)]/50'
+                    }`}
+                    aria-hidden="true"
+                  />
+
+                  <div className="flex flex-col items-center min-w-[66px] sm:min-w-[84px] gap-1">
+                    <span
+                      data-testid="hud-combo-progress"
+                      className={`font-mono-num text-[10px] sm:text-xs font-bold leading-none whitespace-nowrap tabular-nums ${
+                        hud.comboMultiplier >= 4 ? 'text-[var(--color-dark)]' : 'text-[var(--color-light)]'
+                      }`}
+                    >
+                      {hud.comboNextThreshold !== null
+                        ? `${hud.streak} / ${hud.comboNextThreshold}`
+                        : `${hud.streak} · MAX!`}
+                    </span>
+
+                    <div className="h-1.5 w-full grid grid-cols-5 gap-1" aria-hidden="true">
+                      {Array.from({ length: hud.comboStepSize }).map((_, idx) => {
+                        const active = hud.comboMultiplier >= 5 || idx < hud.comboProgressInTier;
+                        return (
+                          <span
+                            key={idx}
+                            className={`h-full rounded-full transition-colors duration-150 ${
+                              active
+                                ? hud.comboMultiplier >= 4
+                                  ? 'bg-[var(--color-dark)]'
+                                  : 'bg-[var(--color-cream)]'
+                                : 'bg-[var(--color-background)]'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom-right HUD strip: Active Helper Companion + Mobile Restart */}
+              <div className="flex items-end gap-1.5 sm:gap-2">
+                {showHelperCompanion && hud.helperCompanion && (
+                  <div
+                    key={`helper-companion-${hud.helperCompanion.helperId}-${hud.helperCompanion.lastAutoCatchTick}`}
+                    data-testid="hud-helper-companion"
+                    data-helper-id={hud.helperCompanion.helperId}
+                    data-helper-level={hud.helperCompanion.level}
+                    data-helper-taps={hud.helperCompanion.validTapCount}
+                    data-helper-interval={hud.helperCompanion.effectiveTapInterval}
+                    data-helper-catches={hud.helperCompanion.autoCatchCount}
+                    aria-label={`${hud.helperCompanion.name} Seviye ${hud.helperCompanion.level} (${hud.helperCompanion.validTapCount}/${hud.helperCompanion.effectiveTapInterval})`}
+                    className={`pointer-events-none swamp-hud-box rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 flex items-center gap-2 transition-transform duration-150 ${
+                      hud.helperCompanion.flashActive
+                        ? 'ring-2 ring-[var(--color-cream)] scale-[1.03]'
+                        : hud.helperCompanion.level >= 5
+                        ? 'ring-1 ring-[#F6C844]/75'
+                        : ''
+                    }`}
+                  >
+                    <div
+                      className={`relative w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-lg bg-[var(--color-background)]/85 border p-0.5 flex items-center justify-center ${
+                        hud.helperCompanion.level >= 4
+                          ? 'border-[#F6C844]/85'
+                          : 'border-[var(--color-swamp)]/80'
+                      }`}
+                    >
+                      <img
+                        src={hud.helperCompanion.spritePath}
+                        alt={hud.helperCompanion.name}
+                        draggable={false}
+                        className="w-full h-full object-contain select-none"
+                      />
+                    </div>
+                    <div className="flex flex-col items-start min-w-[66px] sm:min-w-[82px] gap-0.5">
+                      <div className="w-full flex items-center justify-between gap-1.5 leading-none">
+                        <span className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[var(--color-cream)] truncate max-w-[68px] sm:max-w-[92px]">
+                          {hud.helperCompanion.name.replace(' Hayaleti', '').replace(' Hayalet', '')}
+                        </span>
+                        <span
+                          className={`rounded border px-1 py-0.5 font-mono-num text-[8.5px] sm:text-[9px] font-extrabold whitespace-nowrap ${
+                            hud.helperCompanion.level >= 5
+                              ? 'bg-[#F6C844] border-[#26180E] text-[#26180E]'
+                              : 'bg-[var(--color-background)] border-[var(--color-swamp)] text-[var(--color-light)]'
+                          }`}
+                        >
+                          Sv.{hud.helperCompanion.level}
+                        </span>
+                      </div>
+                      <div className="w-full flex items-center justify-between gap-1.5 font-mono-num text-[9.5px] sm:text-[10.5px] font-extrabold leading-none tabular-nums">
+                        <span
+                          data-testid="hud-helper-progress-text"
+                          className="text-[var(--color-light)] whitespace-nowrap"
+                        >
+                          {hud.helperCompanion.validTapCount}/{hud.helperCompanion.effectiveTapInterval}
+                        </span>
+                        {hud.helperCompanion.autoCatchCount > 0 && (
+                          <span
+                            data-testid="hud-helper-catch-count"
+                            className="text-[var(--color-cream)] whitespace-nowrap"
+                          >
+                            +{hud.helperCompanion.autoCatchCount}
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className="w-full h-1.5 rounded-full bg-[var(--color-background)] overflow-hidden"
+                        role="progressbar"
+                        aria-label="Yardımcı hayalet dokunuş sayacı"
+                        aria-valuenow={hud.helperCompanion.validTapCount}
+                        aria-valuemin={0}
+                        aria-valuemax={Math.max(1, hud.helperCompanion.effectiveTapInterval)}
+                      >
+                        <div
+                          className="h-full rounded-full bg-[var(--color-cream)] transition-[width] duration-150"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (hud.helperCompanion.validTapCount /
+                                  Math.max(1, hud.helperCompanion.effectiveTapInterval)) *
+                                  100
+                              )
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Mobile-only compact restart button on bottom-right */}
+                <div className="sm:hidden pointer-events-auto">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onRestart();
+                    }}
+                    aria-label="Yeniden Başlat"
+                    title="Yeniden Başlat (R)"
+                    className="swamp-icon-btn w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--color-cream)]"
+                  >
+                    <RestartIcon />
+                  </button>
                 </div>
               </div>
             </div>
 
-            {/* Mobile-only compact restart button on bottom-right */}
-            <div className="sm:hidden pointer-events-auto">
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onRestart();
-                }}
-                aria-label="Yeniden Başlat"
-                title="Yeniden Başlat (R)"
-                className="swamp-icon-btn w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--color-cream)]"
-              >
-                <RestartIcon />
-              </button>
-            </div>
+            {/* Row 2: COMPACT NON-BLOCKING IN-GAME ABILITY BAR (Strictly visible ONLY when phase === 'playing') */}
+            {hud.phase === 'playing' && onActivateAbility && (
+              <div className="w-full flex flex-col items-center gap-1 pointer-events-none">
+                {abilityNotice && (
+                  <div
+                    role="status"
+                    data-testid="hud-ability-notice"
+                    className="rounded-lg bg-[var(--color-dark)]/92 border border-[var(--color-cream)]/80 px-2.5 py-0.5 text-[10px] sm:text-[11px] font-bold text-[var(--color-cream)] shadow"
+                  >
+                    {abilityNotice}
+                  </div>
+                )}
+                <div
+                  data-testid="hud-ability-bar"
+                  role="toolbar"
+                  aria-label="Aktif yetenek çubuğu"
+                  className="pointer-events-auto inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-2xl border-2 border-[#26180E] bg-[#162722]/88 px-2 py-1 shadow-[0_3px_0_rgba(12,20,17,0.75)] backdrop-blur-[2px]"
+                >
+                  {ABILITY_IDS.map((abilityId) => {
+                    const def = ABILITY_DEFINITIONS[abilityId];
+                    const charges = abilityCharges?.[abilityId] ?? 0;
+                    const slot = hud.abilities?.slots?.[abilityId];
+                    const activeSec = slot?.activeRemaining ?? 0;
+                    const cooldownSec = slot?.cooldownRemaining ?? 0;
+                    const used = slot?.usesThisLevel ?? 0;
+                    const maxUses = slot?.maxUsesPerLevel ?? 1;
+                    const capReached = used >= maxUses;
+                    const isActive = activeSec > 0.05;
+                    const onCooldown = cooldownSec > 0.05;
+                    const hasStock = hud.isAdminTest || charges > 0;
+                    const canTrigger = hasStock && !isActive && !onCooldown && !capReached;
+
+                    return (
+                      <button
+                        key={abilityId}
+                        type="button"
+                        tabIndex={-1}
+                        data-testid={`ability-btn-${abilityId}`}
+                        data-charges={charges}
+                        data-active={isActive ? 'true' : 'false'}
+                        data-cooldown={Math.ceil(cooldownSec)}
+                        data-used={used}
+                        data-max-uses={maxUses}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.blur();
+                          onActivateAbility(abilityId);
+                        }}
+                        title={`${def.name} (${def.durationSec} sn) · Stok: ${charges}`}
+                        aria-label={`${def.name}, stok ${charges}`}
+                        className={`relative flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 flex-col items-center justify-center rounded-xl border-2 transition-transform cursor-pointer select-none ${
+                          isActive
+                            ? 'border-[#FDE047] bg-gradient-to-b from-[#356354] to-[#1E4036] ring-2 ring-[#FDE047]/65 scale-105'
+                            : canTrigger
+                            ? 'border-[#26180E] bg-gradient-to-b from-[#EBD5AB] to-[#CCA974] hover:brightness-105 active:scale-95 shadow-[0_2px_0_#26180E]'
+                            : 'border-[#26180E]/75 bg-[#2A3D36]/80 opacity-65'
+                        }`}
+                      >
+                        <ShopItemArt
+                          itemId={abilityId}
+                          dimmed={!hasStock || capReached}
+                          className="h-8 w-8 sm:h-9 sm:w-9"
+                        />
+
+                        {/* Stock count badge (bottom-right) */}
+                        <span
+                          className={`pointer-events-none absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-md border border-[#26180E] px-1 font-mono-num text-[9px] font-black leading-none ${
+                            hasStock
+                              ? 'bg-[#F6C844] text-[#26180E]'
+                              : 'bg-[#4B5563] text-[#E5E7EB]'
+                          }`}
+                        >
+                          {hud.isAdminTest ? '∞' : charges}
+                        </span>
+
+                        {/* Active duration or cooldown countdown pill */}
+                        {isActive ? (
+                          <span className="pointer-events-none absolute -top-1.5 left-1/2 -translate-x-1/2 rounded bg-[#FDE047] border border-[#26180E] px-1 font-mono-num text-[9px] font-black leading-tight text-[#26180E] whitespace-nowrap">
+                            {activeSec.toFixed(1)}s
+                          </span>
+                        ) : onCooldown ? (
+                          <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[10px] bg-[#0B1612]/72 font-mono-num text-xs font-black text-[#FDE68A]">
+                            {Math.ceil(cooldownSec)}s
+                          </span>
+                        ) : capReached ? (
+                          <span className="pointer-events-none absolute -top-1.5 left-1/2 -translate-x-1/2 rounded bg-[#374151] border border-[#111827] px-1 font-mono-num text-[8px] font-extrabold leading-tight text-[#D1D5DB] whitespace-nowrap">
+                            LİMİT
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* SHORT FLAT MATTE BOSS DEFEATED CELEBRATION BANNER */}
@@ -942,227 +1257,398 @@ export function GameHud({
 
       {/* TITLE SCREEN OVERLAY */}
       {hud.phase === 'title' && (
-        <div className="fixed inset-0 flex flex-col items-center justify-between px-3 py-4 sm:px-6 sm:py-7 pointer-events-none overflow-y-auto">
-          {/* Top Bar: Profile, Leaderboard, Offline indicator, Sound */}
-          <div className="w-full max-w-4xl flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 pointer-events-auto">
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-              <button
-                type="button"
-                data-testid="open-profile-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenProfile();
-                }}
-                aria-label="Oyuncu Profili"
-                className="swamp-icon-btn h-9 sm:h-11 px-2 sm:px-3.5 rounded-xl flex items-center gap-1.5 sm:gap-2 cursor-pointer max-w-[116px] sm:max-w-[220px]"
-              >
-                <UserIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--color-cream)] shrink-0" aria-hidden="true" />
-                <span className="text-[11px] sm:text-sm font-bold text-[var(--color-light)] truncate">
-                  {profile.username}
-                </span>
-                <span
-                  className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${
-                    isSignedIn ? 'bg-[var(--color-cream)]' : 'bg-[var(--color-swamp)]'
-                  }`}
-                  title={isSignedIn ? 'Online Hesap' : 'Misafir'}
-                />
-              </button>
+        <div
+          data-testid="title-screen-overlay"
+          className="fixed inset-0 z-20 flex flex-col items-center justify-between overflow-hidden bg-[#071217] pointer-events-auto"
+        >
+          {/* Full-screen Armored Hero Night Swamp Key Art Backdrop */}
+          <div
+            data-testid="title-hero-backdrop"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden bg-[#071217]"
+          >
+            {/* Ambient side fill on wider tablet/desktop viewports so portrait hero is never cropped */}
+            <img
+              src={swampHeroMenuBg}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="hidden sm:block absolute inset-0 h-full w-full object-cover scale-110 blur-2xl opacity-45"
+            />
+            {/* Primary crisp hero artwork centered cleanly across mobile & desktop */}
+            <img
+              data-testid="title-hero-backdrop-img"
+              src={swampHeroMenuBg}
+              alt="Swamp Ghost Zırhlı Kahraman ve Bataklık Hayaletleri"
+              referrerPolicy="no-referrer"
+              className="relative mx-auto h-full w-full object-cover object-[50%_28%] sm:max-w-[540px] sm:object-contain sm:object-center drop-shadow-[0_0_48px_rgba(0,0,0,0.85)]"
+            />
+            {/* Smooth multi-stop top sky scrim blending seamlessly into the upper swamp canopy */}
+            <div className="absolute inset-x-0 top-0 h-[28%] bg-gradient-to-b from-[#071319] via-[#091A22]/88 via-45% to-transparent" />
+            {/* Bottom scrim over the misty swamp water for difficulty panel & CTA contrast */}
+            <div className="absolute inset-x-0 bottom-0 h-[44%] bg-gradient-to-t from-[#050E13]/95 via-[#061218]/65 to-transparent" />
+          </div>
 
-              <button
-                type="button"
-                data-testid="open-leaderboard-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenLeaderboard(selectedDifficulty);
-                }}
-                aria-label="Online Sıralama"
-                className="swamp-icon-btn h-9 sm:h-11 px-2 sm:px-3.5 rounded-xl flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
-              >
-                <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--color-cream)] shrink-0" aria-hidden="true" />
-                <span className="text-[11px] sm:text-sm font-bold text-[var(--color-light)]">
-                  Sıralama
-                </span>
-              </button>
-
-              {canAccessAdmin && onOpenAdminPanel && (
+          {/* Foreground Interactive Menu Column (Mobile-First Portrait Frame) */}
+          <div className="relative z-10 flex h-full w-full max-w-[500px] flex-col items-center justify-between px-2.5 pt-2.5 pb-2.5 sm:px-4 sm:pt-4 sm:pb-4">
+            {/* TOP BAR: Sol üst Profil + Sıralama | Sağ üst Altın + XP + Ses */}
+            <header
+              data-testid="title-top-bar"
+              className="w-full flex items-center justify-between gap-1.5"
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   type="button"
-                  data-testid="open-admin-panel-btn"
+                  data-testid="open-profile-btn"
                   onClick={(e) => {
                     e.currentTarget.blur();
-                    onOpenAdminPanel();
+                    onOpenProfile();
                   }}
-                  aria-label="Admin Test Paneli"
-                  className="swamp-icon-btn h-9 sm:h-11 px-2 sm:px-3 rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  aria-label="Oyuncu Profili"
+                  className="h-9 sm:h-10 px-1.5 sm:px-3 rounded-xl border border-[#72B5A8]/45 bg-[#11242B]/88 backdrop-blur-xs shadow-[0_2px_0_rgba(5,12,16,0.85)] flex items-center gap-1 sm:gap-1.5 cursor-pointer max-w-[94px] sm:max-w-[165px] hover:border-[#EFE2C4] active:scale-95 transition-all"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--color-cream)] shrink-0" aria-hidden="true" />
-                  <span className="text-[11px] sm:text-sm font-bold text-[var(--color-cream)]">
-                    Admin
+                  <UserIcon className="w-3.5 h-3.5 text-[#EFE2C4] shrink-0" aria-hidden="true" />
+                  <span className="text-[11px] sm:text-xs font-bold text-[#F3F8F5] truncate">
+                    {profile.username}
+                  </span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      isSignedIn ? 'bg-[#6EE7B7]' : 'bg-[#94A3B8]'
+                    }`}
+                    title={isSignedIn ? 'Online Hesap' : 'Misafir'}
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="open-leaderboard-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onOpenLeaderboard(selectedDifficulty);
+                  }}
+                  aria-label="Online Sıralama"
+                  className="h-9 sm:h-10 px-1.5 sm:px-3 rounded-xl border border-[#72B5A8]/45 bg-[#11242B]/88 backdrop-blur-xs shadow-[0_2px_0_rgba(5,12,16,0.85)] flex items-center gap-1 cursor-pointer whitespace-nowrap hover:border-[#EFE2C4] active:scale-95 transition-all"
+                >
+                  <Trophy className="w-3.5 h-3.5 text-[#FACC15] shrink-0" aria-hidden="true" />
+                  <span className="text-[11px] sm:text-xs font-bold text-[#F3F8F5]">
+                    Sıralama
                   </span>
                 </button>
-              )}
 
-              {!isOnline && (
-                <span
-                  title="Çevrimdışı"
-                  className="h-9 sm:h-11 px-2 sm:px-2.5 rounded-xl bg-[var(--color-dark)] border-2 border-[var(--color-cream)] text-[var(--color-cream)] flex items-center gap-1.5 text-xs font-bold"
-                >
-                  <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Çevrimdışı</span>
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
-              <div
-                data-testid="title-wallet-summary"
-                className="swamp-hud-box h-9 sm:h-11 px-2 sm:px-3 rounded-xl flex items-center gap-1.5 sm:gap-3 font-mono-num text-[11px] sm:text-xs font-bold"
-              >
-                <span className="inline-flex items-center gap-1 text-[var(--color-cream)]" title="Toplam Coin">
-                  <Coins className="w-3.5 h-3.5 text-[#FACC15] shrink-0" aria-hidden="true" />
-                  <span data-testid="title-coins">{formatScore(profile.totalCoins)}</span>
-                </span>
-                <span className="text-[var(--color-swamp)]" aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 text-[var(--color-light)]" title="Toplam XP">
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--color-cream)] shrink-0" aria-hidden="true" />
-                  <span data-testid="title-xp">{formatScore(profile.totalXp)} XP</span>
-                </span>
-                {profile.extraLives > 0 && (
-                  <>
-                    <span className="text-[var(--color-swamp)]" aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 text-[#FDA4AF]" title="Ekstra Can">
-                      <Heart className="w-3.5 h-3.5 text-[#FB7185] fill-[#FB7185] shrink-0" aria-hidden="true" />
-                      <span data-testid="title-lives">{formatScore(profile.extraLives)}</span>
+                {canAccessAdmin && onOpenAdminPanel && (
+                  <button
+                    type="button"
+                    data-testid="open-admin-panel-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenAdminPanel();
+                    }}
+                    aria-label="Admin Test Paneli"
+                    className="h-9 sm:h-10 px-2 rounded-xl border border-[#FACC15]/50 bg-[#1B2B2E]/90 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#FACC15] shrink-0" aria-hidden="true" />
+                    <span className="hidden sm:inline text-[11px] font-bold text-[#FDE68A]">
+                      Admin
                     </span>
-                  </>
+                  </button>
+                )}
+
+                {!isOnline && (
+                  <span
+                    title="Çevrimdışı"
+                    className="h-9 px-2 rounded-xl bg-[#11242B]/90 border border-[#FACC15]/60 text-[#FDE68A] flex items-center"
+                  >
+                    <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  </span>
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onToggleMute();
-                }}
-                aria-label={muted ? 'Sesi Aç' : 'Sesi Kapat'}
-                className="swamp-icon-btn w-9 h-9 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--color-cream)]"
-              >
-                <SoundIcon muted={muted} />
-              </button>
-            </div>
-          </div>
-
-          {/* Center Emblem + Difficulty Selection + Start */}
-          <div className="flex flex-col items-center text-center w-full max-w-xl my-auto py-2 pointer-events-auto">
-            <SwampTitleEmblem className="w-[230px] sm:w-[360px] h-auto select-none" />
-
-            <p className="mt-1.5 text-xs sm:text-sm text-[var(--color-cream)] font-semibold hud-text-stroke max-w-sm">
-              Bataklıktan çıkan hayaletlere dokun ve yok et.
-            </p>
-
-            {/* 5-Difficulty Selector Panel */}
-            <section
-              aria-label="Zorluk seviyesi seçimi"
-              className="swamp-panel mt-3.5 sm:mt-4 w-full rounded-2xl p-3 sm:p-4 text-left"
-            >
-              <div className="flex items-center justify-between gap-2 mb-2.5">
-                <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--color-cream)]">
-                  Zorluk Seviyesi Seç
-                </span>
-                <span
-                  data-testid="selected-difficulty-multiplier"
-                  className="font-mono-num text-[11px] sm:text-xs font-extrabold text-[var(--color-light)]"
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div
+                  data-testid="title-wallet-summary"
+                  className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl border border-[#72B5A8]/45 bg-[#11242B]/88 backdrop-blur-xs shadow-[0_2px_0_rgba(5,12,16,0.85)] flex items-center gap-1.5 sm:gap-2 font-mono-num text-[11px] sm:text-xs font-extrabold whitespace-nowrap"
                 >
-                  Skor Çarpanı: {selectedDiffProfile.shortTag}
-                </span>
-              </div>
+                  <button
+                    type="button"
+                    data-testid="title-add-coins-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenGoldOptions();
+                    }}
+                    title="Ortak Altın Cüzdanı"
+                    aria-label="Ortak Altın Cüzdanını Aç"
+                    className="inline-flex items-center gap-1 text-[#FDE68A] hover:text-[#FACC15] transition-colors cursor-pointer"
+                  >
+                    <Coins className="w-3.5 h-3.5 text-[#FACC15] shrink-0" aria-hidden="true" />
+                    <span data-testid="title-coins">{formatScore(profile.totalCoins)}</span>
+                  </button>
+                  <span className="text-[#5E8C84]" aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 text-[#E6F4F1]" title="Mevcut XP">
+                    <Sparkles className="w-3 h-3 text-[#67E8F9] shrink-0" aria-hidden="true" />
+                    <span data-testid="title-xp">{formatScore(profile.totalXp)} XP</span>
+                  </span>
+                </div>
 
-              <div
-                role="radiogroup"
-                aria-label="Zorluk seviyeleri"
-                className="grid grid-cols-5 gap-1.5 sm:gap-2"
+                <button
+                  type="button"
+                  data-testid="title-mute-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleMute();
+                  }}
+                  aria-label={muted ? 'Sesi Aç' : 'Sesi Kapat'}
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-[#72B5A8]/45 bg-[#11242B]/88 backdrop-blur-xs shadow-[0_2px_0_rgba(5,12,16,0.85)] flex items-center justify-center cursor-pointer shrink-0 hover:border-[#EFE2C4] active:scale-95 transition-all"
+                >
+                  <SoundIcon muted={muted} />
+                </button>
+              </div>
+            </header>
+
+            {/* UPPER-MIDDLE: SWAMP GHOST Logo sits cleanly in starry sky above hero hood */}
+            <div className="mt-1 sm:mt-1.5 flex flex-col items-center pointer-events-none select-none">
+              <SwampTitleEmblem className="w-[186px] sm:w-[248px] h-auto drop-shadow-[0_4px_14px_rgba(0,0,0,0.85)]" />
+            </div>
+
+            {/* OPEN HERO SHOWCASE SPACER: Keeps armored hero, staff, lantern & ghosts unobstructed */}
+            <div
+              data-testid="title-hero-clear-zone"
+              aria-hidden="true"
+              className="flex-1 min-h-[150px] sm:min-h-[210px] w-full pointer-events-none"
+            />
+
+            {/* BOTTOM SECTION: ZORLUK SEVİYESİ + Başlat + Hayalet Dükkânı (NO Gardırop) */}
+            <div
+              data-testid="title-bottom-controls"
+              className="w-full flex flex-col items-center gap-2 sm:gap-2.5"
+            >
+              {/* 5-Difficulty Selector Panel */}
+              <section
+                aria-label="Zorluk seviyesi seçimi"
+                className={`w-full rounded-2xl border bg-[#0B1A22]/84 backdrop-blur-[4px] p-2.5 sm:p-3 text-left transition-all ${
+                  difficultySelectionWarning
+                    ? 'border-[#FACC15] shadow-[0_0_24px_rgba(250,204,21,0.32),0_6px_22px_rgba(0,0,0,0.55)]'
+                    : 'border-[#72B5A8]/40 shadow-[0_6px_22px_rgba(0,0,0,0.55)]'
+                }`}
               >
-                {DIFFICULTY_ORDER.map((diffId) => {
-                  const prof = DIFFICULTY_PROFILES[diffId];
-                  const isSelected = selectedDifficulty === diffId;
-                  return (
-                    <button
-                      key={diffId}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      data-testid={`difficulty-btn-${diffId}`}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        onSelectDifficulty(diffId);
-                      }}
-                      className={`rounded-xl px-1 py-2 sm:px-2 sm:py-2.5 text-center transition-all cursor-pointer border-2 focus-visible:outline-2 focus-visible:outline-[var(--color-cream)] ${
-                        isSelected
-                          ? 'bg-[var(--color-cream)] text-[var(--color-dark)] border-[var(--color-dark)] shadow-[0_3px_0_var(--color-background)] -translate-y-0.5'
-                          : 'bg-[var(--color-background)] text-[var(--color-light)] border-[var(--color-swamp)] hover:border-[var(--color-cream)]'
-                      }`}
-                    >
-                      <div className="text-[10px] sm:text-xs font-extrabold leading-tight tracking-normal">
-                        {prof.label}
-                      </div>
-                      <div
-                        className={`font-mono-num text-[10px] sm:text-[11px] font-bold mt-0.5 ${
-                          isSelected ? 'text-[var(--color-dark)]' : 'text-[var(--color-cream)]'
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#DCEBE5]">
+                    ZORLUK SEVİYESİ
+                  </span>
+                  <span
+                    data-testid="selected-difficulty-multiplier"
+                    className="font-mono-num text-[11px] sm:text-xs font-extrabold text-[#FDE68A]"
+                  >
+                    {selectedDiffProfile
+                      ? `Skor Çarpanı: ${selectedDiffProfile.shortTag}`
+                      : 'Zorluk Seçilmedi'}
+                  </span>
+                </div>
+
+                <div
+                  role="radiogroup"
+                  aria-label="Zorluk seviyeleri"
+                  className="grid grid-cols-5 gap-1 sm:gap-1.5"
+                >
+                  {DIFFICULTY_ORDER.map((diffId) => {
+                    const prof = DIFFICULTY_PROFILES[diffId];
+                    const isSelected = activeTitleDifficulty === diffId;
+                    return (
+                      <button
+                        key={diffId}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        data-testid={`difficulty-btn-${diffId}`}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          onSelectDifficulty(diffId);
+                        }}
+                        className={`min-h-[44px] rounded-xl px-0.5 py-1.5 sm:px-1.5 sm:py-2 text-center transition-all cursor-pointer border-2 focus-visible:outline-2 focus-visible:outline-[#FDE68A] ${
+                          isSelected
+                            ? 'bg-gradient-to-b from-[#F5E9CE] to-[#E2CCA1] text-[#142322] border-[#FACC15] shadow-[0_0_12px_rgba(250,204,21,0.38),0_2px_0_#142322] -translate-y-0.5'
+                            : 'bg-[#142831]/85 text-[#D8EAE4] border-[#3F6B66]/65 hover:border-[#94D3C6]'
                         }`}
                       >
-                        {prof.shortTag}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                        <div className="text-[9px] sm:text-[11px] font-black leading-tight tracking-tight">
+                          {prof.label}
+                        </div>
+                        <div
+                          className={`font-mono-num text-[9px] sm:text-[11px] font-extrabold mt-0.5 ${
+                            isSelected ? 'text-[#142322]' : 'text-[#FDE68A]'
+                          }`}
+                        >
+                          {prof.shortTag}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
 
-              {/* Active Difficulty Description */}
-              <div className="mt-2.5 rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] px-3 py-2 flex items-center justify-between gap-3">
-                <p
-                  data-testid="selected-difficulty-description"
-                  className="text-[11px] sm:text-xs text-[var(--color-light)] leading-snug"
-                >
-                  <strong className="text-[var(--color-cream)] mr-1">
-                    {selectedDiffProfile.label}:
-                  </strong>
-                  {selectedDiffProfile.description}
-                </p>
-              </div>
-            </section>
+                {difficultySelectionWarning ? (
+                  <p
+                    role="alert"
+                    data-testid="difficulty-required-warning"
+                    className="mt-2 rounded-lg bg-[#3A270B]/92 border border-[#FACC15]/80 px-2.5 py-1.5 text-[11px] sm:text-xs font-extrabold text-[#FEF08A] leading-snug text-center"
+                  >
+                    {difficultySelectionWarning}
+                  </p>
+                ) : selectedDiffProfile ? (
+                  <p
+                    data-testid="selected-difficulty-description"
+                    className="mt-2 rounded-lg bg-[#081319]/75 border border-[#3F6B66]/45 px-2.5 py-1.5 text-[10.5px] sm:text-xs text-[#D8EAE4] leading-snug line-clamp-2"
+                  >
+                    <strong className="text-[#FDE68A] mr-1">
+                      {selectedDiffProfile.label}:
+                    </strong>
+                    {selectedDiffProfile.description}
+                  </p>
+                ) : (
+                  <p
+                    data-testid="selected-difficulty-description"
+                    className="mt-2 rounded-lg bg-[#081319]/75 border border-[#3F6B66]/45 px-2.5 py-1.5 text-[10.5px] sm:text-xs text-[#C8DFD7] leading-snug text-center"
+                  >
+                    Başlamak için yukarıdan bir zorluk seviyesi seç.
+                  </p>
+                )}
+              </section>
 
-            {/* Primary Start Action */}
-            <div className="mt-4 flex flex-col items-center gap-2">
+              {/* Prominent Primary Start CTA */}
               <button
                 type="button"
                 data-start="true"
                 data-testid="start-game-btn"
+                data-ready={selectedDiffProfile ? 'true' : 'false'}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   onStart();
                 }}
-                className="swamp-btn-primary min-w-[220px] min-h-[50px] px-8 py-3 rounded-xl font-bold text-lg tracking-wide flex items-center justify-center gap-2.5 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-cream)]"
+                className={`w-full max-w-[300px] min-h-[48px] sm:min-h-[52px] px-6 py-2.5 rounded-2xl border-2 border-[#172826] font-black text-base sm:text-lg tracking-wide flex items-center justify-center gap-2.5 cursor-pointer whitespace-nowrap transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FDE68A] ${
+                  selectedDiffProfile
+                    ? 'bg-gradient-to-b from-[#F7EBD1] to-[#E1C899] text-[#142423] shadow-[0_4px_0_#0D1B1C,0_0_20px_rgba(103,232,249,0.22)] hover:brightness-105 active:translate-y-0.5'
+                    : 'bg-gradient-to-b from-[#B9C5BE] to-[#8F9E96] text-[#1C2C2A] opacity-90 shadow-[0_3px_0_#0D1B1C]'
+                }`}
               >
                 <PlayIcon />
-                <span>Başlat ({selectedDiffProfile.label})</span>
+                <span>
+                  {selectedDiffProfile
+                    ? `Başlat (${selectedDiffProfile.label})`
+                    : 'Başlat'}
+                </span>
               </button>
 
+              {/* Bottom Utility Bar: Hayalet Dükkânı + Existing Systems (NO Gardırop) */}
+              <div className="w-full flex items-center justify-center gap-1.5 sm:gap-2">
+                {onOpenShop && (
+                  <button
+                    type="button"
+                    data-testid="open-shop-title-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenShop();
+                    }}
+                    className="h-11 flex-1 max-w-[186px] px-3 rounded-xl border border-[#84C7B9]/55 bg-[#12272F]/90 hover:bg-[#19353F] text-[#F4F8F5] shadow-[0_2px_0_#071115] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-all active:scale-95"
+                  >
+                    <Store className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
+                    <span>Hayalet Dükkânı</span>
+                  </button>
+                )}
+
+                {onOpenProgression && (
+                  <button
+                    type="button"
+                    data-testid="open-progression-title-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenProgression();
+                    }}
+                    title="Koleksiyon, Görevler ve Sandıklar"
+                    aria-label="Koleksiyon"
+                    className="relative h-11 px-2.5 sm:px-3 rounded-xl border border-[#72B5A8]/45 bg-[#12272F]/88 hover:bg-[#19353F] text-[#E6F4F1] shadow-[0_2px_0_#071115] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-all active:scale-95"
+                  >
+                    <BookOpen className="w-4 h-4 text-[#67E8F9] shrink-0" aria-hidden="true" />
+                    <span className="hidden xs:inline sm:inline">Koleksiyon</span>
+                    {progressionBadgeCount > 0 && (
+                      <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#071115] bg-[#EF4444] px-1 font-mono-num text-[9px] font-black text-white">
+                        {progressionBadgeCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {onOpenDailyLogin && (
+                  <button
+                    type="button"
+                    data-testid="open-daily-login-title-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenDailyLogin();
+                    }}
+                    title="Günlük Giriş Ödülleri"
+                    aria-label="Günlük Giriş Ödüllerini Aç"
+                    className="relative w-11 h-11 rounded-xl border border-[#72B5A8]/45 bg-[#12272F]/88 hover:bg-[#19353F] shadow-[0_2px_0_#071115] flex items-center justify-center cursor-pointer shrink-0 transition-all active:scale-95"
+                  >
+                    <Gift className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
+                    {dailyLoginAvailable && (
+                      <span
+                        data-testid="daily-login-badge-dot"
+                        className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border border-[#071115] bg-[#EF4444]"
+                      />
+                    )}
+                  </button>
+                )}
+
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    data-testid="open-settings-title-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenSettings();
+                    }}
+                    title="Ayarlar"
+                    aria-label="Ayarları Aç"
+                    className="w-11 h-11 rounded-xl border border-[#72B5A8]/45 bg-[#12272F]/88 hover:bg-[#19353F] shadow-[0_2px_0_#071115] flex items-center justify-center cursor-pointer shrink-0 transition-all active:scale-95"
+                  >
+                    <Settings className="w-4 h-4 text-[#DCEBE5]" aria-hidden="true" />
+                  </button>
+                )}
+
+                {onOpenTutorialGuide && (
+                  <button
+                    type="button"
+                    data-testid="open-tutorial-guide-title-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenTutorialGuide();
+                    }}
+                    title="Rehber"
+                    aria-label="Rehberi Aç"
+                    className="w-11 h-11 rounded-xl border border-[#72B5A8]/45 bg-[#12272F]/88 hover:bg-[#19353F] shadow-[0_2px_0_#071115] flex items-center justify-center cursor-pointer shrink-0 transition-all active:scale-95"
+                  >
+                    <HelpCircle className="w-4 h-4 text-[#94D3C6]" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
               {pendingCount > 0 && (
-                <p className="text-[11px] font-mono-num text-[var(--color-cream)] hud-text-stroke">
+                <p className="text-[10px] font-mono-num text-[#FDE68A] text-center">
                   Gönderilmeyi bekleyen {pendingCount} çevrimdışı skor var
                 </p>
               )}
             </div>
           </div>
-
-          <p className="text-[11px] sm:text-xs font-medium text-[var(--color-light)] hud-text-stroke text-center">
-            Dokun veya Tıkla · P Duraklat · R Yeniden Başlat
-          </p>
         </div>
       )}
 
-      {/* PAUSED MODAL — Pure flat matte surface, hidden while Gold Options modal is open */}
-      {hud.phase === 'paused' && !goldOptionsOpen && (
+      {/* PAUSED MODAL — Hidden while any sub-modal is open */}
+      {hud.phase === 'paused' &&
+        !goldOptionsOpen &&
+        !levelCompleteOpen &&
+        !shopOpen &&
+        !progressionOpen &&
+        !dailyLoginOpen &&
+        !settingsOpen &&
+        !tutorialGuideOpen &&
+        !parentalGateOpen && (
         <div
           className="fixed inset-0 flex items-center justify-center p-5 pointer-events-auto"
           role="dialog"
@@ -1226,18 +1712,104 @@ export function GameHud({
               >
                 Devam Et
               </button>
-              <button
-                type="button"
-                data-testid="pause-sound-toggle"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onToggleMute();
-                }}
-                className="swamp-btn-secondary w-full min-h-[46px] px-5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-center gap-2.5 cursor-pointer whitespace-nowrap"
-              >
-                <SoundIcon muted={muted} />
-                <span>{muted ? 'Ses: Kapalı' : 'Ses: Açık'}</span>
-              </button>
+              {onOpenShop && (
+                <button
+                  type="button"
+                  data-testid="pause-open-shop-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onOpenShop();
+                  }}
+                  className="swamp-btn-secondary w-full min-h-[46px] px-3 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap border-[var(--color-cream)]/70"
+                >
+                  <Store className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
+                  <span>Hayalet Dükkânı</span>
+                </button>
+              )}
+              {onOpenProgression && (
+                <button
+                  type="button"
+                  data-testid="pause-open-progression-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onOpenProgression();
+                  }}
+                  className="relative swamp-btn-secondary w-full min-h-[46px] px-3 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap border-[var(--color-cream)]/70"
+                >
+                  <BookOpen className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
+                  <span>Koleksiyon, Görevler ve Sandıklar</span>
+                  {progressionBadgeCount > 0 && (
+                    <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#EF4444] px-1.5 font-mono-num text-[10px] font-black text-white">
+                      {progressionBadgeCount}
+                    </span>
+                  )}
+                </button>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="pause-sound-toggle"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleMute();
+                  }}
+                  className="swamp-btn-secondary w-full min-h-[46px] px-3 py-2.5 rounded-xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                >
+                  <SoundIcon muted={muted} />
+                  <span>{muted ? 'Ses: Kapalı' : 'Ses: Açık'}</span>
+                </button>
+                {onToggleEffectsEnabled && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={effectsEnabled}
+                    data-testid="pause-effects-toggle"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onToggleEffectsEnabled();
+                    }}
+                    className="swamp-btn-secondary w-full min-h-[46px] px-3 py-2.5 rounded-xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Sparkles
+                      className={`w-4 h-4 shrink-0 ${effectsEnabled ? 'text-[#FACC15]' : 'opacity-50'}`}
+                      aria-hidden="true"
+                    />
+                    <span>{effectsEnabled ? 'Efekt: Açık' : 'Efekt: Kapalı'}</span>
+                  </button>
+                )}
+              </div>
+              {(onOpenSettings || onOpenTutorialGuide) && (
+                <div className="grid grid-cols-2 gap-2">
+                  {onOpenSettings && (
+                    <button
+                      type="button"
+                      data-testid="pause-open-settings-btn"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onOpenSettings();
+                      }}
+                      className="swamp-btn-secondary w-full min-h-[44px] px-3 py-2 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Settings className="w-4 h-4 text-[var(--color-cream)] shrink-0" aria-hidden="true" />
+                      <span>Ayarlar</span>
+                    </button>
+                  )}
+                  {onOpenTutorialGuide && (
+                    <button
+                      type="button"
+                      data-testid="pause-open-guide-btn"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onOpenTutorialGuide();
+                      }}
+                      className="swamp-btn-secondary w-full min-h-[44px] px-3 py-2 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <HelpCircle className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
+                      <span>Rehber</span>
+                    </button>
+                  )}
+                </div>
+              )}
               {canAccessAdmin && onOpenAdminPanel && (
                 <button
                   type="button"
@@ -1262,6 +1834,20 @@ export function GameHud({
               >
                 Yeniden Başlat
               </button>
+              {onReturnToMap && !hud.isAdminTest && (
+                <button
+                  type="button"
+                  data-testid="pause-return-map-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onReturnToMap();
+                  }}
+                  className="swamp-btn-secondary w-full min-h-[46px] px-5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                >
+                  <MapIcon className="w-4 h-4 text-[var(--color-cream)] shrink-0" aria-hidden="true" />
+                  <span>Haritaya Dön</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={(e) => {

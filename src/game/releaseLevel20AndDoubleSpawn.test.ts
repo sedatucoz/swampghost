@@ -220,11 +220,11 @@ test('5-7. Ghost unlock order on L1–9 and L11–19, Bosses L10 & L20, and doub
   assert.equal(getBossConfig(20).kind, 'giant');
   assert.equal(getBossConfig(20).maxHp, 100);
 
-  // EXP targets remain strictly doubled ONCE (never double-multiplied again!)
-  assert.equal(BASE_LEVEL_REQUIRED_XP, 160);
-  assert.equal(getBaseLevelRequiredXp(1), 160);
-  assert.equal(getLevelRequiredXp(1, 'very_easy'), 160);
-  assert.equal(getLevelRequiredXp(1, 'master'), 320);
+  // Level 1–20 EXP targets doubled cleanly across all difficulties (L1 base 320, Usta 640)
+  assert.equal(BASE_LEVEL_REQUIRED_XP, 320);
+  assert.equal(getBaseLevelRequiredXp(1), 320);
+  assert.equal(getLevelRequiredXp(1, 'very_easy'), 320);
+  assert.equal(getLevelRequiredXp(1, 'master'), 640);
   for (const diff of DIFFICULTY_ORDER) {
     assert.equal(
       getLevelRequiredXp(20, diff),

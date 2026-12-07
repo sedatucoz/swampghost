@@ -6,7 +6,9 @@ import {
   Flame,
   Gauge,
   Ghost,
+  Heart,
   Layers,
+  Map as MapIcon,
   Play,
   ShieldCheck,
   Skull,
@@ -14,6 +16,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import type { MapZoneId } from '../game/mapProgress';
 import { getBossConfig } from '../game/boss';
 import {
   createDefaultDefeatedBossState,
@@ -82,6 +85,9 @@ interface AdminTestPanelProps {
   onSetAdminDifficulty: (difficulty: DifficultyId) => void;
   onTriggerAdminIntro: (req: AdminIntroTriggerRequest) => void;
   onForceAdminGhostEscape: () => void;
+  onOpenAdminMapPreview?: (zoneId: MapZoneId, showCeremony?: boolean) => void;
+  onAdminSetLives?: (lives: number) => void;
+  onAdminSpawnLifeDrop?: () => void;
   onClose: () => void;
 }
 
@@ -215,6 +221,9 @@ export function AdminTestPanel({
   onSetAdminDifficulty,
   onTriggerAdminIntro,
   onForceAdminGhostEscape,
+  onOpenAdminMapPreview,
+  onAdminSetLives,
+  onAdminSpawnLifeDrop,
   onClose,
 }: AdminTestPanelProps) {
   const [activeTab, setActiveTab] = useState<AdminTabId>('levels');
@@ -545,6 +554,89 @@ export function AdminTestPanel({
                     <span>Level {clampedLevel} Başlat</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Map 1-20 Preview, Boss Speed Readout & Strict 3-Heart Life Pickup Tester */}
+              <div className="rounded-xl bg-[var(--color-background)] border-2 border-[var(--color-swamp)] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] uppercase tracking-[0.14em] font-bold text-[var(--color-cream)] inline-flex items-center gap-1.5">
+                    <MapIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                    Harita (1–20), Boss Hızı &amp; 3-Kalp Testi
+                  </span>
+                  <span className="font-mono-num text-[10px] text-[var(--color-muted)]">
+                    Boss Yaklaşma: {getBossAttackProfile(activeDifficulty).approachSpeedScale.toFixed(2)}x · Can: {hud.lives}/3
+                  </span>
+                </div>
+
+                {onOpenAdminMapPreview && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      data-testid="admin-open-map1-btn"
+                      onClick={() => {
+                        onOpenAdminMapPreview('map1_swamp', false);
+                        onClose();
+                      }}
+                      className="swamp-btn-secondary h-9 px-3 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      Harita 1 (Bataklık)
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="admin-open-map2-btn"
+                      onClick={() => {
+                        onOpenAdminMapPreview('map2_village', false);
+                        onClose();
+                      }}
+                      className="swamp-btn-secondary h-9 px-3 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      Harita 2 (Gizemli Köy)
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="admin-preview-map1-ceremony-btn"
+                      onClick={() => {
+                        onOpenAdminMapPreview('map1_swamp', true);
+                        onClose();
+                      }}
+                      className="swamp-btn-primary h-9 px-3 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      Harita 1→2 Geçiş Önizle
+                    </button>
+                  </div>
+                )}
+
+                {onAdminSetLives && onAdminSpawnLifeDrop && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {([1, 2, 3] as const).map((lifeVal) => (
+                      <button
+                        key={lifeVal}
+                        type="button"
+                        data-testid={`admin-set-lives-${lifeVal}`}
+                        onClick={() => {
+                          onAdminSetLives(lifeVal);
+                          finishAction(`Aktif can ${lifeVal}/3 olarak ayarlandı.`, false);
+                        }}
+                        className="swamp-btn-secondary h-9 px-2.5 rounded-xl font-mono-num text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Heart className="w-3.5 h-3.5 text-[#FB7185] fill-[#FB7185]" aria-hidden="true" />
+                        <span>Can {lifeVal}/3</span>
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      data-testid="admin-spawn-life-drop-btn"
+                      onClick={() => {
+                        onAdminSpawnLifeDrop();
+                        finishAction('Bataklığa test Kalp nesnesi düşürüldü.');
+                      }}
+                      className="swamp-btn-primary h-9 px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Heart className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Kalp Düşür</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* EXP Manipulation & Overflow Testing */}

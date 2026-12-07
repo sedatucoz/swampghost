@@ -1,4 +1,14 @@
 import {
+  ABILITY_DEFINITIONS,
+  ABILITY_IDS,
+  type AbilityId,
+  buildAbilityHudSnapshot,
+  createInitialAbilityRuntimeState,
+  getAbilityCooldownSec,
+  getAbilityMaxUsesPerLevel,
+  HOURGLASS_SPEED_MULTIPLIER,
+} from './abilities';
+import {
   APPROACH_REACH_PROGRESS,
   createApproachMotion,
   getApproachGhostVisualBounds,
@@ -28,6 +38,19 @@ import {
   REGULAR_DEFEATED_BOSS_KINDS,
 } from './characters';
 import {
+  clearCosmeticEffects,
+  createCosmeticEffectsRuntime,
+  recordCosmeticTrailPoint,
+  spawnCosmeticCatchBurst,
+  stepCosmeticEffects,
+} from './cosmeticEffects';
+import {
+  type EffectId,
+  type EquippedAccessoriesMap,
+  isEffectId,
+  normalizeEquippedAccessories,
+} from './cosmetics';
+import {
   calculateFinalGhostScore,
   DEFAULT_DIFFICULTY,
   DIFFICULTY_PROFILES,
@@ -43,6 +66,14 @@ import {
   pickBalancedGhostMirrored,
   resetGhostFacingBalancer,
 } from './ghostFacing';
+import {
+  advanceHelperValidTapCounter,
+  buildHelperCompanionHudInfo,
+  consumeHelperAutoCatch,
+  createHelperCompanionState,
+  resetHelperCompanionForLevel,
+  syncHelperCompanionConfig,
+} from './helperCompanion';
 import {
   getActiveMaxLevel,
   getLevelConfig,
@@ -207,6 +238,9 @@ export function setPointerPosition(
   state.pointerX = x;
   state.pointerY = y;
   state.pointerActive = active;
+  if (active && state.phase === 'playing' && state.effectsEnabled && state.equippedEffectId) {
+    recordCosmeticTrailPoint(state.cosmeticEffects, x, y, state.equippedEffectId);
+  }
 }
 
 function resetComboOnMiss(state: GameState): void {
@@ -239,6 +273,7 @@ function applyEscapedGhostAndQuota(
 
   const escapeLimit = getMaxEscapedGhosts(state.difficulty);
   state.maxEscapedGhosts = escapeLimit;
+  state.levelEscapedCount += 1;
   state.missedCount = Math.min(escapeLimit, state.missedCount + 1);
 
   if (state.missedCount < escapeLimit) {
@@ -273,7 +308,7 @@ function registerGhostMiss(
   state: GameState,
   ghost: GhostEntity,
   inLevelTransition: boolean
-): { missed: boolean; triggeredGameOver: boolean } {
+): { missed: boolean; triggeredGameOver: boolean; shieldBlocked?: boolean } {
   if (
     ghost.missHandled ||
     ghost.caught ||
@@ -281,13 +316,32 @@ function registerGhostMiss(
     ghost.noMissPenalty ||
     state.phase !== 'playing' ||
     state.lives <= 0 ||
-    inLevelTransition
+    inLevelTransition ||
+    state.abilities.lanternRemaining > 0
   ) {
     return { missed: false, triggeredGameOver: false };
   }
   if (ghost.kind === 'prankster' && ghost.prankStage !== 'real') {
     return { missed: false, triggeredGameOver: false };
   }
+
+  // Bataklık Kalkanı: blocks at most 1 ghost escape during its 5s window, then immediately deactivates
+  if (
+    state.abilities.shieldRemaining > 0 &&
+    state.abilities.shieldBlocksRemaining > 0
+  ) {
+    ghost.missHandled = true;
+    state.abilities.shieldBlocksRemaining = 0;
+    state.abilities.shieldRemaining = 0;
+    state.abilities.shieldBlockFlashTimer = 0.6;
+    const sp = state.spawnPoints.find((s) => s.id === ghost.spawnId);
+    const fxX = sp ? sp.x + (ghost.dodgeOffsetX ?? 0) : state.width * 0.5;
+    const fxY = sp ? Math.max(96, sp.y - 44 * sp.scale) : state.height * 0.55;
+    emitRipple(state, fxX, fxY, 16, 86, 0.48, '#4ADE80', 'pop');
+    emitFloatingText(state, fxX, Math.max(82, fxY - 22), 'KALKAN ENGELLEDİ!', '#86EFAC');
+    return { missed: false, triggeredGameOver: false, shieldBlocked: true };
+  }
+
   ghost.missHandled = true;
   resetComboOnMiss(state);
 
@@ -316,7 +370,8 @@ function registerBossAttack(
     ghost.lifecycle === 'dying' ||
     state.phase !== 'playing' ||
     state.lives <= 0 ||
-    inLevelTransition
+    inLevelTransition ||
+    state.abilities.lanternRemaining > 0
   ) {
     return { attacked: false, triggeredGameOver: false };
   }
@@ -1057,6 +1112,16 @@ function spawnNextScheduledGhost(
           return null;
         }
       }
+      if (isMultiTapGhostKind(pending.kind)) {
+        const activeMultiTap = state.ghosts.filter(
+          (g) => !g.isBoss && g.lifecycle !== 'dying' && g.maxHp >= 2 && g.maxHp <= 4
+        ).length;
+        const maxMultiTap = getMaxConcurrentMultiTapGhosts(state.difficulty, state.level);
+        if (activeMultiTap >= maxMultiTap) {
+          // Defer multi-tap intro until a multi-tap slot opens while keeping 1-tap ghosts flowing
+          return spawnRandomGhost(state, rng, false);
+        }
+      }
       const created = spawnRandomGhost(state, rng, false, pending.kind);
       if (created) {
         state.guaranteedIntroSpawnedLevels[state.level] = true;
@@ -1237,6 +1302,11 @@ export function createInitialState(
     levelXp: 0,
     levelRequiredXp: level1.requiredXp,
     levelScore: 0,
+    levelEarnedCoins: 0,
+    levelEarnedXp: 0,
+    levelEscapedCount: 0,
+    levelCompletionSeq: 0,
+    lastCompletedLevelStats: null,
     levelStartScore: 0,
     levelRequiredPoints: level1.requiredPoints,
     levelTarget: level1.requiredPoints,
@@ -1328,6 +1398,12 @@ export function createInitialState(
     bossAttackFlash: 0,
     isAdminTest: false,
     adminSpeedMultiplier: 1,
+    helperCompanion: createHelperCompanionState(null, 1, difficulty),
+    abilities: createInitialAbilityRuntimeState(),
+    equippedAccessories: {},
+    equippedEffectId: null,
+    effectsEnabled: true,
+    cosmeticEffects: createCosmeticEffectsRuntime(),
     summary: null,
   };
 
@@ -1458,6 +1534,7 @@ export function clearPools(state: GameState): void {
   }
   state.spawnPoints = [];
   state.poolSurfaces = [];
+  clearCosmeticEffects(state.cosmeticEffects);
 }
 
 /**
@@ -1471,6 +1548,12 @@ export function setGameDifficulty(state: GameState, difficulty: DifficultyId): b
   const next = resolveDifficultyId(difficulty);
   state.difficulty = next;
   state.maxEscapedGhosts = getMaxEscapedGhosts(next);
+  syncHelperCompanionConfig(
+    state.helperCompanion,
+    state.helperCompanion.helperId,
+    state.helperCompanion.level,
+    next
+  );
   if (state.phase === 'title') {
     const level1 = getLevelConfig(1, next);
     state.levelRequiredXp = level1.requiredXp;
@@ -1480,6 +1563,59 @@ export function setGameDifficulty(state: GameState, difficulty: DifficultyId): b
     state.timeRemaining = level1.timeLimitSeconds;
   }
   return true;
+}
+
+/**
+ * Syncs the player's equipped Helper Companion & upgrade level into the live game state.
+ * Changing or upgrading the active helper resets the valid-tap counter cleanly so stale
+ * taps never leak across helper swaps.
+ */
+export function setActiveHelperCompanion(
+  state: GameState,
+  helperId: string | null,
+  level = 1
+): boolean {
+  return syncHelperCompanionConfig(
+    state.helperCompanion,
+    helperId,
+    level,
+    state.difficulty
+  );
+}
+
+/**
+ * Syncs equipped cosmetic accessories, active visual effect, and the persistent
+ * effects-enabled toggle into the live GameState. Strictly visual-only: never
+ * touches hitboxes, spawn rates, Combo, EXP, gold, or Boss mechanics.
+ */
+export function setGameCosmetics(
+  state: GameState,
+  config: {
+    equippedAccessories?: EquippedAccessoriesMap;
+    equippedEffectId?: string | null;
+    effectsEnabled?: boolean;
+  }
+): void {
+  if (config.equippedAccessories !== undefined) {
+    state.equippedAccessories = normalizeEquippedAccessories(config.equippedAccessories);
+  }
+  if (config.equippedEffectId !== undefined) {
+    const nextEffect: EffectId | null =
+      config.equippedEffectId && isEffectId(config.equippedEffectId)
+        ? config.equippedEffectId
+        : null;
+    if (nextEffect !== state.equippedEffectId) {
+      state.equippedEffectId = nextEffect;
+      clearCosmeticEffects(state.cosmeticEffects);
+    }
+  }
+  if (config.effectsEnabled !== undefined) {
+    const nextEnabled = Boolean(config.effectsEnabled);
+    state.effectsEnabled = nextEnabled;
+    if (!nextEnabled) {
+      clearCosmeticEffects(state.cosmeticEffects);
+    }
+  }
 }
 
 export function startGame(
@@ -1522,6 +1658,10 @@ export function startGame(
   state.levelXp = 0;
   state.levelRequiredXp = cfg.requiredXp;
   state.levelScore = 0;
+  state.levelEarnedCoins = 0;
+  state.levelEarnedXp = 0;
+  state.levelEscapedCount = 0;
+  state.lastCompletedLevelStats = null;
   state.levelStartScore = 0;
   state.levelRequiredPoints = cfg.requiredPoints;
   state.levelTarget = cfg.requiredPoints;
@@ -1573,6 +1713,8 @@ export function startGame(
   state.shakeTrauma = 0;
   state.comboPulse = 0;
   state.comboPulseTier = 0;
+  resetHelperCompanionForLevel(state.helperCompanion, state.difficulty);
+  state.abilities = createInitialAbilityRuntimeState();
   state.summary = null;
   clearPools(state);
   resetSwampDeformationMesh(
@@ -1616,6 +1758,10 @@ export function returnToTitle(state: GameState): void {
   state.levelXp = 0;
   state.levelRequiredXp = level1.requiredXp;
   state.levelScore = 0;
+  state.levelEarnedCoins = 0;
+  state.levelEarnedXp = 0;
+  state.levelEscapedCount = 0;
+  state.lastCompletedLevelStats = null;
   state.levelStartScore = 0;
   state.levelRequiredPoints = level1.requiredPoints;
   state.levelTarget = level1.requiredPoints;
@@ -1662,6 +1808,7 @@ export function returnToTitle(state: GameState): void {
   state.shakeTrauma = 0;
   state.comboPulse = 0;
   state.comboPulseTier = 0;
+  resetHelperCompanionForLevel(state.helperCompanion, state.difficulty);
   state.summary = null;
   state.spawnCooldown = 0.25;
   clearPools(state);
@@ -1800,6 +1947,7 @@ export function adminAddExp(
   if (!state.isAdminTest || (state.phase !== 'playing' && state.phase !== 'paused')) return null;
   const safeAmount = Math.max(1, Math.min(100000, Math.floor(amount)));
   state.runXp += safeAmount;
+  state.levelEarnedXp += safeAmount;
   state.levelXp += safeAmount;
 
   const diffMult = getDifficultyMultiplier(state.difficulty);
@@ -1900,6 +2048,12 @@ export function adminSetDifficulty(state: GameState, difficulty: DifficultyId): 
   const refreshedCfg = getLevelConfig(state.level, next);
   state.levelRequiredXp = refreshedCfg.requiredXp;
   state.levelRequiredPoints = refreshedCfg.requiredPoints;
+  syncHelperCompanionConfig(
+    state.helperCompanion,
+    state.helperCompanion.helperId,
+    state.helperCompanion.level,
+    next
+  );
   return true;
 }
 
@@ -1990,6 +2144,33 @@ export function adminForceGhostEscape(
   };
 }
 
+/**
+ * Admin-only life state helper: sets active lives to 1, 2, or 3 so the strict
+ * 3-heart life pickup rule (1/3 -> 2/3, 2/3 -> 3/3, 3/3 -> silent no-op) can be tested live.
+ */
+export function adminSetLives(state: GameState, targetLives: number): boolean {
+  if (!state.isAdminTest) return false;
+  const maxLivesCap = Math.min(STARTING_RUN_LIVES, Math.max(1, state.maxLives));
+  const clamped = Math.max(1, Math.min(maxLivesCap, Math.floor(targetLives)));
+  state.lives = clamped;
+  return true;
+}
+
+/**
+ * Admin-only life drop spawner: drops a clickable heart item on the swamp surface
+ * so the 3-heart pickup rule can be verified visually and interactively.
+ */
+export function adminSpawnLifeDrop(
+  state: GameState,
+  rng: () => number = Math.random
+): SwampDropItem | null {
+  if (!state.isAdminTest || state.phase !== 'playing') return null;
+  const horizonY = state.height * state.swampHorizonRatio;
+  const dropX = state.width * (0.38 + rng() * 0.24);
+  const dropY = Math.min(state.height - 96, horizonY + (state.height - horizonY) * 0.42);
+  return spawnDropItem(state, 'life', dropX, dropY, 1, 0);
+}
+
 export function reviveFromGameOver(
   state: GameState,
   mode: 'ad' | 'extra_life' = 'ad',
@@ -2050,6 +2231,21 @@ export function reviveFromGameOver(
  */
 function advanceToNextLevel(state: GameState, carryXp = 0): number {
   const completedLevel = state.level;
+  if (!isBossLevel(completedLevel)) {
+    state.lastCompletedLevelStats = {
+      completionId: `${state.runCounter}:L${completedLevel}:${++state.levelCompletionSeq}`,
+      difficulty: state.difficulty,
+      level: completedLevel,
+      score: state.levelScore,
+      coins: state.levelEarnedCoins,
+      xp: state.levelEarnedXp,
+      escapedCount: state.levelEscapedCount,
+      escapeLimit: getMaxEscapedGhosts(state.difficulty),
+      livesRemaining: state.lives,
+      isBoss: false,
+      rewardPoints: 0,
+    };
+  }
   const activeMaxLevel = getActiveMaxLevel(state.isAdminTest);
   let targetLevel = Math.min(activeMaxLevel, completedLevel + 1);
   let remainingCarry = Math.max(0, Math.floor(carryXp));
@@ -2075,6 +2271,9 @@ function advanceToNextLevel(state: GameState, carryXp = 0): number {
   state.levelXp = remainingCarry;
   state.levelRequiredXp = nextCfg.requiredXp;
   state.levelScore = 0;
+  state.levelEarnedCoins = 0;
+  state.levelEarnedXp = 0;
+  state.levelEscapedCount = 0;
   state.levelStartScore = state.score;
   state.levelRequiredPoints = nextCfg.requiredPoints;
   state.levelTarget = nextTargetScore;
@@ -2082,6 +2281,8 @@ function advanceToNextLevel(state: GameState, carryXp = 0): number {
   state.timeRemaining = nextDuration;
   state.bossDefeatTimer = 0;
   state.bossDefeatInfo = null;
+  resetHelperCompanionForLevel(state.helperCompanion, state.difficulty);
+  state.abilities = createInitialAbilityRuntimeState();
   state.levelTransitionTimer = LEVEL_TRANSITION_DURATION;
   state.levelTransitionInfo = {
     completedLevel,
@@ -2572,6 +2773,84 @@ export function spawnBossForLevel(
   return ghost;
 }
 
+/** All non-Boss ghost species requiring 2, 3, or 4 successful taps in regular gameplay. */
+export const MULTI_TAP_GHOST_KINDS: readonly GhostKind[] = [
+  'tall',
+  'fat',
+  'scary',
+  'fiery',
+  'rare',
+  'giant',
+  'angry_boss',
+  'poison_balloon',
+];
+
+/**
+ * Returns true if the given non-Boss ghost species (or special encounter) requires 2, 3, or 4 taps.
+ */
+export function isMultiTapGhostKind(
+  kind: GhostKind,
+  encounterCategory: GhostEncounterCategory = 'standard'
+): boolean {
+  if (encounterCategory === 'rare_special') return true;
+  const def = getCharacterDefinition(kind);
+  return def.requiredHits >= 2 && def.requiredHits <= 4;
+}
+
+/**
+ * Returns the maximum number of simultaneous non-Boss multi-tap ghosts (2, 3, or 4 taps)
+ * allowed on screen for the selected difficulty & level:
+ * - Bebek (very_easy): strictly at most 1
+ * - Çocuk (easy):      strictly at most 2 (never 3)
+ * - Ergen (normal):    strictly at most 3 (never 4)
+ * - Yetişkin (hard) & Usta (master): existing spawn balance strictly preserved untouched
+ */
+export function getMaxConcurrentMultiTapGhosts(
+  difficulty: DifficultyId,
+  level: number
+): number {
+  const safeDiff = resolveDifficultyId(difficulty);
+  if (safeDiff === 'very_easy') return 1;
+  if (safeDiff === 'easy') return 2;
+  if (safeDiff === 'normal') return 3;
+  return level <= 5 ? 1 : level <= 16 ? 2 : 3;
+}
+
+/**
+ * Ensures that when multi-tap ghosts are capped, EVERY multi-tap species stays excluded
+ * AND at least one unlocked 1-tap ghost remains eligible so `pickCharacterForLevel`
+ * can never fall back to a multi-tap species (e.g., Level 12–13 where `scary` precedes `scholar`).
+ */
+function sanitizeExcludedForMultiTapCap(
+  excluded: readonly GhostKind[],
+  unlocked: readonly CharacterDefinition[],
+  multiTapCapped: boolean,
+  canSpawnApproacher: boolean
+): GhostKind[] {
+  if (!multiTapCapped) {
+    return [...excluded];
+  }
+  const result = new Set<GhostKind>(excluded);
+  for (const multiKind of MULTI_TAP_GHOST_KINDS) {
+    result.add(multiKind);
+  }
+  const eligibleOneTap = unlocked.filter(
+    (def) => !isMultiTapGhostKind(def.kind) && (canSpawnApproacher || def.kind !== 'approacher')
+  );
+  const fallbackOneTap =
+    eligibleOneTap.length > 0
+      ? eligibleOneTap
+      : unlocked.filter((def) => !isMultiTapGhostKind(def.kind));
+
+  const hasUnexcludedOneTap = fallbackOneTap.some((def) => !result.has(def.kind));
+  if (!hasUnexcludedOneTap && fallbackOneTap.length > 0) {
+    for (const def of fallbackOneTap) {
+      result.delete(def.kind);
+    }
+  }
+  return Array.from(result);
+}
+
 export function spawnRandomGhost(
   state: GameState,
   rng: () => number = Math.random,
@@ -2614,12 +2893,12 @@ export function spawnRandomGhost(
     (!hasFastGhostInPool || activeFastGhosts < maxActiveFastGhosts) &&
     !hasRecentApproacher;
 
-  // Fairness cap: limit simultaneous high-durability (multi-tap, maxHp >= 2) ghosts on screen
+  // Difficulty-aware cap: limit simultaneous multi-tap (2, 3, or 4 hit) ghosts on screen
+  // (Bebek <= 1, Çocuk <= 2, Ergen <= 3; Yetişkin & Usta preserve existing spawn balance untouched)
   const activeMultiTapGhosts = state.ghosts.filter(
-    (g) => !g.isBoss && g.lifecycle !== 'dying' && g.maxHp >= 2
+    (g) => !g.isBoss && g.lifecycle !== 'dying' && g.maxHp >= 2 && g.maxHp <= 4
   ).length;
-  const maxConcurrentMultiTap =
-    state.level <= 5 ? 1 : state.level <= 16 ? 2 : 3;
+  const maxConcurrentMultiTap = getMaxConcurrentMultiTapGhosts(state.difficulty, state.level);
   const multiTapCapped = !ambient && !forcedKind && activeMultiTapGhosts >= maxConcurrentMultiTap;
 
   let kind: GhostKind;
@@ -2641,7 +2920,7 @@ export function spawnRandomGhost(
     repeatExclude.push(state.lastSpawnedKind);
   }
   if (multiTapCapped) {
-    for (const highDurabilityKind of ['tall', 'fat', 'scary', 'fiery'] as const) {
+    for (const highDurabilityKind of MULTI_TAP_GHOST_KINDS) {
       if (!repeatExclude.includes(highDurabilityKind)) {
         repeatExclude.push(highDurabilityKind);
       }
@@ -2732,34 +3011,40 @@ export function spawnRandomGhost(
     kind = 'rare';
     encounterCategory = 'rare_special';
   } else if (forcedMode === 'approach') {
+    const excluded = sanitizeExcludedForMultiTapCap(
+      ['approacher', 'prankster', ...repeatExclude],
+      unlockedAtLevel,
+      multiTapCapped,
+      canSpawnApproacher
+    );
     kind =
       hasFastGhostInPool && rng() < 0.62
         ? 'approacher'
-        : pickGhostKindForLevel(
-            cfg,
-            rng,
-            undefined,
-            ['approacher', 'prankster', ...repeatExclude],
-            weightOptions
-          );
+        : pickGhostKindForLevel(cfg, rng, undefined, excluded, weightOptions);
     encounterCategory = isReturnableDefeatedBossKind(kind) ? 'defeated_boss' : 'standard';
   } else if (forcedMode === 'emerge') {
-    kind = pickGhostKindForLevel(
-      cfg,
-      rng,
-      undefined,
+    const excluded = sanitizeExcludedForMultiTapCap(
       ['approacher', ...repeatExclude],
-      weightOptions
+      unlockedAtLevel,
+      multiTapCapped,
+      false
     );
+    kind = pickGhostKindForLevel(cfg, rng, undefined, excluded, weightOptions);
     encounterCategory = isReturnableDefeatedBossKind(kind) ? 'defeated_boss' : 'standard';
   } else if (isMidFirstGroupBand) {
     // Level 5–9: pick species first from balanced 5-ghost weights so Fast Ghost (approacher)
     // NEVER gets double-boosted above Normal/Small/Tall/Fat; then optionally allow non-approacher
     // species to use back-to-front depth motion without inflating approacher frequency.
-    const excluded: GhostKind[] = [...repeatExclude];
-    if (!canSpawnApproacher && !excluded.includes('approacher')) {
-      excluded.push('approacher');
+    const rawExcluded: GhostKind[] = [...repeatExclude];
+    if (!canSpawnApproacher && !rawExcluded.includes('approacher')) {
+      rawExcluded.push('approacher');
     }
+    const excluded = sanitizeExcludedForMultiTapCap(
+      rawExcluded,
+      unlockedAtLevel,
+      multiTapCapped,
+      canSpawnApproacher
+    );
     kind = pickGhostKindForLevel(
       cfg,
       rng,
@@ -2778,7 +3063,12 @@ export function spawnRandomGhost(
   } else if (isSecondGroupBand) {
     // Level 11–19: pick species first from balanced Second Group weights (so Prankster is never starved),
     // then roll the shared back-to-front depth approach dynamic cleanly for eligible species
-    const excluded: GhostKind[] = ['approacher', ...repeatExclude];
+    const excluded = sanitizeExcludedForMultiTapCap(
+      ['approacher', ...repeatExclude],
+      unlockedAtLevel,
+      multiTapCapped,
+      false
+    );
     kind = pickGhostKindForLevel(
       cfg,
       rng,
@@ -2797,21 +3087,27 @@ export function spawnRandomGhost(
   ) {
     // Level 3–10 & 21+: Mix signature Yaklaşan Hayalet (~60%) with other unlocked ghost species (~40%)
     forceApproachFromMix = true;
+    const excluded = sanitizeExcludedForMultiTapCap(
+      ['approacher', 'prankster', ...repeatExclude],
+      unlockedAtLevel,
+      multiTapCapped,
+      canSpawnApproacher
+    );
     kind =
       rng() < 0.6
         ? 'approacher'
-        : pickGhostKindForLevel(
-            cfg,
-            rng,
-            undefined,
-            ['approacher', 'prankster', ...repeatExclude],
-            weightOptions
-          );
+        : pickGhostKindForLevel(cfg, rng, undefined, excluded, weightOptions);
     encounterCategory = isReturnableDefeatedBossKind(kind) ? 'defeated_boss' : 'standard';
   } else {
-    const excluded: GhostKind[] = [];
-    if (!canSpawnApproacher) excluded.push('approacher');
-    if (repeatExclude.length > 0) excluded.push(...repeatExclude);
+    const rawExcluded: GhostKind[] = [];
+    if (!canSpawnApproacher) rawExcluded.push('approacher');
+    if (repeatExclude.length > 0) rawExcluded.push(...repeatExclude);
+    const excluded = sanitizeExcludedForMultiTapCap(
+      rawExcluded,
+      unlockedAtLevel,
+      multiTapCapped,
+      canSpawnApproacher
+    );
     kind = pickGhostKindForLevel(
       cfg,
       rng,
@@ -3292,13 +3588,8 @@ function handleBossTap(
       : isPoisonBalloon
       ? 0.1
       : 0.14);
-  const minApproachFloor =
-    boss.attackPhase === 'approach'
-      ? boss.approachProgress >= 0.24
-        ? 0.24
-        : 0.08
-      : BOSS_ENGAGE_PROGRESS - 0.1;
-  boss.approachProgress = Math.max(minApproachFloor, boss.approachProgress - boss.knockbackStep);
+  // Visual hit feedback ONLY — tapping a Boss MUST NEVER pause, freeze, knock back,
+  // or slow its continuous approachProgress toward the player (Levels 10, 20, 30, 40, 50).
   ghost.hitFlash = 0.14;
 
   const surface = state.poolSurfaces.find((ps) => ps.spawnId === spawn.id);
@@ -3383,8 +3674,8 @@ function handleBossTap(
   }
 
   if (boss.hp > 0) {
-    // Partial boss hits do NOT increment kill-only combo streak
-    state.hitstopTimer = 0.018;
+    // Partial boss hits do NOT increment kill-only combo streak and MUST NOT set hitstopTimer,
+    // ensuring rapid tapping never pauses or freezes Boss approach movement.
     state.shakeTrauma = Math.min(0.42, state.shakeTrauma + 0.12);
     emitFloatingText(
       state,
@@ -3437,6 +3728,7 @@ function handleBossTap(
     const bossExp = calculateBossExpGain(state.level, state.difficulty, combo);
     xpAwarded = bossExp.earnedXp;
     state.runXp += xpAwarded;
+    state.levelEarnedXp += xpAwarded;
     state.lastExpGain = {
       id: ++state.expGainSeq,
       ghostKind: ghost.kind,
@@ -3486,6 +3778,19 @@ function handleBossTap(
     name: boss.name,
     level: state.level,
     nextLevel: isFinalGameLevel ? null : state.level + 1,
+    rewardPoints,
+  };
+  state.lastCompletedLevelStats = {
+    completionId: `${state.runCounter}:B${state.level}:${++state.levelCompletionSeq}`,
+    difficulty: state.difficulty,
+    level: state.level,
+    score: state.levelScore,
+    coins: state.levelEarnedCoins,
+    xp: state.levelEarnedXp,
+    escapedCount: state.levelEscapedCount,
+    escapeLimit: getMaxEscapedGhosts(state.difficulty),
+    livesRemaining: state.lives,
+    isBoss: true,
     rewardPoints,
   };
 
@@ -3573,6 +3878,148 @@ function handleBossTap(
   };
 }
 
+/**
+ * Stage 7 Helper Companion automatic catch processor.
+ * Called EXCLUSIVELY after a valid player tap hits an active playfield target during 'playing'.
+ *
+ * Strict isolation guarantees:
+ * - Never triggers on idle time, empty swamp taps, menus, pause, or level transitions.
+ * - Targets ONLY 1 eligible active normal (non-Boss) ghost other than the player's current target.
+ * - Marks scored/rewarded/dropRolled anti-duplicate guards so existing pipelines never double-process it.
+ * - NEVER modifies Combo, EXP, Gold, Escape count, Lives, or Spawn system.
+ * - Preserves ghost art, size, animation, visibility, and smooth dying burst lifecycle.
+ */
+function processHelperValidTap(
+  state: GameState,
+  excludeGhostId: number
+): TapResult['helperAutoCaught'] | undefined {
+  if (
+    state.phase !== 'playing' ||
+    state.levelTransitionTimer > 0 ||
+    state.bossDefeatTimer > 0 ||
+    !state.helperCompanion.helperId
+  ) {
+    return undefined;
+  }
+
+  const tapCheck = advanceHelperValidTapCounter(state.helperCompanion, state.difficulty);
+  if (!tapCheck.readyToCatch) {
+    return undefined;
+  }
+
+  // Gather eligible active normal (non-Boss) ghosts currently visible & tappable on screen
+  const eligible: Array<{
+    ghost: GhostEntity;
+    spawn: SpawnPoint;
+    bounds: GhostVisualBounds;
+    isSingleTap: boolean;
+  }> = [];
+
+  for (let i = 0; i < state.ghosts.length; i++) {
+    const g = state.ghosts[i];
+    if (
+      g.id === excludeGhostId ||
+      g.isBoss ||
+      g.ambient ||
+      g.caught ||
+      g.lifecycle === 'dying' ||
+      state.scoredGhostIds.has(g.id) ||
+      !isGhostTappable(g)
+    ) {
+      continue;
+    }
+    if (g.kind === 'prankster' && g.prankStage !== 'real') continue;
+    if (g.kind === 'fiery' && (g.fieryDodgeTimer ?? 0) > 0) continue;
+
+    const sp = state.spawnPoints.find((s) => s.id === g.spawnId);
+    if (!sp) continue;
+    const bounds = getGhostVisualBounds(g, sp, state.swampMesh);
+    eligible.push({
+      ghost: g,
+      spawn: sp,
+      bounds,
+      isSingleTap: g.maxHp <= 1,
+    });
+  }
+
+  if (eligible.length === 0) {
+    return undefined;
+  }
+
+  // Prefer active 1-tap normal ghosts first (frontmost by waterline), then any other eligible non-Boss ghost
+  eligible.sort((a, b) => {
+    if (a.isSingleTap !== b.isSingleTap) return a.isSingleTap ? -1 : 1;
+    return b.bounds.waterlineY - a.bounds.waterlineY;
+  });
+
+  const chosen = eligible[0];
+  const target = chosen.ghost;
+  const targetSpawn = chosen.spawn;
+  const targetBounds = chosen.bounds;
+  const helperId = state.helperCompanion.helperId;
+  const def = getCharacterDefinition(target.kind);
+
+  // Mark all anti-duplicate guards so this helper catch can NEVER be double-processed or drop rewards
+  state.scoredGhostIds.add(target.id);
+  state.rewardedGhostIds.add(target.id);
+  state.dropRolledGhostIds.add(target.id);
+
+  // Smooth standard dying transition — preserves full ghost visibility, size, art, and death burst
+  target.hp = 0;
+  target.caught = true;
+  target.caughtByHelper = true;
+  if (state.abilities.nettedGhostId === target.id) {
+    state.abilities.nettedGhostId = null;
+    state.abilities.netRemaining = 0;
+  }
+  target.opacity = 1;
+  target.deathStartEmerge =
+    target.movementMode === 'approach'
+      ? Math.max(0.45, target.emergeProgress)
+      : Math.max(0.28, target.emergeProgress);
+  target.lifecycle = 'dying';
+  target.phaseTime = 0;
+  target.phaseDuration = Math.max(def.deathDuration, 0.56);
+  target.hitFlash = 0.12;
+  target.hitRecoilTimer = 0;
+  target.burstTriggered = false;
+  target.splashdownTriggered = false;
+
+  const surface = state.poolSurfaces.find((ps) => ps.spawnId === targetSpawn.id);
+  if (surface) {
+    surface.splashImpulse = Math.max(surface.splashImpulse, 0.65);
+    surface.splashAge = 0;
+  }
+
+  // Subtle visual confirmation ONLY — strictly ZERO EXP/Gold/Combo floating text or rewards
+  emitSwampDispersionPulse(
+    state.swampMesh,
+    targetBounds.cx,
+    targetBounds.waterlineY,
+    targetSpawn.scale,
+    0.72,
+    0.76
+  );
+  emitRipple(
+    state,
+    targetBounds.cx,
+    targetBounds.hitCy,
+    10 * targetSpawn.scale,
+    52 * targetSpawn.scale,
+    0.34,
+    PALETTE.cream,
+    'pop'
+  );
+
+  consumeHelperAutoCatch(state.helperCompanion);
+
+  return {
+    ghostId: target.id,
+    ghostKind: target.kind,
+    helperId,
+  };
+}
+
 export function handlePointerTap(
   state: GameState,
   x: number,
@@ -3620,7 +4067,14 @@ export function handlePointerTap(
     const dy = (y - bounds.hitCy) / bounds.hitRy;
     if (dx * dx + dy * dy <= 1.0) {
       if (ghost.isBoss && ghost.boss) {
-        return handleBossTap(state, ghost, spawn, bounds, x, y, rng);
+        const bossResult = handleBossTap(state, ghost, spawn, bounds, x, y, rng);
+        if (bossResult.hit && !bossResult.bossDefeated) {
+          const helperAutoCaught = processHelperValidTap(state, ghost.id);
+          if (helperAutoCaught) {
+            bossResult.helperAutoCaught = helperAutoCaught;
+          }
+        }
+        return bossResult;
       }
 
       // Şakacı Hayalet Stage 1 fakeout: ducks swiftly back into the swamp without counting as a miss
@@ -3651,6 +4105,7 @@ export function handlePointerTap(
           'HİHİ!',
           PALETTE.cream
         );
+        const helperAutoCaught = processHelperValidTap(state, ghost.id);
         return {
           hit: true,
           prankFakeout: true,
@@ -3661,6 +4116,7 @@ export function handlePointerTap(
           pointsAwarded: 0,
           xpAwarded: 0,
           coinsAwarded: 0,
+          ...(helperAutoCaught ? { helperAutoCaught } : {}),
           x: bounds.cx,
           y: bounds.cy,
         };
@@ -3810,6 +4266,7 @@ export function handlePointerTap(
           isFiery ? '#FDE047' : PALETTE.cream
         );
 
+        const helperAutoCaught = processHelperValidTap(state, ghost.id);
         return {
           hit: true,
           partialHit: true,
@@ -3825,6 +4282,7 @@ export function handlePointerTap(
           pointsAwarded: 0,
           xpAwarded: 0,
           coinsAwarded: 0,
+          ...(helperAutoCaught ? { helperAutoCaught } : {}),
           x: bounds.cx,
           y: bounds.cy,
         };
@@ -3837,6 +4295,10 @@ export function handlePointerTap(
       state.scoredGhostIds.add(ghost.id);
 
       ghost.caught = true;
+      if (state.abilities.nettedGhostId === ghost.id) {
+        state.abilities.nettedGhostId = null;
+        state.abilities.netRemaining = 0;
+      }
       ghost.opacity = 1;
       ghost.deathStartEmerge = Math.max(0.18, Math.min(1.15, ghost.emergeProgress));
       ghost.lifecycle = 'dying';
@@ -3898,6 +4360,7 @@ export function handlePointerTap(
         xpAwarded = rewards.xp;
         coinsAwarded = rewards.coins;
         state.runXp += xpAwarded;
+        state.levelEarnedXp += xpAwarded;
         state.levelXp += xpAwarded;
         state.lastExpGain = {
           id: ++state.expGainSeq,
@@ -3912,6 +4375,7 @@ export function handlePointerTap(
         state.expGainTimer = EXP_GAIN_NOTICE_DURATION;
         if (coinsAwarded > 0) {
           state.runCoins += coinsAwarded;
+          state.levelEarnedCoins += coinsAwarded;
           state.coinGainTick += 1;
           state.lastCoinGain = coinsAwarded;
         }
@@ -3974,6 +4438,17 @@ export function handlePointerTap(
         emitWealthyCoinShower(state, bounds.cx, bounds.cy, spawn.scale, coinsAwarded);
       }
 
+      // Stage 8 cosmetic catch burst (purely visual, lightweight, non-Boss only)
+      if (!ghost.isBoss && state.effectsEnabled && state.equippedEffectId) {
+        spawnCosmeticCatchBurst(
+          state.cosmeticEffects,
+          bounds.cx,
+          bounds.hitCy,
+          state.equippedEffectId,
+          spawn.scale
+        );
+      }
+
       // EXP-only floating capture notification: strictly once per capture, only when xpAwarded > 0
       if (xpAwarded > 0) {
         emitFloatingText(
@@ -4006,6 +4481,9 @@ export function handlePointerTap(
         leveledUpTo = advanceToNextLevel(state, overflowXp);
       }
 
+      const helperAutoCaught =
+        leveledUpTo === undefined ? processHelperValidTap(state, ghost.id) : undefined;
+
       return {
         hit: true,
         ghostId: ghost.id,
@@ -4019,6 +4497,7 @@ export function handlePointerTap(
         coinsAwarded,
         comboLeveledUp: leveledUpMultiplier,
         leveledUpTo,
+        ...(helperAutoCaught ? { helperAutoCaught } : {}),
         x: bounds.cx,
         y: bounds.cy,
       };
@@ -4039,26 +4518,22 @@ export function handlePointerTap(
       drop.collectAnim = 0.001;
       state.collectedDropIds.add(drop.id);
 
+      let lifeRestored: boolean | undefined;
       if (drop.kind === 'life') {
-        state.runLivesCollected += drop.amount;
-        state.lifeGainTick += 1;
-        emitRipple(state, drop.x, drop.y, 12, 62, 0.48, '#FB7185', 'pop');
-        emitFloatingText(state, drop.x, Math.max(76, drop.y - 24), '+1 CAN!', '#FDA4AF');
+        const maxLivesCap = Math.min(STARTING_RUN_LIVES, Math.max(1, state.maxLives));
+        if (state.lives < maxLivesCap) {
+          state.lives = Math.min(maxLivesCap, state.lives + 1);
+          state.lifeGainTick += 1;
+          lifeRestored = true;
+          emitRipple(state, drop.x, drop.y, 12, 62, 0.48, '#FB7185', 'pop');
+          emitFloatingText(state, drop.x, Math.max(76, drop.y - 24), '+1 CAN!', '#FDA4AF');
+        } else {
+          // Strict 3-heart cap: when already at 3/3 hearts, consume the heart drop silently.
+          // Zero life increase, zero overflow (+1) banking, zero animation/ripple/floating text.
+          lifeRestored = false;
+        }
       } else {
-        state.runCoins += drop.amount;
-        state.runGoldDropsCollected += 1;
-        state.runGoldDropCoins += drop.amount;
-        state.coinGainTick += 1;
-        state.lastCoinGain = drop.amount;
-        emitWealthyCoinShower(state, drop.x, drop.y, 0.9, Math.min(6, drop.amount + 2));
-        emitRipple(state, drop.x, drop.y, 10, 54, 0.42, '#FACC15', 'pop');
-        emitFloatingText(
-          state,
-          drop.x,
-          Math.max(76, drop.y - 24),
-          `+${drop.amount} ALTIN`,
-          '#FACC15'
-        );
+        collectGoldDropAtomically(state, drop, false);
       }
 
       return {
@@ -4072,6 +4547,7 @@ export function handlePointerTap(
           id: drop.id,
           kind: drop.kind,
           amount: drop.amount,
+          ...(drop.kind === 'life' ? { lifeRestored } : {}),
         },
         x: drop.x,
         y: drop.y,
@@ -4523,6 +4999,13 @@ export function stepGame(
       state.lastExpGain = null;
     }
   }
+  if (state.helperCompanion.lastAutoCatchFlashTimer > 0) {
+    state.helperCompanion.lastAutoCatchFlashTimer = Math.max(
+      0,
+      state.helperCompanion.lastAutoCatchFlashTimer - dt
+    );
+  }
+  stepCosmeticEffects(state.cosmeticEffects, dt, state.effectsEnabled);
   for (let i = 0; i < state.ghosts.length; i++) {
     const g = state.ghosts[i];
     if (g.hitFlash > 0) {
@@ -4603,14 +5086,71 @@ export function stepGame(
     }
   }
 
-  // Advance active tap-to-collect rare Life & Gold drops (fade/expire if uncollected)
+  // Step active ability timers & cooldowns (only while playing)
+  if (state.phase === 'playing') {
+    const ab = state.abilities;
+    if (ab.lanternRemaining > 0) {
+      ab.lanternRemaining = Math.max(0, ab.lanternRemaining - dt);
+    }
+    if (ab.hourglassRemaining > 0) {
+      ab.hourglassRemaining = Math.max(0, ab.hourglassRemaining - dt);
+    }
+    if (ab.netRemaining > 0) {
+      ab.netRemaining = Math.max(0, ab.netRemaining - dt);
+      if (ab.netRemaining <= 0) {
+        ab.nettedGhostId = null;
+      }
+    }
+    if (ab.shieldRemaining > 0) {
+      ab.shieldRemaining = Math.max(0, ab.shieldRemaining - dt);
+      if (ab.shieldRemaining <= 0) {
+        ab.shieldBlocksRemaining = 0;
+      }
+    }
+    if (ab.magnetRemaining > 0) {
+      ab.magnetRemaining = Math.max(0, ab.magnetRemaining - dt);
+    }
+    if (ab.shieldBlockFlashTimer > 0) {
+      ab.shieldBlockFlashTimer = Math.max(0, ab.shieldBlockFlashTimer - dt);
+    }
+    for (let i = 0; i < ABILITY_IDS.length; i++) {
+      const id = ABILITY_IDS[i];
+      if (ab.cooldowns[id] > 0) {
+        ab.cooldowns[id] = Math.max(0, ab.cooldowns[id] - dt);
+      }
+    }
+  }
+
+  // Advance active tap-to-collect rare Life & Gold drops (plus Gold Magnet pull without generating/multiplying gold)
   if (state.drops.length > 0) {
+    const magnetActive = state.phase === 'playing' && state.abilities.magnetRemaining > 0;
+    const magnetTargetX = state.width * 0.5;
+    const magnetTargetY = Math.max(72, state.height * 0.14);
     const activeDrops: SwampDropItem[] = [];
     for (let i = 0; i < state.drops.length; i++) {
       const d = state.drops[i];
       if (d.collected) {
         d.collectAnim += dt * 3.4;
         if (d.collectAnim < 1) {
+          activeDrops.push(d);
+        }
+      } else if (magnetActive && d.kind === 'gold' && !state.collectedDropIds.has(d.id)) {
+        // Altın Mıknatısı: smoothly pulls existing active gold drops and collects exact original amount
+        const dx = magnetTargetX - d.x;
+        const dy = magnetTargetY - d.y;
+        const dist = Math.hypot(dx, dy);
+        const pullStep = 560 * dt;
+        if (dist <= Math.max(34, pullStep)) {
+          d.x = magnetTargetX;
+          d.y = magnetTargetY;
+          d.collected = true;
+          d.collectAnim = 0.001;
+          state.collectedDropIds.add(d.id);
+          collectGoldDropAtomically(state, d, true);
+          activeDrops.push(d);
+        } else {
+          d.x += (dx / dist) * pullStep;
+          d.y += (dy / dist) * pullStep;
           activeDrops.push(d);
         }
       } else {
@@ -4625,22 +5165,64 @@ export function stepGame(
 
   const cfg = getLevelConfig(state.level, state.difficulty);
   const survivors: GhostEntity[] = [];
+  const lanternFrozen = state.phase === 'playing' && state.abilities.lanternRemaining > 0;
+  const hourglassActive = state.phase === 'playing' && state.abilities.hourglassRemaining > 0;
+  const activeNetGhostId =
+    state.phase === 'playing' && state.abilities.netRemaining > 0
+      ? state.abilities.nettedGhostId
+      : null;
+
+  // Clear Magic Net if the netted ghost was caught or already removed
+  if (activeNetGhostId !== null) {
+    const netTarget = state.ghosts.find(
+      (g) => g.id === activeNetGhostId && !g.caught && g.lifecycle !== 'dying'
+    );
+    if (!netTarget) {
+      state.abilities.nettedGhostId = null;
+      state.abilities.netRemaining = 0;
+    }
+  }
 
   for (let i = 0; i < state.ghosts.length; i++) {
     const ghost = state.ghosts[i];
     const spawn = state.spawnPoints.find((sp) => sp.id === ghost.spawnId);
     const def = getCharacterDefinition(ghost.kind);
 
-    ghost.age += dt;
-    ghost.phaseTime += dt;
+    const isNettedSingleGhost =
+      activeNetGhostId !== null &&
+      ghost.id === activeNetGhostId &&
+      !ghost.isBoss &&
+      !ghost.caught &&
+      ghost.lifecycle !== 'dying';
+    const isGhostFrozen =
+      ghost.lifecycle !== 'dying' &&
+      !ghost.ambient &&
+      (lanternFrozen || isNettedSingleGhost);
+
+    const ghostDt =
+      ghost.lifecycle === 'dying'
+        ? dt
+        : isGhostFrozen
+        ? 0
+        : hourglassActive && !ghost.ambient
+        ? dt * HOURGLASS_SPEED_MULTIPLIER
+        : dt;
+
+    ghost.age += ghostDt;
+    ghost.phaseTime += ghostDt;
     const progress = Math.min(1, ghost.phaseTime / Math.max(0.001, ghost.phaseDuration));
+
+    if (isGhostFrozen) {
+      survivors.push(ghost);
+      continue;
+    }
 
     if (ghost.lifecycle === 'bubbling') {
       ghost.emergeProgress = 0;
       ghost.offsetX = 0;
       ghost.offsetY = 0;
       ghost.opacity = 1;
-      if (spawn && Math.floor((ghost.phaseTime - dt) * 11) !== Math.floor(ghost.phaseTime * 11)) {
+      if (spawn && Math.floor((ghost.phaseTime - ghostDt) * 11) !== Math.floor(ghost.phaseTime * 11)) {
         const bubbleX = spawn.x + (rng() - 0.5) * spawn.poolRadiusX * 0.85;
         const liveTopY = sampleSwampMeshHorizonY(state.swampMesh, bubbleX);
         const bubbleY = Math.max(
@@ -4703,7 +5285,7 @@ export function stepGame(
       ghost.lifecycle !== 'sinking' &&
       ghost.lifecycle !== 'dying'
     ) {
-      const bossStep = stepBossApproach(ghost, spawn, state.width, state.height, dt);
+      const bossStep = stepBossApproach(ghost, spawn, state.width, state.height, ghostDt);
       if (bossStep.enteredWindup && spawn) {
         // Subtle telegraph ripple at Boss base so player clearly anticipates the forward attack
         emitRipple(
@@ -4756,7 +5338,7 @@ export function stepGame(
       const inSpecialReaction =
         (ghost.kind === 'fiery' && (ghost.fieryDodgeTimer ?? 0) > 0) ||
         (ghost.kind === 'scary' && (ghost.attackTimer ?? 0) > 0);
-      const effectiveApproachDt = inSpecialReaction ? dt * 0.22 : dt;
+      const effectiveApproachDt = inSpecialReaction ? ghostDt * 0.22 : ghostDt;
       const { passedPlayer, enteredRetreat, retreatPulse } = stepApproachGhost(
         ghost,
         spawn,
@@ -4765,7 +5347,7 @@ export function stepGame(
         effectiveApproachDt
       );
       if (ghost.kind === 'fiery' && spawn) {
-        stepFieryProximityDodge(state, ghost, spawn, dt, rng);
+        stepFieryProximityDodge(state, ghost, spawn, ghostDt, rng);
       }
       if (ghost.kind === 'scary' && (ghost.retreatTimer ?? 0) > 0) {
         const retreatT = Math.min(1, (ghost.retreatTimer ?? 0) / 0.46);
@@ -4777,7 +5359,7 @@ export function stepGame(
         (enteredRetreat ||
           retreatPulse ||
           (ghost.lifecycle === 'rising' &&
-            Math.floor((ghost.age - dt) * 3.0) !== Math.floor(ghost.age * 3.0)))
+            Math.floor((ghost.age - ghostDt) * 3.0) !== Math.floor(ghost.age * 3.0)))
       ) {
         emitRipple(
           state,
@@ -4802,6 +5384,9 @@ export function stepGame(
           );
         }
         const missRes = registerGhostMiss(state, ghost, inLevelTransition);
+        if (missRes.shieldBlocked) {
+          events.shieldBlockedEscape = true;
+        }
         if (missRes.missed) {
           events.sankGhosts += 1;
         }
@@ -4815,7 +5400,7 @@ export function stepGame(
     } else if (ghost.lifecycle === 'rising') {
       applyCharacterEmergeAnimation(ghost, def, progress);
       if (ghost.kind === 'fiery' && spawn) {
-        stepFieryProximityDodge(state, ghost, spawn, dt, rng);
+        stepFieryProximityDodge(state, ghost, spawn, ghostDt, rng);
       }
 
       // Natural expanding ripples & gentle rising bubbles happen TOGETHER with the slow ascent
@@ -4897,7 +5482,7 @@ export function stepGame(
 
       // Ateşli Hayalet: smooth short-range sideways dodge when finger/pointer approaches
       if (ghost.kind === 'fiery' && spawn) {
-        stepFieryProximityDodge(state, ghost, spawn, dt, rng);
+        stepFieryProximityDodge(state, ghost, spawn, ghostDt, rng);
       }
 
       // Korkunç Hayalet: brief non-lethal retreat sway after its claw counter-attack
@@ -4978,6 +5563,9 @@ export function stepGame(
           survivors.push(ghost);
         } else {
           const missRes = registerGhostMiss(state, ghost, inLevelTransition);
+          if (missRes.shieldBlocked) {
+            events.shieldBlockedEscape = true;
+          }
           if (missRes.missed) {
             events.sankGhosts += 1;
           }
@@ -5189,6 +5777,34 @@ export function stepGame(
     if (state.spawnCooldown <= 0 && activeLiving < maxActive && !hasFreshEmerging) {
       const created = spawnNextScheduledGhost(state, rng, isTitle);
       if (created) {
+        if (lanternFrozen && !created.ambient) {
+          // Newly spawned ghosts during Sihirli Fener appear visibly and remain frozen immediately
+          if (created.movementMode === 'approach') {
+            created.lifecycle = 'rising';
+            created.emergeProgress = 1;
+            created.opacity = 1;
+            if (created.approach) {
+              created.approach.progress = Math.max(created.approach.progress, 0.25);
+              const createdSpawn = state.spawnPoints.find((sp) => sp.id === created.spawnId);
+              if (createdSpawn) {
+                const proj = projectApproachPose(
+                  created.approach,
+                  state.width,
+                  state.height,
+                  created.age
+                );
+                createdSpawn.x = proj.screenX;
+                createdSpawn.y = proj.screenY;
+                createdSpawn.scale = proj.worldScale;
+              }
+            }
+          } else {
+            created.lifecycle = 'hovering';
+            created.emergeProgress = 1;
+            created.phaseTime = 0;
+            created.opacity = 1;
+          }
+        }
         events.spawnedBubbles += 1;
         events.emergedGhosts += 1;
         if (!created.ambient) {
@@ -5201,6 +5817,178 @@ export function stepGame(
   }
 
   return events;
+}
+
+function collectGoldDropAtomically(
+  state: GameState,
+  drop: SwampDropItem,
+  byMagnet: boolean
+): void {
+  state.runCoins += drop.amount;
+  state.levelEarnedCoins += drop.amount;
+  state.runGoldDropsCollected += 1;
+  state.runGoldDropCoins += drop.amount;
+  state.coinGainTick += 1;
+  state.lastCoinGain = drop.amount;
+  emitWealthyCoinShower(state, drop.x, drop.y, byMagnet ? 0.72 : 0.9, Math.min(6, drop.amount + 2));
+  emitRipple(state, drop.x, drop.y, 10, 54, 0.42, '#FACC15', 'pop');
+  emitFloatingText(
+    state,
+    drop.x,
+    Math.max(76, drop.y - 24),
+    `+${drop.amount} ALTIN`,
+    '#FACC15'
+  );
+}
+
+export type AbilityActivationFailureReason =
+  | 'not_playing'
+  | 'on_cooldown'
+  | 'level_cap_reached'
+  | 'already_active'
+  | 'no_valid_target';
+
+export interface ActivateAbilityResult {
+  readonly ok: boolean;
+  readonly abilityId: AbilityId;
+  readonly reason?: AbilityActivationFailureReason;
+  readonly affectedGhostId?: number;
+}
+
+/**
+ * Activates one of the 5 active gameplay abilities on the live GameState.
+ * Strictly validates gameplay phase, difficulty-scaled cooldowns & per-level caps,
+ * and target eligibility (e.g. Sihirli Ağ strictly ignores Bosses and never wastes a charge).
+ */
+export function activateAbility(
+  state: GameState,
+  abilityId: AbilityId
+): ActivateAbilityResult {
+  if (
+    state.phase !== 'playing' ||
+    state.levelTransitionTimer > 0 ||
+    state.bossDefeatTimer > 0 ||
+    state.lives <= 0
+  ) {
+    return { ok: false, abilityId, reason: 'not_playing' };
+  }
+
+  const ab = state.abilities;
+  const def = ABILITY_DEFINITIONS[abilityId];
+  const maxUses = getAbilityMaxUsesPerLevel(abilityId, state.difficulty);
+  if ((ab.usesThisLevel[abilityId] ?? 0) >= maxUses) {
+    return { ok: false, abilityId, reason: 'level_cap_reached' };
+  }
+  if ((ab.cooldowns[abilityId] ?? 0) > 0) {
+    return { ok: false, abilityId, reason: 'on_cooldown' };
+  }
+
+  const cooldownSec = getAbilityCooldownSec(abilityId, state.difficulty);
+
+  if (abilityId === 'ability_magic_lantern') {
+    if (ab.lanternRemaining > 0) {
+      return { ok: false, abilityId, reason: 'already_active' };
+    }
+    ab.lanternRemaining = def.durationSec;
+    // Ensure any barely-emerging non-Boss ghost stays visibly tappable while frozen
+    for (let i = 0; i < state.ghosts.length; i++) {
+      const g = state.ghosts[i];
+      if (!g.ambient && g.lifecycle !== 'dying' && !g.caught) {
+        if (!g.isBoss && g.emergeProgress < 0.32) {
+          g.emergeProgress = 0.32;
+          g.opacity = 1;
+          if (g.lifecycle === 'bubbling') {
+            g.lifecycle = 'rising';
+          }
+        }
+      }
+    }
+    ab.cooldowns[abilityId] = cooldownSec;
+    ab.usesThisLevel[abilityId] = (ab.usesThisLevel[abilityId] ?? 0) + 1;
+    emitFloatingText(state, state.width * 0.5, Math.max(108, state.height * 0.24), 'SİHİRLİ FENER · 3sn DONMA!', '#BAE6FD');
+    return { ok: true, abilityId };
+  }
+
+  if (abilityId === 'ability_hourglass') {
+    if (ab.hourglassRemaining > 0) {
+      return { ok: false, abilityId, reason: 'already_active' };
+    }
+    ab.hourglassRemaining = def.durationSec;
+    ab.cooldowns[abilityId] = cooldownSec;
+    ab.usesThisLevel[abilityId] = (ab.usesThisLevel[abilityId] ?? 0) + 1;
+    emitFloatingText(state, state.width * 0.5, Math.max(108, state.height * 0.24), 'ZAMAN YAVAŞLADI · 4sn', '#A5F3FC');
+    return { ok: true, abilityId };
+  }
+
+  if (abilityId === 'ability_magic_net') {
+    if (ab.netRemaining > 0 && ab.nettedGhostId !== null) {
+      return { ok: false, abilityId, reason: 'already_active' };
+    }
+    // Strictly select 1 single non-Boss catchable ghost (NEVER works on Bosses!)
+    const eligible = state.ghosts.filter(
+      (g) =>
+        !g.isBoss &&
+        !g.caught &&
+        !g.ambient &&
+        g.lifecycle !== 'dying' &&
+        g.lifecycle !== 'bubbling' &&
+        g.emergeProgress >= 0.12
+    );
+    if (eligible.length === 0) {
+      return { ok: false, abilityId, reason: 'no_valid_target' };
+    }
+    // Pick the single most urgent normal ghost (closest approacher, sinking, or highest hover progress)
+    eligible.sort((a, b) => {
+      const scoreUrgency = (g: GhostEntity): number => {
+        if (g.movementMode === 'approach' && g.approach) {
+          return 2.0 + g.approach.progress;
+        }
+        if (g.lifecycle === 'sinking') {
+          return 1.5 + g.phaseTime / Math.max(0.05, g.phaseDuration);
+        }
+        return g.phaseTime / Math.max(0.05, g.phaseDuration);
+      };
+      return scoreUrgency(b) - scoreUrgency(a);
+    });
+    const target = eligible[0];
+    ab.nettedGhostId = target.id;
+    ab.netRemaining = def.durationSec;
+    ab.cooldowns[abilityId] = cooldownSec;
+    ab.usesThisLevel[abilityId] = (ab.usesThisLevel[abilityId] ?? 0) + 1;
+    const sp = state.spawnPoints.find((s) => s.id === target.spawnId);
+    if (sp) {
+      const tx = sp.x + (target.dodgeOffsetX ?? 0);
+      const ty = Math.max(92, sp.y - 42 * sp.scale);
+      emitRipple(state, tx, ty, 12, 62, 0.42, '#86EFAC', 'pop');
+      emitFloatingText(state, tx, Math.max(78, ty - 26), 'SİHİRLİ AĞ!', '#BBF7D0');
+    }
+    return { ok: true, abilityId, affectedGhostId: target.id };
+  }
+
+  if (abilityId === 'ability_swamp_shield') {
+    if (ab.shieldRemaining > 0 && ab.shieldBlocksRemaining > 0) {
+      return { ok: false, abilityId, reason: 'already_active' };
+    }
+    ab.shieldRemaining = def.durationSec;
+    ab.shieldBlocksRemaining = 1;
+    ab.cooldowns[abilityId] = cooldownSec;
+    ab.usesThisLevel[abilityId] = (ab.usesThisLevel[abilityId] ?? 0) + 1;
+    emitFloatingText(state, state.width * 0.5, Math.max(108, state.height * 0.24), 'BATAKLIK KALKANI · 5sn', '#86EFAC');
+    return { ok: true, abilityId };
+  }
+
+  if (abilityId === 'ability_gold_magnet') {
+    if (ab.magnetRemaining > 0) {
+      return { ok: false, abilityId, reason: 'already_active' };
+    }
+    ab.magnetRemaining = def.durationSec;
+    ab.cooldowns[abilityId] = cooldownSec;
+    ab.usesThisLevel[abilityId] = (ab.usesThisLevel[abilityId] ?? 0) + 1;
+    emitFloatingText(state, state.width * 0.5, Math.max(108, state.height * 0.24), 'ALTIN MIKNATISI · 8sn', '#FDE047');
+    return { ok: true, abilityId };
+  }
+
+  return { ok: false, abilityId, reason: 'not_playing' };
 }
 
 /**
@@ -5626,6 +6414,8 @@ export function getHudSnapshot(state: GameState): HudSnapshot {
     bossDefeat: state.bossDefeatInfo,
     isAdminTest: state.isAdminTest,
     adminSpeedMultiplier: state.adminSpeedMultiplier,
+    helperCompanion: buildHelperCompanionHudInfo(state.helperCompanion, state.difficulty),
+    abilities: buildAbilityHudSnapshot(state.abilities, state.difficulty),
     summary: state.summary,
   };
 }

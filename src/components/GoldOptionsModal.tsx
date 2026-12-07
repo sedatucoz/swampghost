@@ -1,5 +1,16 @@
 import React, { useEffect } from 'react';
-import { Coins, Sparkles, Trophy, Tv, X } from 'lucide-react';
+import {
+  CalendarCheck,
+  CheckCircle2,
+  Coins,
+  Gift,
+  ShieldCheck,
+  Sparkles,
+  Trophy,
+  Tv,
+  X,
+} from 'lucide-react';
+import type { DailyLoginStatus } from '../game/goldEconomy';
 
 export const REWARDED_AD_GOLD_BONUS = 15;
 
@@ -11,6 +22,10 @@ interface GoldOptionsModalProps {
   rewardedAdAvailable: boolean;
   adBusy: boolean;
   adNotice: string | null;
+  dailyLoginStatus?: DailyLoginStatus;
+  onClaimDailyLogin?: () => void;
+  onOpenDailyLoginCalendar?: () => void;
+  onOpenParentalStore?: () => void;
   onWatchAdForGold: () => Promise<void>;
   onClose: () => void;
 }
@@ -27,6 +42,10 @@ export function GoldOptionsModal({
   rewardedAdAvailable,
   adBusy,
   adNotice,
+  dailyLoginStatus,
+  onClaimDailyLogin,
+  onOpenDailyLoginCalendar,
+  onOpenParentalStore,
   onWatchAdForGold,
   onClose,
 }: GoldOptionsModalProps) {
@@ -71,12 +90,12 @@ export function GoldOptionsModal({
                 id="gold-options-title"
                 className="font-display text-xl sm:text-2xl font-bold text-[var(--color-light)] leading-tight"
               >
-                Altın Seçenekleri
+                Ortak Altın Cüzdanı
               </h2>
               <p className="text-[11px] sm:text-xs text-[var(--color-muted)] font-medium">
                 {pausedFromGameplay
                   ? 'Oyun güvenle duraklatıldı'
-                  : 'Bataklık altın bakiyen ve kazanma yolları'}
+                  : 'Tüm zorluklarda geçerli ortak altın bakiyen'}
               </p>
             </div>
           </div>
@@ -121,32 +140,82 @@ export function GoldOptionsModal({
           )}
         </div>
 
+        {/* Daily Login Gold Reward */}
+        {dailyLoginStatus && onClaimDailyLogin && (
+          <div
+            data-testid="daily-login-card"
+            className="mt-4 rounded-xl bg-[var(--color-background)] border-2 border-[var(--color-swamp)] p-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--color-cream)] flex items-center gap-1.5">
+                <CalendarCheck className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
+                <span>Günlük Giriş Ödülü</span>
+              </span>
+              <span className="font-mono-num text-[11px] font-bold text-[#FACC15]">
+                Gün {dailyLoginStatus.nextStreakDay}/7 · +{dailyLoginStatus.nextRewardGold} Altın
+              </span>
+            </div>
+
+            {dailyLoginStatus.canClaimToday ? (
+              <button
+                type="button"
+                data-testid="claim-daily-login-btn"
+                onClick={onClaimDailyLogin}
+                className="mt-2.5 swamp-btn-primary w-full min-h-[42px] px-4 py-2 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Gift className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>+{dailyLoginStatus.nextRewardGold} Altın Al</span>
+              </button>
+            ) : (
+              <div
+                data-testid="daily-login-claimed-badge"
+                className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-[#86EFAC]"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Bugünün günlük giriş ödülü cüzdanına eklendi.</span>
+              </div>
+            )}
+
+            {onOpenDailyLoginCalendar && (
+              <button
+                type="button"
+                data-testid="gold-open-daily-calendar-btn"
+                onClick={onOpenDailyLoginCalendar}
+                className="mt-2 swamp-btn-secondary w-full min-h-[36px] px-3 py-1.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <CalendarCheck className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
+                <span>7 Günlük Ödül Takvimini Gör</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Honest In-Game Earning Methods */}
         <div className="mt-4 rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] p-3.5">
           <div className="text-xs font-extrabold uppercase tracking-wider text-[var(--color-cream)] flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
-            <span>Oyun İçi Altın Kazanma Yolları</span>
+            <span>Altın Kazanma Kaynakları</span>
           </div>
           <ul className="mt-2.5 space-y-2 text-xs text-[var(--color-light)] leading-snug">
             <li className="flex items-start gap-2">
               <Coins className="w-3.5 h-3.5 text-[#FACC15] mt-0.5 shrink-0" aria-hidden="true" />
               <span>
-                <strong className="text-[var(--color-cream)]">Zengin Hayalet:</strong> Yakaladığında anında{' '}
-                <span className="font-mono-num font-bold text-[#FACC15]">5–10 Altın</span> kazanırsın.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <Sparkles className="w-3.5 h-3.5 text-[var(--color-cream)] mt-0.5 shrink-0" aria-hidden="true" />
-              <span>
-                <strong className="text-[var(--color-cream)]">Bataklık Altın Düşüşü:</strong> Hayaletleri yok
-                ettiğinde su yüzeyinde beliren altın paraya dokunarak topla.
+                <strong className="text-[var(--color-cream)]">Hayalet &amp; Bataklık Düşüşleri:</strong>{' '}
+                Zengin Hayalet (<span className="font-mono-num font-bold text-[#FACC15]">1–4 Altın</span>) ve su yüzeyindeki altın paralar.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <Trophy className="w-3.5 h-3.5 text-[var(--color-cream)] mt-0.5 shrink-0" aria-hidden="true" />
               <span>
-                <strong className="text-[var(--color-cream)]">Yüksek Seviye &amp; Nadir Avlar:</strong> İlerledikçe
-                nadir hayaletlerden altın düşme şansı yükselir.
+                <strong className="text-[var(--color-cream)]">Bölüm, Boss &amp; Kilometre Taşları:</strong>{' '}
+                İlk geçiş, yıldız gelişimi, Level 5/10/15/20 kilometre taşları ve Boss zaferleri zorluğa göre orantılı altın kazandırır.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <Gift className="w-3.5 h-3.5 text-[var(--color-cream)] mt-0.5 shrink-0" aria-hidden="true" />
+              <span>
+                <strong className="text-[var(--color-cream)]">Günlük Giriş, Görevler &amp; Sandıklar:</strong>{' '}
+                Tüm altınlar beş zorluk arasında ortak cüzdanında birikir.
               </span>
             </li>
           </ul>
@@ -184,15 +253,47 @@ export function GoldOptionsModal({
               data-testid="gold-ad-unavailable-notice"
               className="mt-2 text-[11px] sm:text-xs text-[var(--color-light)] leading-relaxed"
             >
-              Ödüllü reklam bu ortamda şu an aktif değil. Altınları gerçek oyun içi hayalet
-              avlarından ve bataklık düşüşlerinden kazanabilirsin.
+              Ödüllü reklam bu ortamda şu an aktif değil. Altınları oyun içi bölüm, Boss,
+              günlük giriş ve hayalet ödüllerinden kazanabilirsin.
             </p>
           )}
 
           {adNotice && (
-            <p className="mt-2 text-xs font-semibold text-[var(--color-cream)]">{adNotice}</p>
+            <p
+              data-testid="gold-modal-notice"
+              className="mt-2 text-xs font-semibold text-[#FACC15]"
+            >
+              {adNotice}
+            </p>
           )}
         </div>
+
+        {/* Google Play Families Parental Gate — Clear Price Real-Money Store Disclosure */}
+        {onOpenParentalStore && (
+          <div className="mt-4 rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--color-cream)] flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#86EFAC]" aria-hidden="true" />
+                <span>Ebeveyn Onaylı Paketler</span>
+              </span>
+              <span className="text-[10px] font-bold text-[#86EFAC]">
+                Çocuk Güvenli
+              </span>
+            </div>
+            <p className="mt-1.5 text-[11px] text-[var(--color-muted)] leading-snug">
+              Sabit fiyatlı ve şeffaf Google Play altın paketleri yalnızca ebeveyn doğrulamasıyla görüntülenir. Rastgele çekiliş yoktur.
+            </p>
+            <button
+              type="button"
+              data-testid="gold-open-parental-store-btn"
+              onClick={onOpenParentalStore}
+              className="mt-2.5 swamp-btn-secondary w-full min-h-[38px] px-3 py-1.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#86EFAC]" aria-hidden="true" />
+              <span>Ebeveyn Doğrulaması ile Paketleri Gör</span>
+            </button>
+          </div>
+        )}
 
         {/* Footer Close Action */}
         <div className="mt-5">

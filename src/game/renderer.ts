@@ -1,4 +1,5 @@
 import { getCharacterDefinition } from './characters';
+import { renderCosmeticEffects } from './cosmeticEffects';
 import { drawLevel1To10TwilightScenery } from './levelScenery';
 import { drawLevel11To20RuinsScenery } from './level11To20Scenery';
 import { readCssPalette, type PaletteColors } from './palette';
@@ -131,7 +132,8 @@ export class SwampSceneRenderer {
     state: GameState,
     nowSeconds: number,
     shakeX: number,
-    shakeY: number
+    shakeY: number,
+    effectIntensityAlpha = 1
   ): void {
     const c = this.colors;
     const { width, height } = state;
@@ -269,7 +271,14 @@ export class SwampSceneRenderer {
     ctx.restore();
 
     drawScaryClawSwipeVfx(ctx, state, c);
+    renderCosmeticEffects(
+      ctx,
+      state.cosmeticEffects,
+      state.effectsEnabled,
+      effectIntensityAlpha
+    );
     drawBossAttackTelegraphAndFlash(ctx, state, nowSeconds, c);
+    drawActiveAbilityOverlayVfx(ctx, state, nowSeconds);
 
     // 3. In-world flat-matte Boss Health Bar, multi-hit pips & rare tap-to-collect Life/Gold drops
     drawInWorldBossHealthBar(ctx, state, nowSeconds, c);
@@ -917,7 +926,42 @@ function drawDepthSortedSwampContents(
       ctx.fill();
       ctx.restore();
     }
-    drawMorphingSwampGhost(ctx, item.ghost, item.spawn, item.surface, time, c, mesh);
+    // Light Magic Net aura strictly behind the single netted normal ghost (never obscures ghost face/hitbox)
+    if (
+      state.abilities.netRemaining > 0 &&
+      state.abilities.nettedGhostId === item.ghost.id &&
+      !item.ghost.isBoss &&
+      item.ghost.lifecycle !== 'dying'
+    ) {
+      const pulse = 0.5 + 0.5 * Math.sin(time * 7.5);
+      const netR = Math.max(28, 44 * item.spawn.scale);
+      const nx = item.spawn.x + (item.ghost.dodgeOffsetX ?? 0);
+      const ny = item.sortY - Math.max(26, 46 * item.spawn.scale);
+      ctx.save();
+      ctx.globalAlpha = 0.42 + pulse * 0.16;
+      ctx.strokeStyle = '#86EFAC';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(nx, ny, netR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.14;
+      ctx.fillStyle = '#4ADE80';
+      ctx.beginPath();
+      ctx.arc(nx, ny, netR * 0.84, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    drawMorphingSwampGhost(
+      ctx,
+      item.ghost,
+      item.spawn,
+      item.surface,
+      time,
+      c,
+      mesh
+    );
   }
 }
 
@@ -1362,4 +1406,81 @@ function drawSwampDrops(
   }
   ctx.restore();
 }
+
+/**
+ * Light, non-obscuring perimeter & indicator VFX for active gameplay abilities.
+ * Strictly keeps the center playfield and ghost silhouettes 100% crisp and unobstructed.
+ */
+function drawActiveAbilityOverlayVfx(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  nowSeconds: number
+): void {
+  if (state.phase !== 'playing') return;
+  const { width, height, abilities } = state;
+
+  // 1. Sihirli Fener (3s Freeze): subtle frosty-blue perimeter frame + tiny corner sparkle motes
+  if (abilities.lanternRemaining > 0) {
+    const fade = Math.min(1, abilities.lanternRemaining / 0.35);
+    const pulse = 0.72 + Math.sin(nowSeconds * 5.4) * 0.28;
+    ctx.save();
+    ctx.strokeStyle = `rgba(125, 211, 252, ${(0.38 * fade * pulse).toFixed(3)})`;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, width - 6, height - 6);
+    ctx.strokeStyle = `rgba(224, 242, 254, ${(0.22 * fade).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(9, 9, width - 18, height - 18);
+    ctx.restore();
+  }
+
+  // 2. Zaman Kum Saati (4s Slow): soft translucent cyan side rails
+  if (abilities.hourglassRemaining > 0 && abilities.lanternRemaining <= 0) {
+    const fade = Math.min(1, abilities.hourglassRemaining / 0.4);
+    const pulse = 0.76 + Math.sin(nowSeconds * 4.2) * 0.24;
+    ctx.save();
+    ctx.strokeStyle = `rgba(103, 232, 249, ${(0.3 * fade * pulse).toFixed(3)})`;
+    ctx.lineWidth = 4;
+    ctx.setLineDash([12, 8]);
+    ctx.strokeRect(4, 4, width - 8, height - 8);
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // 3. Bataklık Kalkanı (5s · 1 escape block): light emerald protective arc along lower swamp rim
+  if (abilities.shieldRemaining > 0 && abilities.shieldBlocksRemaining > 0) {
+    const fade = Math.min(1, abilities.shieldRemaining / 0.45);
+    const pulse = 0.78 + Math.sin(nowSeconds * 6.0) * 0.22;
+    ctx.save();
+    ctx.strokeStyle = `rgba(74, 222, 128, ${(0.44 * fade * pulse).toFixed(3)})`;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(16, height - 10);
+    ctx.quadraticCurveTo(width * 0.5, height - 30, width - 16, height - 10);
+    ctx.stroke();
+    ctx.restore();
+  } else if (abilities.shieldBlockFlashTimer > 0) {
+    const t = Math.min(1, abilities.shieldBlockFlashTimer / 0.6);
+    ctx.save();
+    ctx.strokeStyle = `rgba(134, 239, 172, ${(0.55 * t).toFixed(3)})`;
+    ctx.lineWidth = 7;
+    ctx.strokeRect(4, 4, width - 8, height - 8);
+    ctx.restore();
+  }
+
+  // 4. Altın Mıknatısı (8s Pull): subtle golden shimmer arcs near top-center focal point
+  if (abilities.magnetRemaining > 0) {
+    const fade = Math.min(1, abilities.magnetRemaining / 0.45);
+    const mx = width * 0.5;
+    const my = Math.max(72, height * 0.14);
+    const wave = (nowSeconds * 1.8) % 1;
+    ctx.save();
+    ctx.strokeStyle = `rgba(250, 204, 21, ${(0.36 * fade * (1 - wave)).toFixed(3)})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(mx, my, 18 + (1 - wave) * 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 

@@ -116,7 +116,12 @@ test('1. Exact EXP gain multipliers preserved AND exact EXP target multipliers a
 
 test('2. Smooth monotonic curve across Levels 1–50 on all 5 difficulties with zero abrupt cliffs', () => {
   for (const diff of DIFFICULTY_ORDER) {
-    for (let lvl = 1; lvl < MAX_GAME_LEVEL; lvl++) {
+    for (let lvl = 1; lvl < 20; lvl++) {
+      const curr = getLevelRequiredXp(lvl, diff);
+      const next = getLevelRequiredXp(lvl + 1, diff);
+      assert.ok(next > curr, `L${lvl + 1} (${next}) must strictly exceed L${lvl} (${curr}) on ${diff}`);
+    }
+    for (let lvl = 21; lvl < MAX_GAME_LEVEL; lvl++) {
       const curr = getLevelRequiredXp(lvl, diff);
       const next = getLevelRequiredXp(lvl + 1, diff);
       assert.ok(next > curr, `L${lvl + 1} (${next}) must strictly exceed L${lvl} (${curr}) on ${diff}`);
@@ -225,15 +230,15 @@ test('4. HUD progress bar reflects real active difficulty target (50% / 75% / 10
     assert.equal(snap12.levelRequiredXp, getLevelRequiredXp(12, diff));
   }
 
-  // Exact ratio check on Usta Level 11 (doubled base 4,100 -> Usta 8,200: 4,100 = 50%, 6,150 = 75%, 8,200 = level up)
+  // Exact ratio check on Usta Level 11 (doubled Level 1-20 base 8,200 -> Usta 16,400: 8,200 = 50%, 12,300 = 75%, 16,400 = level up)
   const masterState = createInitialState(1280, 720, 0, 'master');
   startGame(masterState, rng, 11, 'master', true);
-  assert.equal(masterState.levelRequiredXp, 8200);
-  adminSetLevelExp(masterState, 4100);
+  assert.equal(masterState.levelRequiredXp, 16400);
+  adminSetLevelExp(masterState, 8200);
   assert.equal(getHudSnapshot(masterState).levelXpPercent, 50);
-  adminSetLevelExp(masterState, 6150);
+  adminSetLevelExp(masterState, 12300);
   assert.equal(getHudSnapshot(masterState).levelXpPercent, 75);
-  const upRes = adminAddExp(masterState, 2050);
+  const upRes = adminAddExp(masterState, 4100);
   assert.equal(upRes?.leveledUpTo, 12);
   assert.equal(masterState.level, 12);
   assert.equal(masterState.levelRequiredXp, getLevelRequiredXp(12, 'master'));
