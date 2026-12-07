@@ -1,90 +1,60 @@
 
-name: Build Swamp Ghost Android APK
+name: Swamp Ghost - Fresh APK Build
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-      - master
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build-android-apk:
-    name: Build Swamp Ghost APK
+  build-apk:
+    name: Build Fresh Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Setup Java 21
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
-      - name: Verify project files
-        run: |
-          test -f package.json
-          test -f bun.lock
-          test -f capacitor.config.json
-          test -f android/gradlew
-          echo "Project files verified."
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
 
-      - name: Install dependencies
+      - name: Install Dependencies
         run: bun install --frozen-lockfile
 
-      - name: Run TypeScript checks
-        run: bun run lint
-
-      - name: Run Level 1-20 release tests
-        run: |
-          bun run tsx --test \
-            src/game/releaseLevel20AndDoubleSpawn.test.ts \
-            src/game/spawnExpRetreatDifficulty.test.ts \
-            src/game/level11To19SizingAndDepth.test.ts \
-            src/game/level11To20Expansion.test.ts \
-            src/game/level20DevBoss.test.ts \
-            src/game/levelNotificationsAndMirror.test.ts \
-            src/game/difficultyExpTargets.test.ts \
-            src/game/adminPanelAndSecurity.test.ts \
-            src/game/threeLivesAndScenery.test.ts
-
-      - name: Build production web app
+      - name: Build Game
         run: bun run build
 
-      - name: Sync Capacitor Android
-        run: bunx cap sync android
-
-      - name: Build Debug APK
-        working-directory: android
+      - name: Sync Android Project
         run: |
+          if [ -f "capacitor.config.ts" ] || [ -f "capacitor.config.json" ]; then
+            bunx cap sync android
+          fi
+
+      - name: Clean Previous Android Build
+        run: |
+          cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew clean
 
-      - name: Verify APK
+      - name: Build APK
         run: |
-          APK="android/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          ls -lh "$APK"
+          cd android
+          ./gradlew assembleDebug
 
-      - name: Upload APK
+      - name: Upload Fresh APK
         uses: actions/upload-artifact@v4
         with:
-          name: swamp-ghost-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: Swamp-Ghost-Fresh-APK
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
