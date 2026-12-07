@@ -12,18 +12,27 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build Fresh Android APK
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+          architecture: x64
+
+      - name: Verify Java and Compiler
+        run: |
+          java -version
+          javac -version
+          echo "JAVA_HOME=$JAVA_HOME"
+          which java
+          which javac
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -34,24 +43,29 @@ jobs:
       - name: Build Game
         run: bun run build
 
-      - name: Sync Android Project
-        run: |
-          if [ -f "capacitor.config.ts" ] || [ -f "capacitor.config.json" ]; then
-            bunx cap sync android
-          fi
+      - name: Sync Android
+        run: bunx cap sync android
 
-      - name: Clean Previous Android Build
+      - name: Clean Android Build
         run: |
           cd android
           chmod +x gradlew
+          ./gradlew --stop
           ./gradlew clean
+
+      - name: Verify Gradle Java
+        run: |
+          cd android
+          ./gradlew --version
 
       - name: Build APK
         run: |
           cd android
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug \
+            --no-daemon \
+            --stacktrace
 
-      - name: Upload Fresh APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Swamp-Ghost-Fresh-APK
