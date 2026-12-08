@@ -52,7 +52,23 @@ jobs:
             exit 1
           fi
           if [ ! -s public/assets/aistudio/casting_8a25877d.mp4 ]; then
-            echo "ERROR: Difficulty intro video is missing or empty: public/assets/aistudio/casting_8a25877d.mp4" >&2
+            for candidate in \
+              public/assets/intro/difficulty_intro.mp4 \
+              public/assets/aistudio/casting_8a25877d_8a25877d.mp4; do
+              if [ -s "$candidate" ] && ! cmp -s "$candidate" public/assets/intro/opening_cinematic.mp4; then
+                mkdir -p public/assets/aistudio
+                cp "$candidate" public/assets/aistudio/casting_8a25877d.mp4
+                echo "Copied difficulty intro video from $candidate to public/assets/aistudio/casting_8a25877d.mp4"
+                break
+              fi
+            done
+          fi
+          if [ ! -s public/assets/aistudio/casting_8a25877d.mp4 ]; then
+            echo "ERROR: Difficulty intro video is missing. Expected: public/assets/aistudio/casting_8a25877d.mp4" >&2
+            exit 1
+          fi
+          if cmp -s public/assets/aistudio/casting_8a25877d.mp4 public/assets/intro/opening_cinematic.mp4; then
+            echo "ERROR: Difficulty intro video must not be identical to opening_cinematic.mp4" >&2
             exit 1
           fi
           echo "Project files and required cinematic videos verified."

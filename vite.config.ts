@@ -24,6 +24,26 @@ function assertRequiredVideoAssets(rootDir: string, stageLabel: string): void {
   }
 }
 
+function ensureDifficultyIntroVideoStaged(publicDir: string): void {
+  const target = path.resolve(publicDir, 'assets/aistudio/casting_8a25877d.mp4');
+  if (fs.existsSync(target) && fs.statSync(target).isFile() && fs.statSync(target).size > 0) {
+    return;
+  }
+  const opening = path.resolve(publicDir, 'assets/intro/opening_cinematic.mp4');
+  const openingSize =
+    fs.existsSync(opening) && fs.statSync(opening).isFile() ? fs.statSync(opening).size : -1;
+  const fallback = path.resolve(publicDir, 'assets/intro/difficulty_intro.mp4');
+  if (
+    fs.existsSync(fallback) &&
+    fs.statSync(fallback).isFile() &&
+    fs.statSync(fallback).size > 0 &&
+    fs.statSync(fallback).size !== openingSize
+  ) {
+    fs.mkdirSync(path.dirname(target), {recursive: true});
+    fs.copyFileSync(fallback, target);
+  }
+}
+
 export default defineConfig(() => {
   return {
     plugins: [
@@ -33,7 +53,9 @@ export default defineConfig(() => {
         name: 'verify-required-cinematic-videos',
         apply: 'build',
         buildStart(): void {
-          assertRequiredVideoAssets(path.resolve(__dirname, 'public'), 'public');
+          const publicDir = path.resolve(__dirname, 'public');
+          ensureDifficultyIntroVideoStaged(publicDir);
+          assertRequiredVideoAssets(publicDir, 'public');
         },
         closeBundle(error?: Error): void {
           if (error) {
