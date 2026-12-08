@@ -2201,26 +2201,42 @@ export function SwampCanvas({
       activePointerIds.delete(e.pointerId);
     };
 
+    const handleResetActivePointers = () => {
+      activePointerIds.clear();
+      setPointerPosition(gameState, 0, 0, false);
+    };
+
     bgCanvas.addEventListener('pointerdown', handlePointerDown, { passive: false });
     bgCanvas.addEventListener('pointermove', handlePointerMove, { passive: true });
     bgCanvas.addEventListener('pointerleave', handlePointerLeave);
     window.addEventListener('pointerup', handlePointerRelease);
     window.addEventListener('pointercancel', handlePointerRelease);
+    window.addEventListener('blur', handleResetActivePointers);
 
     let rafId = 0;
     let idleTimerId = 0;
+    let unmounted = false;
+    let lastTrackedRunCounter = gameState.runCounter;
     let lastTimestamp = performance.now();
 
     const frame = (now: number) => {
+      if (unmounted) return;
       const rawDt = (now - lastTimestamp) / 1000;
       lastTimestamp = now;
       const nowSec = now / 1000;
+
+      if (gameState.runCounter !== lastTrackedRunCounter) {
+        lastTrackedRunCounter = gameState.runCounter;
+        reportedEmergedGhostKeys.clear();
+        reportedCaughtGhostKeys.clear();
+      }
 
       // Full-screen opaque Hero Title Screen covers the canvas completely in title phase;
       // pause heavy 60fps canvas simulation/redraws until the player enters gameplay.
       if (gameState.phase === 'title') {
         syncHud(false);
         idleTimerId = window.setTimeout(() => {
+          if (unmounted) return;
           rafId = window.requestAnimationFrame(frame);
         }, 120);
         return;
@@ -2337,6 +2353,7 @@ export function SwampCanvas({
     rafId = window.requestAnimationFrame(frame);
 
     return () => {
+      unmounted = true;
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(idleTimerId);
       resizeObserver.disconnect();
@@ -2345,6 +2362,10 @@ export function SwampCanvas({
       bgCanvas.removeEventListener('pointerleave', handlePointerLeave);
       window.removeEventListener('pointerup', handlePointerRelease);
       window.removeEventListener('pointercancel', handlePointerRelease);
+      window.removeEventListener('blur', handleResetActivePointers);
+      activePointerIds.clear();
+      reportedEmergedGhostKeys.clear();
+      reportedCaughtGhostKeys.clear();
       delete window.__SWAMP_GET_TARGETS__;
       delete window.__SWAMP_SPAWN_CAST__;
       delete window.__SWAMP_SPAWN_MORPH_STAGES__;

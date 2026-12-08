@@ -167,28 +167,28 @@ test('Daily Quests scale across all 5 difficulties, rotate cleanly by date, and 
   assert.equal(bebekLvlQuest.completed, true);
   assert.equal(masterLvlQuest.completed, false); // Master requires 3 levels
 
-  // Claim once succeeds
+  // Claim once succeeds (L1 3★ already granted 1 Normal Chest, quest adds +1 Normal Chest -> total 2)
   const claim1 = claimDailyQuestReward(state, wallet, 'dq_complete_level', 'very_easy');
   assert.equal(claim1.ok, true);
-  assert.equal(claim1.goldAwarded, 20);
+  assert.equal(claim1.goldAwarded, 8);
   assert.equal(claim1.chestAwarded, 'normal');
   state = claim1.nextState;
   wallet = claim1.nextWallet;
-  assert.equal(wallet.balance, 20);
-  assert.equal(state.chests.normal, 1);
+  assert.equal(wallet.balance, 8);
+  assert.equal(state.chests.normal, 2);
 
   // Duplicate claim strictly blocked
   const claim2 = claimDailyQuestReward(state, wallet, 'dq_complete_level', 'very_easy');
   assert.equal(claim2.ok, false);
   assert.equal(claim2.duplicate, true);
-  assert.equal(claim2.nextWallet.balance, 20);
+  assert.equal(claim2.nextWallet.balance, 8);
 
   // Next calendar day refreshes daily quests while preserving chests & permanent stats
   const refreshed = refreshDailyQuestsIfNeeded(state, day2);
   assert.notEqual(refreshed.dailyDateKey, state.dailyDateKey);
   assert.equal(refreshed.dailyProgress.complete_level, 0);
   assert.equal(refreshed.dailyClaimedIds.length, 0);
-  assert.equal(refreshed.chests.normal, 1);
+  assert.equal(refreshed.chests.normal, 2);
   assert.equal(refreshed.stats.totalLevelsCompleted, 1);
 });
 
@@ -222,7 +222,7 @@ test('Permanent Achievements award one-time rewards and persist across reload', 
 
   const firstClaim = claimAchievementReward(state, wallet, 'ach_first_boss');
   assert.equal(firstClaim.ok, true);
-  assert.equal(firstClaim.goldAwarded, 45);
+  assert.equal(firstClaim.goldAwarded, 20);
   assert.equal(firstClaim.chestAwarded, 'gold');
 
   // Second claim strictly blocked
@@ -271,56 +271,65 @@ test('Treasure Chests have 100% transparent odds, grant gold/accessory/effect/co
     chests: { normal: 1, gold: 2, special: 2 },
   };
 
-  // 1) Gold roll (rng -> 0.05 = 5% < 60% on normal chest)
+  // 1) Normal chest: 100% gold strictly in 1..5
   const goldOpen = openTreasureChest(state, wallet, 'normal', { rng: () => 0.05 });
   assert.equal(goldOpen.ok, true);
   assert.equal(goldOpen.rewardKind, 'gold');
-  assert.ok(goldOpen.goldAwarded >= 15 && goldOpen.goldAwarded <= 30);
+  assert.ok(goldOpen.goldAwarded >= 1 && goldOpen.goldAwarded <= 5);
+  assert.equal(goldOpen.itemAwarded, null);
   assert.equal(goldOpen.nextState.chests.normal, 0);
   state = goldOpen.nextState;
   wallet = goldOpen.nextWallet;
 
-  // 2) Ability pack roll on gold chest (40..70% -> rng 0.5)
-  const abOpen = openTreasureChest(state, wallet, 'gold', { rng: () => 0.5 });
-  assert.equal(abOpen.ok, true);
-  assert.equal(abOpen.rewardKind, 'ability');
-  assert.ok(abOpen.itemAwarded && abOpen.itemAwarded.category === 'ability');
-  assert.ok(
-    (abOpen.nextWallet.abilityCharges[abOpen.itemAwarded.id as keyof typeof abOpen.nextWallet.abilityCharges] ?? 0) >= 1
-  );
-  state = abOpen.nextState;
-  wallet = abOpen.nextWallet;
+  // 2) Altın Sandık: usually 3..6 gold (rng 0.5 -> <88%) and rare ability pack (rng 0.95 -> >=88%)
+  const goldChestGold = openTreasureChest(state, wallet, 'gold', { rng: () => 0.5 });
+  assert.equal(goldChestGold.ok, true);
+  assert.equal(goldChestGold.rewardKind, 'gold');
+  assert.ok(goldChestGold.goldAwarded >= 3 && goldChestGold.goldAwarded <= 6);
+  state = goldChestGold.nextState;
+  wallet = goldChestGold.nextWallet;
 
-  // 3) Effect roll on gold chest (70..90% -> rng 0.8)
-  const effOpen = openTreasureChest(state, wallet, 'gold', { rng: () => 0.8 });
-  assert.equal(effOpen.ok, true);
-  assert.equal(effOpen.rewardKind, 'effect');
-  assert.ok(effOpen.itemAwarded && effOpen.itemAwarded.category === 'effect');
-  assert.ok(effOpen.nextWallet.ownedItemIds.includes(effOpen.itemAwarded.id));
-  state = effOpen.nextState;
-  wallet = effOpen.nextWallet;
+  const goldChestAbility = openTreasureChest(state, wallet, 'gold', { rng: () => 0.95 });
+  assert.equal(goldChestAbility.ok, true);
+  assert.equal(goldChestAbility.rewardKind, 'ability');
+  assert.ok(goldChestAbility.itemAwarded && goldChestAbility.itemAwarded.category === 'ability');
+  state = goldChestAbility.nextState;
+  wallet = goldChestAbility.nextWallet;
 
-  // 4) Collection reward roll on special chest (85..100% -> rng 0.95)
-  const colOpen = openTreasureChest(state, wallet, 'special', { rng: () => 0.95 });
-  assert.equal(colOpen.ok, true);
-  assert.equal(colOpen.rewardKind, 'collection');
-  assert.equal(colOpen.collectionEntryAwarded?.id, 'ghost_normal');
-  assert.equal(colOpen.nextState.collection.ghost_normal.goldCrestUnlocked, true);
-  assert.equal(colOpen.goldAwarded, CHEST_DEFINITIONS.special.collectionBonusGold);
-  state = colOpen.nextState;
-  wallet = colOpen.nextWallet;
+  // 3) Özel Sandık: main reward +2 ability (rng 0.5 -> <90%) and very rare 15..25 gold (rng 0.95 -> >=90%)
+  const specialAb = openTreasureChest(state, wallet, 'special', { rng: () => 0.5 });
+  assert.equal(specialAb.ok, true);
+  assert.equal(specialAb.rewardKind, 'ability');
+  assert.ok(specialAb.itemAwarded && specialAb.itemAwarded.category === 'ability');
+  state = specialAb.nextState;
+  wallet = specialAb.nextWallet;
 
-  // 5) Duplicate-safe gold fallback when all effects are already owned
-  const allEffectIds = SHOP_CATALOG.filter((i) => i.category === 'effect').map((i) => i.id);
-  const fullEffectWallet = {
+  const specialRareGold = openTreasureChest(state, wallet, 'special', { rng: () => 0.95 });
+  assert.equal(specialRareGold.ok, true);
+  assert.equal(specialRareGold.rewardKind, 'gold');
+  assert.ok(specialRareGold.goldAwarded >= 15 && specialRareGold.goldAwarded <= 25);
+  state = specialRareGold.nextState;
+  wallet = specialRareGold.nextWallet;
+
+  // 4) Duplicate-safe gold compensation when all abilities are already at max stack
+  const fullAbilityWallet = {
     ...wallet,
-    ownedItemIds: Array.from(new Set([...wallet.ownedItemIds, ...allEffectIds])),
+    abilityCharges: {
+      ability_magic_lantern: 9,
+      ability_hourglass: 9,
+      ability_magic_net: 9,
+      ability_swamp_shield: 9,
+      ability_gold_magnet: 9,
+    },
   };
-  const dupFallback = openTreasureChest(state, fullEffectWallet, 'special', { rng: () => 0.7 });
+  const stateWithSpecial = { ...state, chests: { ...state.chests, special: 1 } };
+  const dupFallback = openTreasureChest(stateWithSpecial, fullAbilityWallet, 'special', {
+    rng: () => 0.2,
+  });
   assert.equal(dupFallback.ok, true);
   assert.equal(dupFallback.rewardKind, 'gold');
   assert.equal(dupFallback.convertedFromDuplicate, true);
-  assert.equal(dupFallback.goldAwarded, CHEST_DEFINITIONS.special.duplicateEffectGold);
+  assert.equal(dupFallback.goldAwarded, CHEST_DEFINITIONS.special.duplicateAbilityGold);
 });
 
 test('Level 5/10/15/20 Milestones track separately per difficulty, sync from map store, and claim once without duplicating Boss gold', () => {

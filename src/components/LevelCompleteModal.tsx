@@ -16,6 +16,8 @@ export interface LevelCompleteModalData {
   rewardPoints: number;
   newlyUnlockedMap2: boolean;
   isFirstReleaseComplete: boolean;
+  normalChestAwarded?: boolean;
+  specialChestAwarded?: boolean;
 }
 
 interface LevelCompleteModalProps {
@@ -109,6 +111,71 @@ function CartoonXpStarIcon() {
       >
         XP
       </text>
+    </svg>
+  );
+}
+
+function MiniRewardChestIcon({ variant }: { variant: 'normal' | 'special' }) {
+  const isSpecial = variant === 'special';
+  return (
+    <svg
+      viewBox="0 0 48 44"
+      className="h-8 w-8 shrink-0 drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)]"
+      aria-hidden="true"
+    >
+      <rect
+        x="7"
+        y="19"
+        width="34"
+        height="19"
+        rx="4"
+        fill={isSpecial ? '#2B6E58' : '#8A5A32'}
+        stroke="#24150B"
+        strokeWidth="2.6"
+      />
+      <path
+        d="M6 19 C6 10, 12 6, 24 6 C36 6, 42 10, 42 19 Z"
+        fill={isSpecial ? '#36876C' : '#A46D3D'}
+        stroke="#24150B"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+      <rect
+        x="12"
+        y="7"
+        width="4.5"
+        height="31"
+        fill={isSpecial ? '#FACC15' : '#D4AF6A'}
+        stroke="#24150B"
+        strokeWidth="1.6"
+      />
+      <rect
+        x="31.5"
+        y="7"
+        width="4.5"
+        height="31"
+        fill={isSpecial ? '#FACC15' : '#D4AF6A'}
+        stroke="#24150B"
+        strokeWidth="1.6"
+      />
+      <rect
+        x="20"
+        y="16"
+        width="8"
+        height="9"
+        rx="2"
+        fill={isSpecial ? '#FDE047' : '#D4AF6A'}
+        stroke="#24150B"
+        strokeWidth="1.8"
+      />
+      <circle
+        cx="24"
+        cy="20.5"
+        r="2"
+        fill={isSpecial ? '#C084FC' : '#93C5FD'}
+        stroke="#24150B"
+        strokeWidth="1.2"
+      />
     </svg>
   );
 }
@@ -276,6 +343,58 @@ export function LevelCompleteModal({
             >
               Kaçan Hayalet: {data.escapedCount} / {data.escapeLimit} · {data.starsEarned}/3 Yıldız
             </div>
+
+            {/* Earned Treasure Chest Rewards (Displayed Separately When Both Earned) */}
+            {(data.normalChestAwarded || data.specialChestAwarded) && (
+              <div
+                data-testid="level-complete-chests"
+                className="mt-3 space-y-2"
+              >
+                {data.normalChestAwarded && (
+                  <div
+                    data-testid="level-complete-normal-chest"
+                    className="flex items-center justify-between gap-2 rounded-xl border-2 border-[#7C4F24] bg-[#FFF4D6] px-3 py-2 shadow-[0_2px_0_rgba(124,79,36,0.35)]"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MiniRewardChestIcon variant="normal" />
+                      <div className="min-w-0 text-left">
+                        <div className="text-xs font-extrabold text-[#4A2A12] leading-tight">
+                          +1 Normal Sandık
+                        </div>
+                        <div className="text-[10.5px] font-bold text-[#7A5026] leading-tight">
+                          3 Yıldız Tamamlama Ödülü
+                        </div>
+                      </div>
+                    </div>
+                    <span className="rounded-lg bg-[#7C4F24] px-2 py-0.5 text-[10px] font-black text-[#FFF5D6] shrink-0">
+                      3★
+                    </span>
+                  </div>
+                )}
+
+                {data.specialChestAwarded && (
+                  <div
+                    data-testid="level-complete-special-chest"
+                    className="flex items-center justify-between gap-2 rounded-xl border-2 border-[#1E5C45] bg-[#E2F7EC] px-3 py-2 shadow-[0_2px_0_rgba(30,92,69,0.35)]"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MiniRewardChestIcon variant="special" />
+                      <div className="min-w-0 text-left">
+                        <div className="text-xs font-extrabold text-[#123D2D] leading-tight">
+                          +1 Özel Ödül Sandığı
+                        </div>
+                        <div className="text-[10.5px] font-bold text-[#1F5E46] leading-tight">
+                          Seviye {data.level} Boss Ödülü
+                        </div>
+                      </div>
+                    </div>
+                    <span className="rounded-lg bg-[#1E5C45] px-2 py-0.5 text-[10px] font-black text-[#FDE68A] shrink-0">
+                      BOSS
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Tactile Cartoon Action Buttons: TEKRAR (Orange) & DEVAM (Green) */}
             <div className="mt-5 grid grid-cols-2 gap-3">

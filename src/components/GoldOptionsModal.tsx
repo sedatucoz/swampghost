@@ -268,20 +268,20 @@ export function GoldOptionsModal({
           )}
         </div>
 
-        {/* Google Play Families Parental Gate — Clear Price Real-Money Store Disclosure */}
+        {/* Google Play Gold Packs — Direct access without in-game parental math lock */}
         {onOpenParentalStore && (
           <div className="mt-4 rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] p-3.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--color-cream)] flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-[#86EFAC]" aria-hidden="true" />
-                <span>Ebeveyn Onaylı Paketler</span>
+                <span>Google Play Altın Paketleri</span>
               </span>
               <span className="text-[10px] font-bold text-[#86EFAC]">
-                Çocuk Güvenli
+                Sabit Fiyatlı
               </span>
             </div>
             <p className="mt-1.5 text-[11px] text-[var(--color-muted)] leading-snug">
-              Sabit fiyatlı ve şeffaf Google Play altın paketleri yalnızca ebeveyn doğrulamasıyla görüntülenir. Rastgele çekiliş yoktur.
+              Sabit fiyatlı ve şeffaf Google Play altın paketlerini doğrudan görüntüleyebilirsin. Rastgele çekiliş yoktur.
             </p>
             <button
               type="button"
@@ -290,7 +290,7 @@ export function GoldOptionsModal({
               className="mt-2.5 swamp-btn-secondary w-full min-h-[38px] px-3 py-1.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-[#86EFAC]" aria-hidden="true" />
-              <span>Ebeveyn Doğrulaması ile Paketleri Gör</span>
+              <span>Google Play Altın Paketlerini Gör</span>
             </button>
           </div>
         )}

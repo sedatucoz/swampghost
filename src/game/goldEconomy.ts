@@ -132,17 +132,17 @@ export interface WalletStorageLike {
 /**
  * Balanced difficulty gold reward multipliers for structured rewards
  * (level clears, Boss defeats, milestones).
- * Rebalanced to eliminate the previous 3.0x cliff: keeps Bebek -> Usta total
- * Level 1–20 gold within a fair ~20–23% spread while preserving Yetişkin & Usta
- * EXP and difficulty mechanics completely untouched.
+ * Rebalanced across all 5 difficulties so total Level 1–20 gold climbs smoothly
+ * within a ~20–30% Bebek -> Usta spread (eliminating any 4x cliff) while keeping
+ * EXP rewards, EXP multipliers, and level-up targets completely untouched.
  */
 export const DIFFICULTY_GOLD_REWARD_MULTIPLIER: Readonly<Record<DifficultyId, number>> =
   Object.freeze({
     very_easy: 1.0, // Bebek
-    easy: 1.32, // Çocuk
-    normal: 1.52, // Ergen
-    hard: 1.74, // Yetişkin
-    master: 1.98, // Usta
+    easy: 1.54, // Çocuk
+    normal: 1.9, // Ergen
+    hard: 2.28, // Yetişkin
+    master: 2.68, // Usta
   });
 
 export function getDifficultyGoldMultiplier(difficulty: DifficultyId): number {
@@ -155,9 +155,9 @@ export function getDifficultyGoldMultiplier(difficulty: DifficultyId): number {
  * On replay, only positive star upgrades grant the delta — preventing infinite L1 farming.
  */
 export const LEVEL_CLEAR_BASE_GOLD_BY_STAR = Object.freeze({
-  map1: Object.freeze({ 1: 3, 2: 4, 3: 5 }), // Levels 1-9
-  map2: Object.freeze({ 1: 4, 2: 6, 3: 8 }), // Levels 11-19
-  map3Plus: Object.freeze({ 1: 5, 2: 7, 3: 10 }), // Future Levels 21+
+  map1: Object.freeze({ 1: 1, 2: 1, 3: 2 }), // Levels 1-9
+  map2: Object.freeze({ 1: 1, 2: 2, 3: 3 }), // Levels 11-19
+  map3Plus: Object.freeze({ 1: 2, 2: 3, 3: 5 }), // Future Levels 21+
 });
 
 /**
@@ -165,70 +165,70 @@ export const LEVEL_CLEAR_BASE_GOLD_BY_STAR = Object.freeze({
  * First defeat grants full Boss bounty; subsequent replays grant a small repeat bonus.
  */
 export const BOSS_FIRST_CLEAR_BASE_GOLD: Readonly<Record<number, number>> = Object.freeze({
-  10: 35,
-  20: 65,
-  30: 85,
-  40: 105,
-  50: 130,
+  10: 16,
+  20: 28,
+  30: 40,
+  40: 55,
+  50: 72,
 });
 
 export const BOSS_REPEAT_CLEAR_BASE_GOLD: Readonly<Record<number, number>> = Object.freeze({
-  10: 5,
-  20: 9,
-  30: 12,
-  40: 15,
-  50: 18,
+  10: 2,
+  20: 4,
+  30: 6,
+  40: 8,
+  50: 10,
 });
 
 /**
  * One-time per-difficulty Level Milestone gold rewards (Levels 5, 10, 15, 20).
  */
 export const LEVEL_MILESTONE_BASE_GOLD: Readonly<Record<number, number>> = Object.freeze({
-  5: 15,
-  10: 25,
-  15: 35,
-  20: 55,
+  5: 6,
+  10: 10,
+  15: 14,
+  20: 22,
 });
 
 /**
- * 7-day repeating Daily Login gold schedule (total 143 gold/week).
+ * 7-day repeating Daily Login gold schedule (total 78 gold/week — supplemental, non-inflationary).
  */
 export const DAILY_LOGIN_GOLD_SCHEDULE: readonly number[] = Object.freeze([
-  10, // Gün 1
-  12, // Gün 2
-  15, // Gün 3
-  18, // Gün 4
-  22, // Gün 5
-  26, // Gün 6
-  40, // Gün 7 (Haftalık Bonus)
+  5, // Gün 1
+  6, // Gün 2
+  8, // Gün 3
+  10, // Gün 4
+  12, // Gün 5
+  15, // Gün 6
+  22, // Gün 7 (Haftalık Bonus)
 ]);
 
 /**
- * Balanced Daily Quest gold tiers (ready for Stage 10 Quests, non-inflationary).
+ * Rebalanced Daily Quest gold tiers (supplemental to ghost catching, non-inflationary).
  */
 export const DAILY_QUEST_GOLD_REWARDS = Object.freeze({
-  easy: 15,
-  medium: 25,
-  hard: 35,
+  easy: 6,
+  medium: 8,
+  hard: 14,
 });
 
 /**
- * Balanced Achievement gold tiers (one-time claims).
+ * Rebalanced Achievement gold tiers (one-time claims).
  */
 export const ACHIEVEMENT_GOLD_REWARDS = Object.freeze({
-  bronze: 25,
-  silver: 50,
-  gold: 100,
-  master: 150,
+  bronze: 12,
+  silver: 18,
+  gold: 30,
+  master: 45,
 });
 
 /**
- * Balanced Treasure Chest gold ranges (used for stage milestones & rare events).
+ * Rebalanced Treasure Chest gold ranges (Normal: 1-5, Gold: 3-6, Special rare gold: 15-25).
  */
 export const TREASURE_CHEST_GOLD_RANGES = Object.freeze({
-  bronze: Object.freeze({ min: 15, max: 25 }),
-  silver: Object.freeze({ min: 30, max: 45 }),
-  gold: Object.freeze({ min: 55, max: 80 }),
+  bronze: Object.freeze({ min: 1, max: 5 }),
+  silver: Object.freeze({ min: 3, max: 6 }),
+  gold: Object.freeze({ min: 15, max: 25 }),
 });
 
 export function calculateLevelClearGold(

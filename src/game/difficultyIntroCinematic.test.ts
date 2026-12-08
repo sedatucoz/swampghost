@@ -4,13 +4,20 @@ import { DIFFICULTY_ORDER } from './difficulty';
 import {
   DIFFICULTY_INTRO_STORAGE_KEY,
   DIFFICULTY_INTRO_VIDEO_SRC,
+  getDifficultyIntroVideoSources,
   hasCompletedDifficultyIntro,
   loadDifficultyIntroStore,
   markDifficultyIntroCompleted,
   markDifficultyIntroStarted,
   resolveDifficultyStartAction,
+  resolvePublicAssetUrl,
   shouldPlayDifficultyIntro,
 } from './difficultyIntroCinematic';
+import {
+  probeVideoSourceAvailability,
+  resolveFirstPlayableVideoSource,
+  type ProbeFetchLike,
+} from './cinematicMedia';
 import {
   INTRO_CINEMATIC_STORAGE_KEY,
   markIntroCinematicCompleted,
@@ -139,4 +146,121 @@ test('Corrupted difficulty intro JSON recovers safely and video path matches upl
     assert.equal(store.entries[diff].completed, false);
   }
   assert.equal(DIFFICULTY_INTRO_VIDEO_SRC, '/assets/aistudio/casting_8a25877d.mp4');
+});
+
+test('BASE_URL asset URL resolution works for root, AI Studio sub-paths, relative builds, and Capacitor Android', () => {
+  assert.equal(
+    resolvePublicAssetUrl('assets/aistudio/casting_8a25877d.mp4', '/'),
+    '/assets/aistudio/casting_8a25877d.mp4'
+  );
+  assert.equal(
+    resolvePublicAssetUrl('/assets/aistudio/casting_8a25877d.mp4', '/preview/app-123/'),
+    '/preview/app-123/assets/aistudio/casting_8a25877d.mp4'
+  );
+  assert.equal(
+    resolvePublicAssetUrl('assets/aistudio/casting_8a25877d.mp4', '/preview/app-123'),
+    '/preview/app-123/assets/aistudio/casting_8a25877d.mp4'
+  );
+  assert.equal(
+    resolvePublicAssetUrl('assets/aistudio/casting_8a25877d.mp4', './'),
+    './assets/aistudio/casting_8a25877d.mp4'
+  );
+  assert.deepEqual(getDifficultyIntroVideoSources('/sub/'), [
+    '/sub/assets/aistudio/casting_8a25877d.mp4',
+    '/sub/assets/intro/difficulty_intro.mp4',
+  ]);
+});
+
+test('Pre-playback HTTP probe classifies 404, 403, 500, SPA text/html, empty file, and HEAD->GET Range fallback accurately', async () => {
+  const makeResp = (status: number, headers: Record<string, string>) => ({
+    status,
+    ok: status >= 200 && status < 300,
+    headers: {
+      get: (name: string) => headers[name.toLowerCase()] ?? null,
+    },
+    body: { cancel: () => {} },
+  });
+
+  // 1) HTTP 404 Not Found
+  const r404 = await probeVideoSourceAvailability('/assets/aistudio/casting_8a25877d.mp4', async () =>
+    makeResp(404, { 'content-type': 'application/json' })
+  );
+  assert.equal(r404.ok, false);
+  assert.equal(r404.issue, 'http_404');
+  assert.equal(r404.httpStatus, 404);
+
+  // 2) HTTP 200 text/html (SPA index.html fallback trap!)
+  const rHtml = await probeVideoSourceAvailability('/assets/aistudio/casting_8a25877d.mp4', async () =>
+    makeResp(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': '1400' })
+  );
+  assert.equal(rHtml.ok, false);
+  assert.equal(rHtml.issue, 'invalid_mime');
+  assert.equal(rHtml.httpStatus, 200);
+  assert.match(rHtml.reasonTr, /text\/html/i);
+
+  // 3) HTTP 403 & 500
+  const r403 = await probeVideoSourceAvailability('/assets/aistudio/casting_8a25877d.mp4', async () =>
+    makeResp(403, {})
+  );
+  assert.equal(r403.issue, 'http_403');
+  const r500 = await probeVideoSourceAvailability('/assets/aistudio/casting_8a25877d.mp4', async () =>
+    makeResp(500, {})
+  );
+  assert.equal(r500.issue, 'http_500');
+
+  // 4) Empty 0-byte video file
+  const rEmpty = await probeVideoSourceAvailability('/assets/aistudio/casting_8a25877d.mp4', async () =>
+    makeResp(200, { 'content-type': 'video/mp4', 'content-length': '0' })
+  );
+  assert.equal(rEmpty.ok, false);
+  assert.equal(rEmpty.issue, 'empty_file');
+
+  // 5) HEAD 405 -> falls back automatically to ranged GET 206 video/mp4
+  const seenMethods: string[] = [];
+  const head405ThenGet206: ProbeFetchLike = async (_url, init) => {
+    seenMethods.push(init?.method ?? 'GET');
+    if (init?.method === 'HEAD') {
+      return makeResp(405, {});
+    }
+    return makeResp(206, {
+      'content-type': 'video/mp4',
+      'content-range': 'bytes 0-1/5400000',
+    });
+  };
+  const rFallback = await probeVideoSourceAvailability(
+    '/assets/aistudio/casting_8a25877d.mp4',
+    head405ThenGet206
+  );
+  assert.deepEqual(seenMethods, ['HEAD', 'GET']);
+  assert.equal(rFallback.ok, true);
+  assert.equal(rFallback.methodUsed, 'GET');
+  assert.equal(rFallback.httpStatus, 206);
+  assert.equal(rFallback.contentLength, 5400000);
+
+  // 6) Multi-candidate resolution picks fallback when primary is 404
+  const resolved = await resolveFirstPlayableVideoSource(
+    ['/assets/aistudio/casting_8a25877d.mp4', '/assets/intro/difficulty_intro.mp4'],
+    async (url) =>
+      url.includes('casting')
+        ? makeResp(404, { 'content-type': 'application/json' })
+        : makeResp(200, { 'content-type': 'video/mp4', 'content-length': '2048000' })
+  );
+  assert.equal(resolved.playableUrl, '/assets/intro/difficulty_intro.mp4');
+  assert.equal(resolved.primaryFailure, null);
+});
+
+test('Real bundled MP4 assets exist on disk, are non-empty, and stay completely distinct', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const openingPath = path.resolve(process.cwd(), 'public/assets/intro/opening_cinematic.mp4');
+  const difficultyPath = path.resolve(process.cwd(), 'public/assets/aistudio/casting_8a25877d.mp4');
+
+  assert.equal(fs.existsSync(openingPath), true, 'opening_cinematic.mp4 must exist');
+  assert.equal(fs.existsSync(difficultyPath), true, 'casting_8a25877d.mp4 must exist');
+
+  const openingSize = fs.statSync(openingPath).size;
+  const difficultySize = fs.statSync(difficultyPath).size;
+  assert.ok(openingSize > 1_000_000, 'opening_cinematic.mp4 must be non-empty');
+  assert.ok(difficultySize > 1_000_000, 'casting_8a25877d.mp4 must be non-empty');
+  assert.notEqual(openingSize, difficultySize, 'opening and difficulty videos must be distinct files');
 });

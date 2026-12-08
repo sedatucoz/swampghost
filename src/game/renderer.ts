@@ -1312,8 +1312,14 @@ function drawSwampDrops(
       scale = 1 + t * 0.65;
       liftY -= t * 28;
       alpha = Math.max(0, 1 - t);
-    } else if (remain < 1.8) {
-      // Gentle blink warning right before disappearing
+    } else if (remain <= 0.55) {
+      // Natural shrink & fade-out right as the difficulty-scaled lifetime expires
+      const fadeT = Math.max(0, Math.min(1, remain / 0.55));
+      alpha = fadeT;
+      scale *= 0.55 + fadeT * 0.45;
+      liftY += (1 - fadeT) * 6;
+    } else if (remain < 2.0) {
+      // Gentle blink warning before disappearing
       alpha = 0.42 + Math.abs(Math.sin(nowSeconds * 14)) * 0.58;
     }
 

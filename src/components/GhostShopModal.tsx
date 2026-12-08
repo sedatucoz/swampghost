@@ -247,25 +247,11 @@ export function GhostShopModal({
     const current = pendingConfirm;
     setPendingConfirm(null);
 
-    const finalize = () => {
-      if (current.kind === 'buy') {
-        executeBuy(current.item);
-      } else {
-        executeUpgrade(current.item);
-      }
-    };
-
-    if (parentalPurchaseProtection && onRequireParentalGate) {
-      const actionTitle =
-        current.kind === 'buy'
-          ? `Ebeveyn Onayı · ${current.item.name}`
-          : `Ebeveyn Onayı · ${current.item.name} Geliştirme`;
-      const actionDescription = `Fiyat: ${formatGold(current.price)} Altın (Oyun içi cüzdan bakiyesinden düşülür). Devam etmek için yetişkin doğrulamasını tamamlayın.`;
-      onRequireParentalGate(actionTitle, actionDescription, finalize);
-      return;
+    if (current.kind === 'buy') {
+      executeBuy(current.item);
+    } else {
+      executeUpgrade(current.item);
     }
-
-    finalize();
   };
 
   const handleEquipClick = (item: ShopCatalogItem) => {
@@ -982,12 +968,6 @@ export function GhostShopModal({
                 </span>
               </div>
             </div>
-
-            {parentalPurchaseProtection && (
-              <p className="mt-2 text-center text-[11px] font-bold text-[#422D1C]">
-                Ebeveyn kilidi açık: Onaydan sonra yetişkin doğrulaması istenecek.
-              </p>
-            )}
 
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button

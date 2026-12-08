@@ -73,21 +73,21 @@ export const SHOP_RARITY_META: Readonly<Record<ShopItemRarity, RarityMeta>> = Ob
     id: 'common',
     label: 'Yaygın',
     color: '#A7F3D0',
-    abilityPriceRange: [20, 40] as const,
+    abilityPriceRange: [30, 50] as const,
     effectPriceRange: [60, 85] as const,
   }),
   uncommon: Object.freeze({
     id: 'uncommon',
     label: 'Sıra Dışı',
     color: '#60A5FA',
-    abilityPriceRange: [35, 55] as const,
+    abilityPriceRange: [50, 70] as const,
     effectPriceRange: [120, 160] as const,
   }),
   rare: Object.freeze({
     id: 'rare',
     label: 'Nadir',
     color: '#C084FC',
-    abilityPriceRange: [50, 75] as const,
+    abilityPriceRange: [65, 95] as const,
     effectPriceRange: [240, 300] as const,
   }),
   epic: Object.freeze({
@@ -116,18 +116,18 @@ export const SHOP_RARITY_META: Readonly<Record<ShopItemRarity, RarityMeta>> = Ob
 export const HELPER_MAX_LEVEL = 5;
 
 /**
- * Balanced Helper upgrade cost multipliers relative to the helper's base price:
- * - Lv 1 -> 2: 0.6x base
- * - Lv 2 -> 3: 1.0x base
- * - Lv 3 -> 4: 1.5x base
- * - Lv 4 -> 5: 2.2x base
+ * Long-term balanced Helper upgrade cost multipliers relative to the helper's base price:
+ * - Lv 1 -> 2: 0.75x base
+ * - Lv 2 -> 3: 1.20x base
+ * - Lv 3 -> 4: 1.75x base
+ * - Lv 4 -> 5: 2.50x base
  */
 export const HELPER_UPGRADE_COST_FACTORS: Readonly<Record<1 | 2 | 3 | 4, number>> =
   Object.freeze({
-    1: 0.6,
-    2: 1.0,
-    3: 1.5,
-    4: 2.2,
+    1: 0.75,
+    2: 1.2,
+    3: 1.75,
+    4: 2.5,
   });
 
 export interface HelperTapRangeSpec {

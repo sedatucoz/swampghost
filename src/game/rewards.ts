@@ -4,6 +4,7 @@ import {
   getComboMultiplierForStreak,
   getDifficultyMultiplier,
   getDifficultyProfile,
+  resolveDifficultyId,
 } from './difficulty';
 import type { GhostEncounterCategory, GhostKind } from './types';
 
@@ -50,21 +51,21 @@ export const WEALTHY_GHOST_COIN_MIN = 1;
 export const WEALTHY_GHOST_COIN_MAX = 4;
 
 /**
- * Balanced weighted probabilities for Zengin Hayalet coin rewards:
- * - 1 coin: 55% (highest probability)
- * - 2 coins: 27% (lower probability)
- * - 3 coins: 13% (rare)
- * - 4 coins: 5%  (very rare)
- * Expected value: 1.68 coins per catch — rewarding yet balanced for the coin economy.
+ * Rebalanced weighted probabilities for Zengin Hayalet coin rewards:
+ * - 1 coin: 84% (most common)
+ * - 2 coins: 12% (uncommon)
+ * - 3 coins: 3%  (rare)
+ * - 4 coins: 1%  (very rare)
+ * Expected value: 1.21 coins per catch — primary steady income without shop inflation.
  */
 export const WEALTHY_GHOST_COIN_WEIGHTS: readonly {
   readonly coins: 1 | 2 | 3 | 4;
   readonly probability: number;
 }[] = Object.freeze([
-  Object.freeze({ coins: 1, probability: 0.55 }),
-  Object.freeze({ coins: 2, probability: 0.27 }),
-  Object.freeze({ coins: 3, probability: 0.13 }),
-  Object.freeze({ coins: 4, probability: 0.05 }),
+  Object.freeze({ coins: 1, probability: 0.84 }),
+  Object.freeze({ coins: 2, probability: 0.12 }),
+  Object.freeze({ coins: 3, probability: 0.03 }),
+  Object.freeze({ coins: 4, probability: 0.01 }),
 ]);
 
 /**
@@ -132,8 +133,8 @@ export interface SpecialDropProfile {
 
 export const SPECIAL_RARE_DROP_RATES: Readonly<SpecialDropProfile> = Object.freeze({
   lifeChance: 0.025, // 2.5% (clearly above ordinary 0.10-0.25%, rare & not guaranteed)
-  goldBaseChance: 0.15, // 15% base (scales by level up to 25% hard cap, not guaranteed)
-  goldAmount: 3,
+  goldBaseChance: 0.10, // 10% base (scales by level up to 25% hard cap, not guaranteed)
+  goldAmount: 2,
 });
 
 /**
@@ -143,10 +144,10 @@ export const SPECIAL_RARE_DROP_RATES: Readonly<SpecialDropProfile> = Object.free
 export const DEFEATED_BOSS_REGULAR_DROP_RATES: Readonly<
   Partial<Record<GhostKind, SpecialDropProfile>>
 > = Object.freeze({
-  rare: Object.freeze({ lifeChance: 0.015, goldBaseChance: 0.11, goldAmount: 3 }),
-  giant: Object.freeze({ lifeChance: 0.018, goldBaseChance: 0.13, goldAmount: 3 }),
-  angry_boss: Object.freeze({ lifeChance: 0.02, goldBaseChance: 0.14, goldAmount: 4 }),
-  poison_balloon: Object.freeze({ lifeChance: 0.022, goldBaseChance: 0.15, goldAmount: 4 }),
+  rare: Object.freeze({ lifeChance: 0.015, goldBaseChance: 0.07, goldAmount: 2 }),
+  giant: Object.freeze({ lifeChance: 0.018, goldBaseChance: 0.08, goldAmount: 2 }),
+  angry_boss: Object.freeze({ lifeChance: 0.02, goldBaseChance: 0.09, goldAmount: 3 }),
+  poison_balloon: Object.freeze({ lifeChance: 0.022, goldBaseChance: 0.10, goldAmount: 3 }),
 });
 
 export interface NewGhostCatchCounts {
@@ -369,21 +370,21 @@ export const LIFE_DROP_RATES: Readonly<Record<GhostKind, number>> = {
  * Completely independent of difficulty multiplier.
  */
 export const GOLD_DROP_BASE_RATES: Readonly<Record<GhostKind, number>> = {
-  normal: 0.02, // 2.0%
-  small: 0.015, // 1.5%
-  tall: 0.025, // 2.5%
-  fat: 0.03, // 3.0%
-  approacher: 0.02, // 2.0%
-  rare: 0.07, // 7.0%
-  giant: 0.05, // 5.0%
-  scary: 0.03, // 3.0%
-  scholar: 0.04, // 4.0%
-  fiery: 0.035, // 3.5%
-  prankster: 0.04, // 4.0%
-  wealthy: 0.12, // 12.0%
-  angry_boss: 0.08, // 8.0%
-  poison_balloon: 0.09, // 9.0%
-  swamp_monster: 0.1, // 10.0%
+  normal: 0.008, // 0.8%
+  small: 0.006, // 0.6%
+  tall: 0.01, // 1.0%
+  fat: 0.012, // 1.2%
+  approacher: 0.008, // 0.8%
+  rare: 0.035, // 3.5%
+  giant: 0.025, // 2.5%
+  scary: 0.012, // 1.2%
+  scholar: 0.016, // 1.6%
+  fiery: 0.014, // 1.4%
+  prankster: 0.016, // 1.6%
+  wealthy: 0.055, // 5.5%
+  angry_boss: 0.04, // 4.0%
+  poison_balloon: 0.045, // 4.5%
+  swamp_monster: 0.05, // 5.0%
 };
 
 /** Hard upper cap (25%) for any effective Gold Drop probability at any level */
@@ -405,11 +406,37 @@ export const GOLD_DROP_COIN_VALUES: Readonly<Record<GhostKind, number>> = {
   wealthy: 2,
   angry_boss: 3,
   poison_balloon: 3,
-  swamp_monster: 5,
+  swamp_monster: 4,
 };
 
-/** Default swamp visibility duration for tap-to-collect Life & Gold drops (seconds) */
-export const SWAMP_DROP_LIFETIME_SEC = 7.5;
+/**
+ * Exact on-screen visibility duration (seconds) for tap-to-collect swamp drops
+ * (gold, life, and any other reward drop) scaled by difficulty:
+ * - Bebek (very_easy): 15s
+ * - Çocuk (easy):      12s
+ * - Ergen (normal):    10s
+ * - Yetişkin (hard):    8s
+ * - Usta (master):      5s
+ */
+export const SWAMP_DROP_LIFETIME_BY_DIFFICULTY: Readonly<Record<DifficultyId, number>> =
+  Object.freeze({
+    very_easy: 15,
+    easy: 12,
+    normal: 10,
+    hard: 8,
+    master: 5,
+  });
+
+/** Default swamp visibility duration for tap-to-collect Life & Gold drops (Ergen / normal = 10s) */
+export const SWAMP_DROP_LIFETIME_SEC = SWAMP_DROP_LIFETIME_BY_DIFFICULTY.normal;
+
+/** Returns exact drop on-screen lifetime in seconds for the given difficulty */
+export function getSwampDropLifetimeSec(
+  difficulty: DifficultyId = DEFAULT_DIFFICULTY
+): number {
+  const safeDiff = resolveDifficultyId(difficulty);
+  return SWAMP_DROP_LIFETIME_BY_DIFFICULTY[safeDiff] ?? SWAMP_DROP_LIFETIME_SEC;
+}
 
 export function getLifeDropRate(
   kind: GhostKind,

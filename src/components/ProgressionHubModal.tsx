@@ -29,7 +29,9 @@ import {
   getAchievementsView,
   getDailyQuestsView,
   getLevelMilestonesView,
+  getReachedLevelForDifficulty,
   getUnlockedCollectionCount,
+  isCollectionEntryDiscovered,
   type MilestoneLevel,
   type ProgressionState,
   type TreasureChestType,
@@ -200,6 +202,7 @@ export function ProgressionHubModal({
 }: ProgressionHubModalProps) {
   const [activeTab, setActiveTab] = useState<ProgressionHubTab>(initialTab);
   const [milestoneDiff, setMilestoneDiff] = useState<DifficultyId>(selectedDifficulty);
+  const [collectionDiffFilter, setCollectionDiffFilter] = useState<DifficultyId | 'all'>('all');
   const [notice, setNotice] = useState<string | null>(null);
   const [chestAnimStage, setChestAnimStage] = useState<'idle' | 'shaking' | 'revealed'>('idle');
   const [openingChestType, setOpeningChestType] = useState<TreasureChestType | null>(null);
@@ -208,17 +211,21 @@ export function ProgressionHubModal({
 
   const noticeTimerRef = useRef<number | null>(null);
   const chestTimerRef = useRef<number | null>(null);
+  const chestOpenLockRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (open) {
       setActiveTab(initialTab);
       setMilestoneDiff(selectedDifficulty);
+      setCollectionDiffFilter('all');
       setNotice(null);
       setCountdownText(getCountdownToLocalMidnight());
+      chestOpenLockRef.current = false;
     } else {
       setChestAnimStage('idle');
       setOpeningChestType(null);
       setLastOutcome(null);
+      chestOpenLockRef.current = false;
     }
   }, [open, initialTab, selectedDifficulty]);
 
@@ -257,8 +264,8 @@ export function ProgressionHubModal({
     [progression, selectedDifficulty]
   );
   const unlockedCollectionCount = useMemo(
-    () => getUnlockedCollectionCount(progression),
-    [progression]
+    () => getUnlockedCollectionCount(progression, collectionDiffFilter),
+    [progression, collectionDiffFilter]
   );
 
   if (!open) return null;
@@ -266,9 +273,11 @@ export function ProgressionHubModal({
   const activeDiffProfile = DIFFICULTY_PROFILES[selectedDifficulty];
 
   const handleTriggerOpenChest = (chestType: TreasureChestType) => {
-    if (chestAnimStage === 'shaking') return;
+    if (chestOpenLockRef.current || chestAnimStage !== 'idle') return;
+    chestOpenLockRef.current = true;
     const outcome = onOpenChest(chestType);
     if (!outcome.ok) {
+      chestOpenLockRef.current = false;
       flashNotice(outcome.error ?? 'Sandık açılamadı.');
       return;
     }
@@ -283,6 +292,7 @@ export function ProgressionHubModal({
 
   const handleCloseChestReveal = () => {
     if (chestAnimStage === 'shaking') return;
+    chestOpenLockRef.current = false;
     setChestAnimStage('idle');
     setOpeningChestType(null);
     setLastOutcome(null);
@@ -416,14 +426,15 @@ export function ProgressionHubModal({
           {/* =============================================================== */}
           {activeTab === 'collection' && (
             <div data-testid="progression-panel-collection" className="space-y-4">
-              <div className="rounded-2xl border-2 border-[#6B4423] bg-[#E8D09E] p-3 shadow-inner">
+              <div className="rounded-2xl border-2 border-[#6B4423] bg-[#E8D09E] p-3 shadow-inner space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-extrabold text-[#2B1B10]">
                       Hayalet Koleksiyon Kitabı
                     </h3>
                     <p className="text-[11px] font-semibold text-[#5C3D24]">
-                      Seviye 1–20 hayaletleriyle karşılaşıp yakaladıkça sayfalar açılır.
+                      Ulaştığın seviyelerin hayaletleri otomatik açılır; henüz ulaşılmamış seviyeler
+                      siluet olarak kalır.
                     </p>
                   </div>
                   <span
@@ -433,7 +444,7 @@ export function ProgressionHubModal({
                     {unlockedCollectionCount} / {COLLECTION_CATALOG.length}
                   </span>
                 </div>
-                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full border border-[#5C3D24] bg-[#D6BA82]">
+                <div className="h-2.5 w-full overflow-hidden rounded-full border border-[#5C3D24] bg-[#D6BA82]">
                   <div
                     className="h-full bg-gradient-to-r from-[#4D8B68] to-[#2F6A4A] transition-[width] duration-300"
                     style={{
@@ -443,6 +454,59 @@ export function ProgressionHubModal({
                     }}
                   />
                 </div>
+                {/* Account-wide + 5-Difficulty Progress Filter */}
+                <div
+                  role="tablist"
+                  aria-label="Koleksiyon zorluk filtresi"
+                  className="grid grid-cols-3 sm:grid-cols-6 gap-1.5"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={collectionDiffFilter === 'all'}
+                    data-testid="collection-filter-all"
+                    onClick={() => setCollectionDiffFilter('all')}
+                    className={`min-h-[34px] rounded-lg border-2 border-[#26160C] px-2 text-[10.5px] font-extrabold transition cursor-pointer ${
+                      collectionDiffFilter === 'all'
+                        ? 'bg-[#2B4639] text-[#FDE68A]'
+                        : 'bg-[#FAF0D7] text-[#4E3520] hover:bg-[#FFF8E6]'
+                    }`}
+                  >
+                    Tümü
+                  </button>
+                  {DIFFICULTY_ORDER.map((diffId) => {
+                    const prof = DIFFICULTY_PROFILES[diffId];
+                    const selected = collectionDiffFilter === diffId;
+                    return (
+                      <button
+                        key={diffId}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        data-testid={`collection-filter-${diffId}`}
+                        onClick={() => setCollectionDiffFilter(diffId)}
+                        className={`min-h-[34px] rounded-lg border-2 border-[#26160C] px-2 text-[10.5px] font-extrabold transition cursor-pointer ${
+                          selected
+                            ? 'bg-[#2B4639] text-[#FDE68A]'
+                            : 'bg-[#FAF0D7] text-[#4E3520] hover:bg-[#FFF8E6]'
+                        }`}
+                      >
+                        {prof.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {collectionDiffFilter !== 'all' && (
+                  <p className="text-[10.5px] font-bold text-[#53381E]">
+                    {DIFFICULTY_PROFILES[collectionDiffFilter].label} zorluğunda ulaşılan en yüksek
+                    seviye:{' '}
+                    <span className="font-mono-num font-black text-[#24593E]">
+                      {getReachedLevelForDifficulty(progression, collectionDiffFilter) > 0
+                        ? `Seviye ${getReachedLevelForDifficulty(progression, collectionDiffFilter)}`
+                        : 'Henüz başlanmadı'}
+                    </span>
+                  </p>
+                )}
               </div>
 
               {COLLECTION_GROUPS.map((groupId) => {
@@ -459,7 +523,11 @@ export function ProgressionHubModal({
                     <div className="grid grid-cols-2 gap-2.5">
                       {entries.map((entry) => {
                         const rec = progression.collection[entry.id];
-                        const unlocked = Boolean(rec?.encountered);
+                        const unlocked = isCollectionEntryDiscovered(
+                          progression,
+                          entry,
+                          collectionDiffFilter
+                        );
                         const caught = rec?.caughtCount ?? 0;
                         const seen = rec?.encounteredCount ?? 0;
                         const hasGoldCrest = Boolean(rec?.goldCrestUnlocked);
@@ -547,11 +615,11 @@ export function ProgressionHubModal({
                               <>
                                 <p className="mt-1 flex-1 text-[10.5px] leading-snug text-[#6F5436]">
                                   {entry.bossOnly
-                                    ? 'Yalnızca Seviye 20 Boss savaşında açılır.'
-                                    : `Seviye ${entry.unlockLevel} ve sonrasında karşılaştığında açılır.`}
+                                    ? 'Seviye 20 Boss bölümüne ulaştığında açılır.'
+                                    : `Seviye ${entry.unlockLevel} bölümüne ulaştığında açılır.`}
                                 </p>
                                 <div className="mt-2 border-t border-[#C9B183] pt-1.5 text-[10px] font-bold text-[#7A5D3B]">
-                                  Kilitli · Henüz karşılaşılmadı
+                                  Kilitli · Seviye {entry.unlockLevel} henüz açılmadı
                                 </div>
                               </>
                             )}
@@ -880,13 +948,13 @@ export function ProgressionHubModal({
                         <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#624324]">
                           Şeffaf Ödül Olasılıkları (%100)
                         </div>
-                        <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[10.5px]">
+                        <div className="mt-1 space-y-1 text-[10.5px]">
                           {def.dropTable.map((row) => (
                             <div
                               key={row.category}
-                              className="flex items-baseline justify-between gap-1 border-b border-[#DCC598]/70 pb-0.5"
+                              className="flex items-baseline justify-between gap-2 border-b border-[#DCC598]/70 pb-0.5"
                             >
-                              <span className="font-bold text-[#3D2816] truncate">
+                              <span className="font-bold text-[#3D2816]">
                                 {row.label}
                               </span>
                               <span className="font-mono-num font-black text-[#265D3F] shrink-0">

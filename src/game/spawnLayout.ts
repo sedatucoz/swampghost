@@ -1,3 +1,8 @@
+import {
+  classifySpawnZoneFromNx,
+  getZoneXRange,
+  type RearSpawnZone,
+} from './spawnZones';
 import type { SpawnPoint } from './types';
 
 export interface SwampSpawnBounds {
@@ -57,7 +62,7 @@ export function getSwampSpawnBounds(
   const horizonY = getSwampHorizonRatio(safeW, safeH) * safeH;
   // Keep full left, center, and right horizontal spawn reach while preventing edge clipping
   const marginX = isPortrait
-    ? Math.min(safeW * 0.20, Math.max(66 * responsiveBase + 6, safeW * 0.16))
+    ? Math.min(safeW * 0.21, Math.max(70 * responsiveBase + 6, safeW * 0.185))
     : Math.min(safeW * 0.18, Math.max(76 * responsiveBase + 8, safeW * 0.08));
   const topOffset = ambient
     ? isPortrait
@@ -107,7 +112,8 @@ function buildSpawnPointFromCoords(
   width: number,
   height: number,
   bounds: SwampSpawnBounds,
-  decorSeed: number
+  decorSeed: number,
+  spawnZone?: RearSpawnZone
 ): SpawnPoint {
   const depthT = Math.max(
     0,
@@ -117,10 +123,11 @@ function buildSpawnPointFromCoords(
   const depthScale = computeDepthScale(depthT);
   const scale = bounds.responsiveBase * depthScale;
   const row: 0 | 1 | 2 = depthT < 0.33 ? 0 : depthT < 0.67 ? 1 : 2;
+  const nx = x / Math.max(1, width);
 
   return {
     id,
-    nx: x / Math.max(1, width),
+    nx,
     ny: y / Math.max(1, height),
     x,
     y,
@@ -129,6 +136,7 @@ function buildSpawnPointFromCoords(
     poolRadiusX: Math.round(58 * scale),
     poolRadiusY: Math.round(18 * scale),
     decorSeed,
+    spawnZone: spawnZone ?? classifySpawnZoneFromNx(nx),
   };
 }
 
@@ -143,7 +151,13 @@ export function pickRandomSwampPoint(
   id: number,
   existingPoints: readonly SpawnPoint[],
   rng: () => number = Math.random,
-  options?: { ambient?: boolean; lastX?: number; lastY?: number }
+  options?: {
+    ambient?: boolean;
+    lastX?: number;
+    lastY?: number;
+    preferredZone?: RearSpawnZone;
+    widthScale?: number;
+  }
 ): SpawnPoint | null {
   const safeW = Math.max(320, width);
   const safeH = Math.max(300, height);
@@ -152,61 +166,116 @@ export function pickRandomSwampPoint(
   const lastX = options?.lastX ?? -1;
   const lastY = options?.lastY ?? -1;
   const hasLast = lastX >= 0 && lastY >= 0;
+  const speciesWidthScale = options?.widthScale ?? 1.0;
 
-  let bestX = -1;
-  let bestY = -1;
-  let bestScore = -Infinity;
-  let bestRawClearance = -1;
+  const sampleInHorizontalRange = (
+    rangeMinX: number,
+    rangeMaxX: number,
+    attempts: number,
+    fallbackMinClearance: number,
+    zoneTag?: RearSpawnZone
+  ): SpawnPoint | null => {
+    let bestX = -1;
+    let bestY = -1;
+    let bestScore = -Infinity;
+    let bestRawClearance = -1;
 
-  const attempts = 44;
-  for (let i = 0; i < attempts; i++) {
-    const cx = bounds.minX + rng() * (bounds.maxX - bounds.minX);
-    const cy = bounds.minY + rng() * (bounds.maxY - bounds.minY);
-
-    let minNormalizedClearance = Infinity;
-    for (let j = 0; j < existingPoints.length; j++) {
-      const other = existingPoints[j];
-      const dxNorm = Math.abs(cx - other.x) / bounds.minSepX;
-      const dyNorm = Math.abs(cy - other.y) / bounds.minSepY;
-      // True 2D clearance across both horizontal (left/mid/right) and vertical (back/mid/front) depth
-      const normDist = Math.hypot(dxNorm, dyNorm);
-      if (normDist < minNormalizedClearance) {
-        minNormalizedClearance = normDist;
-      }
-    }
-
-    // Encourage spreading away from the very last emergence spot so spawns wander naturally across the bog
-    let repeatPenalty = 0;
-    if (hasLast && existingPoints.length < 4) {
-      const lastDist = Math.hypot(
-        (cx - lastX) / bounds.minSepX,
-        (cy - lastY) / bounds.minSepY
+    for (let i = 0; i < attempts; i++) {
+      const cy = bounds.minY + rng() * (bounds.maxY - bounds.minY);
+      const depthT = Math.max(
+        0,
+        Math.min(1, (cy - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY))
       );
-      if (lastDist < 0.85) {
-        repeatPenalty = 0.45;
+      const liveScale = bounds.responsiveBase * computeDepthScale(depthT);
+      const speciesMarginX =
+        speciesWidthScale > 1.1
+          ? Math.min(safeW * 0.42, (52 * speciesWidthScale + 8) * liveScale)
+          : bounds.minX;
+      const safeMinX = Math.max(bounds.minX, speciesMarginX);
+      const safeMaxX = Math.min(bounds.maxX, safeW - safeMinX);
+      const effMinX = Math.min(safeMaxX, Math.max(safeMinX, rangeMinX));
+      const effMaxX = Math.max(effMinX, Math.min(safeMaxX, rangeMaxX));
+      const cx = effMinX + rng() * Math.max(1, effMaxX - effMinX);
+
+      let minNormalizedClearance = Infinity;
+      for (let j = 0; j < existingPoints.length; j++) {
+        const other = existingPoints[j];
+        const dxNorm = Math.abs(cx - other.x) / bounds.minSepX;
+        const dyNorm = Math.abs(cy - other.y) / bounds.minSepY;
+        // True 2D clearance across both horizontal (left/mid/right) and vertical (back/mid/front) depth
+        const normDist = Math.hypot(dxNorm, dyNorm);
+        if (normDist < minNormalizedClearance) {
+          minNormalizedClearance = normDist;
+        }
+      }
+
+      // Encourage spreading away from the very last emergence spot so spawns wander naturally across the bog
+      let repeatPenalty = 0;
+      if (hasLast && existingPoints.length < 4) {
+        const lastDist = Math.hypot(
+          (cx - lastX) / bounds.minSepX,
+          (cy - lastY) / bounds.minSepY
+        );
+        if (lastDist < 0.85) {
+          repeatPenalty = 0.45;
+        }
+      }
+
+      const score = minNormalizedClearance - repeatPenalty;
+      if (minNormalizedClearance >= 1.0 && repeatPenalty === 0) {
+        return buildSpawnPointFromCoords(
+          id,
+          cx,
+          cy,
+          safeW,
+          safeH,
+          bounds,
+          rng() * 10,
+          zoneTag
+        );
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestRawClearance = minNormalizedClearance;
+        bestX = cx;
+        bestY = cy;
       }
     }
 
-    const score = minNormalizedClearance - repeatPenalty;
-    if (minNormalizedClearance >= 1.0 && repeatPenalty === 0) {
-      return buildSpawnPointFromCoords(id, cx, cy, safeW, safeH, bounds, rng() * 10);
+    if (bestX >= 0 && bestRawClearance >= fallbackMinClearance) {
+      return buildSpawnPointFromCoords(
+        id,
+        bestX,
+        bestY,
+        safeW,
+        safeH,
+        bounds,
+        rng() * 10,
+        zoneTag
+      );
     }
 
-    if (score > bestScore) {
-      bestScore = score;
-      bestRawClearance = minNormalizedClearance;
-      bestX = cx;
-      bestY = cy;
+    return null;
+  };
+
+  if (options?.preferredZone) {
+    const zoneRange = getZoneXRange(options.preferredZone, bounds.minX, bounds.maxX);
+    const zonedPoint = sampleInHorizontalRange(
+      zoneRange.min,
+      zoneRange.max,
+      36,
+      0.78,
+      options.preferredZone
+    );
+    if (zonedPoint) {
+      return zonedPoint;
     }
+    // Graceful full-swamp fallback only if preferred zone is temporarily packed on narrow screens
+    return sampleInHorizontalRange(bounds.minX, bounds.maxX, 28, 0.72);
   }
 
-  // Fallback when swamp is busy (e.g. 4-6 ghosts on compact mobile): accept best-spaced candidate
-  // as long as its true spatial clearance (independent of repeatPenalty) stays comfortable
-  if (bestX >= 0 && bestRawClearance >= 0.72) {
-    return buildSpawnPointFromCoords(id, bestX, bestY, safeW, safeH, bounds, rng() * 10);
-  }
-
-  return null;
+  return sampleInHorizontalRange(bounds.minX, bounds.maxX, 44, 0.72);
 }
 
 /**
@@ -234,6 +303,7 @@ export function remapSwampPoint(
     safeW,
     safeH,
     bounds,
-    point.decorSeed
+    point.decorSeed,
+    point.spawnZone
   );
 }

@@ -1,16 +1,20 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   Ghost,
-  Lock,
   Music,
+  RotateCcw,
   Settings,
-  ShieldCheck,
   Smartphone,
   Sparkles,
   Volume2,
   X,
 } from 'lucide-react';
+import {
+  GAME_RESET_CONFIRM_MESSAGE,
+  GAME_RESET_CONFIRM_TITLE,
+} from '../game/gameReset';
 import {
   type PlayerSettingsState,
   VISUAL_EFFECT_INTENSITY_META,
@@ -25,8 +29,7 @@ export interface SettingsModalProps {
   onToggleTutorialTips: () => void;
   onTestSfx: () => void;
   onOpenTutorialGuide: () => void;
-  onRequestParentalProtectionToggle: () => void;
-  onOpenRealMoneyDisclosure: () => void;
+  onResetGame: () => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -40,25 +43,51 @@ export function SettingsModal({
   onToggleTutorialTips,
   onTestSfx,
   onOpenTutorialGuide,
-  onRequestParentalProtectionToggle,
-  onOpenRealMoneyDisclosure,
+  onResetGame,
   onClose,
 }: SettingsModalProps) {
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const resetGuardRef = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setResetConfirmOpen(false);
+      setResetting(false);
+      resetGuardRef.current = false;
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        if (resetGuardRef.current) return;
+        if (resetConfirmOpen) {
+          setResetConfirmOpen(false);
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, resetConfirmOpen, onClose]);
 
   if (!open) return null;
 
   const intensityInfo = VISUAL_EFFECT_INTENSITY_META[settings.visualEffectIntensity];
+
+  const handleConfirmReset = async () => {
+    if (resetGuardRef.current || resetting) return;
+    resetGuardRef.current = true;
+    setResetting(true);
+    try {
+      await onResetGame();
+      setResetConfirmOpen(false);
+    } finally {
+      resetGuardRef.current = false;
+      setResetting(false);
+    }
+  };
 
   return (
     <div
@@ -67,7 +96,9 @@ export function SettingsModal({
       aria-modal="true"
       aria-labelledby="settings-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !resetConfirmOpen && !resetting) {
+          onClose();
+        }
       }}
     >
       <div
@@ -96,9 +127,10 @@ export function SettingsModal({
             <button
               type="button"
               data-testid="settings-close-btn"
+              disabled={resetting}
               onClick={onClose}
               aria-label="Ayarları kapat"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#26180E] bg-[#7A5430] text-[#FFF7E2] hover:bg-[#8E643A] cursor-pointer"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#26180E] bg-[#7A5430] text-[#FFF7E2] hover:bg-[#8E643A] cursor-pointer disabled:opacity-50"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -343,52 +375,96 @@ export function SettingsModal({
             </button>
           </section>
 
-          {/* 4. Child-Safe Usage & Google Play Parental Controls */}
-          <section className="rounded-2xl border-2 border-[#1F5E3B]/75 bg-[#E6F4EA] p-3.5 space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#14532D]">
-              <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Çocuk Güvenliği &amp; Ebeveyn Kontrolleri</span>
-            </div>
-            <p className="text-[11px] font-semibold text-[#1B4332] leading-snug">
-              Tüm mağaza alımları yanlışlıkla dokunmayı önleyen onay ekranıyla korunur. Sandıklarda gerçek parayla rastgele çekiliş yoktur.
-            </p>
-
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#1F5E3B]/35 bg-white/75 px-3 py-2">
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold text-[#14532D]">
-                  Ebeveyn Satın Alma Kilidi
-                </div>
-                <div className="text-[10px] font-semibold text-[#2D6A4F]">
-                  Açıkken mağaza alımları ebeveyn sorusu ister
-                </div>
+          {/* 4. Visually Separated Game Reset Section (Bottom of Settings) */}
+          <div className="pt-2 border-t-2 border-dashed border-[#B89B70]">
+            <section
+              data-testid="settings-reset-section"
+              className="rounded-2xl border-2 border-[#B91C1C]/65 bg-[#FEF2F2] p-3.5 space-y-2.5"
+            >
+              <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#991B1B]">
+                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Oyun İlerlemesini Sıfırla</span>
               </div>
+              <p className="text-[11px] font-semibold text-[#7F1D1D] leading-snug">
+                Oyuna en baştan başlamak istersen tüm kayıtlı ilerlemeni temizleyebilirsin. Bu işlem geri alınamaz.
+              </p>
               <button
                 type="button"
-                data-testid="setting-parental-lock-btn"
-                onClick={onRequestParentalProtectionToggle}
-                className={`min-w-[78px] min-h-[32px] shrink-0 rounded-lg border-2 px-2 text-[11px] font-black cursor-pointer inline-flex items-center justify-center gap-1 ${
-                  settings.parentalPurchaseProtection
-                    ? 'border-[#14532D] bg-[#1F5E3B] text-white'
-                    : 'border-[#7C5A34] bg-[#F3E5C5] text-[#3B2613]'
-                }`}
+                data-testid="settings-reset-game-btn"
+                disabled={resetting}
+                onClick={() => setResetConfirmOpen(true)}
+                className="w-full min-h-[44px] rounded-xl border-2 border-[#7F1D1D] bg-[#DC2626] px-4 py-2 text-xs sm:text-sm font-black text-white shadow-[0_3px_0_#7F1D1D] hover:bg-[#B91C1C] active:translate-y-0.5 cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
               >
-                <Lock className="h-3 w-3" aria-hidden="true" />
-                <span>{settings.parentalPurchaseProtection ? 'Aktif' : 'Kapalı'}</span>
+                <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Oyunu Sıfırla</span>
               </button>
-            </div>
-
-            <button
-              type="button"
-              data-testid="settings-open-gp-disclosure-btn"
-              onClick={onOpenRealMoneyDisclosure}
-              className="w-full min-h-[40px] rounded-xl border-2 border-[#14532D] bg-white px-3 py-1.5 text-xs font-extrabold text-[#14532D] hover:bg-[#DCFCE7] cursor-pointer flex items-center justify-center gap-1.5"
-            >
-              <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Gerçek Para İşlemleri &amp; Ebeveyn Onay Akışı</span>
-            </button>
-          </section>
+            </section>
+          </div>
         </div>
       </div>
+
+      {/* Mandatory Reset Confirmation Modal */}
+      {resetConfirmOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/78 p-4 backdrop-blur-[2px]"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="reset-game-confirm-title"
+          aria-describedby="reset-game-confirm-desc"
+          data-testid="reset-game-confirm-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !resetting) {
+              setResetConfirmOpen(false);
+            }
+          }}
+        >
+          <div className="w-full max-w-[420px] rounded-[24px] border-[3px] border-[#450A0A] bg-[#FFF8E7] p-5 shadow-[0_18px_40px_rgba(0,0,0,0.75)] space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border-2 border-[#7F1D1D] bg-[#FEE2E2] text-[#B91C1C]">
+                <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h3
+                  id="reset-game-confirm-title"
+                  className="font-display text-base sm:text-lg font-black text-[#7F1D1D] leading-snug"
+                >
+                  {GAME_RESET_CONFIRM_TITLE}
+                </h3>
+              </div>
+            </div>
+
+            <p
+              id="reset-game-confirm-desc"
+              data-testid="reset-game-confirm-message"
+              className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-3 text-xs sm:text-[13px] font-semibold text-[#450A0A] leading-relaxed"
+            >
+              {GAME_RESET_CONFIRM_MESSAGE}
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                data-testid="reset-game-cancel-btn"
+                disabled={resetting}
+                onClick={() => setResetConfirmOpen(false)}
+                className="min-h-[44px] rounded-xl border-2 border-[#26180E] bg-[#E8D5AE] px-4 py-2 text-xs sm:text-sm font-black text-[#26180E] shadow-[0_3px_0_#5A4229] hover:bg-[#FDE68A] cursor-pointer disabled:opacity-50"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                data-testid="reset-game-confirm-btn"
+                disabled={resetting}
+                onClick={handleConfirmReset}
+                className="min-h-[44px] rounded-xl border-2 border-[#450A0A] bg-[#DC2626] px-4 py-2 text-xs sm:text-sm font-black text-white shadow-[0_3px_0_#7F1D1D] hover:bg-[#B91C1C] cursor-pointer disabled:opacity-50"
+              >
+                {resetting ? 'Sıfırlanıyor...' : 'Evet, Oyunu Sıfırla'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+

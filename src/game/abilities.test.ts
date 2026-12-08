@@ -370,7 +370,7 @@ test('Difficulty balance: Yetişkin & Usta enforce longer cooldowns & strict lev
   const used = consumeAbilityCharge(wallet, 'ability_magic_net', { storage });
   assert.equal(used.ok, true);
   assert.equal(used.remainingCharges, ABILITY_MAX_CHARGES - 1);
-  assert.equal(ABILITY_DEFINITIONS.ability_magic_lantern.price, 60);
+  assert.equal(ABILITY_DEFINITIONS.ability_magic_lantern.price, 75);
 });
 
 test('Legacy save compatibility: persisted wallets containing removed acc_* items & equippedAccessories load cleanly without losing progress', () => {

@@ -52,6 +52,7 @@ import {
 import {
   applyLevelCompletionGold,
   consumeAbilityCharge,
+  createInitialGoldWallet,
   creditGoldToWallet,
   type EquipShopItemResult,
   formatLocalDateKey,
@@ -66,6 +67,7 @@ import {
   toggleEquipShopItem,
   upgradeOwnedHelper,
 } from './game/goldEconomy';
+import { executeSafePlayerProgressReset } from './game/gameReset';
 import {
   createHttpBillingServerClient,
   executeGooglePlayPurchaseFlow,
@@ -94,6 +96,7 @@ import { getLevelConfig, MAX_GAME_LEVEL, MAX_PLAYABLE_RELEASE_LEVEL } from './ga
 import {
   canStartLevel,
   createAdminPreviewMapProgress,
+  createInitialDifficultyMapStore,
   getAutomaticMapZone,
   getDifficultyMapProgress,
   loadDifficultyMapStore,
@@ -110,6 +113,7 @@ import {
   claimDailyQuestReward,
   claimLevelMilestoneReward,
   countClaimableProgressionBadges,
+  createInitialProgressionState,
   type GameplayProgressionEvent,
   loadProgressionState,
   type MilestoneLevel,
@@ -117,12 +121,14 @@ import {
   type ProgressionState,
   refreshDailyQuestsIfNeeded,
   saveProgressionState,
+  syncCollectionFromMapStore,
   syncMilestonesFromMapStore,
   type TreasureChestType,
 } from './game/progressionSystem';
 import {
   claimEnhancedDailyLoginReward,
   type ClaimEnhancedDailyLoginResult,
+  createInitialSmartTutorialState,
   loadPlayerSettings,
   loadSmartTutorialState,
   type PlayerSettingsState,
@@ -351,7 +357,8 @@ function SwampGhostApp() {
     useState<ProgressionHubTab>('collection');
   const [progression, setProgression] = useState<ProgressionState>(() => {
     const loaded = loadProgressionState();
-    const synced = syncMilestonesFromMapStore(loaded, mapProgressStore);
+    const withMilestones = syncMilestonesFromMapStore(loaded, mapProgressStore);
+    const synced = syncCollectionFromMapStore(withMilestones, mapProgressStore);
     if (synced !== loaded) {
       saveProgressionState(synced);
     }
@@ -894,9 +901,10 @@ function SwampGhostApp() {
     [openAutomaticWorldMap]
   );
 
-  const handleDifficultyIntroPlaybackError = useCallback(() => {
-    // Do NOT mark completed on technical failure so the player's next Start retries playback
-    setActiveDifficultyIntro(null);
+  const handleDifficultyIntroDiagnosticError = useCallback(() => {
+    // Keep activeDifficultyIntro mounted so the player never gets kicked back to Main Menu;
+    // DifficultyIntroPlayer handles bounded auto-retries and explicit manual retry without
+    // marking this difficulty completed or opening the map.
   }, []);
 
   const commitPendingSummaryOnce = useCallback(async (overrideSummary?: RunSummary) => {
@@ -1207,6 +1215,17 @@ function SwampGhostApp() {
       setMap1CeremonyOpen(false);
       setWorldMapAdminPreview(false);
       adminTestActiveRef.current = false;
+      const reachedRes = applyGameplayProgressionEvent(progressionRef.current, {
+        type: 'level_started',
+        level,
+        difficulty: diff,
+        isAdminTest: false,
+      });
+      if (reachedRes.changed) {
+        progressionRef.current = reachedRes.state;
+        setProgression(reachedRes.state);
+        saveProgressionState(reachedRes.state);
+      }
       beginSignedRun(diff);
       canvasHandleRef.current?.startLevel(level, diff);
     },
@@ -1317,6 +1336,8 @@ function SwampGhostApp() {
       rewardPoints: event.rewardPoints,
       newlyUnlockedMap2: res.newlyUnlockedMap2,
       isFirstReleaseComplete: event.completedLevel === MAX_PLAYABLE_RELEASE_LEVEL && event.isBoss,
+      normalChestAwarded: progRes.normalChestAwarded,
+      specialChestAwarded: progRes.specialChestAwarded,
     };
 
     if (bossModalTimerRef.current !== null) {
@@ -1374,6 +1395,17 @@ function SwampGhostApp() {
       setSelectedDifficulty(data.difficulty);
       selectedDifficultyRef.current = data.difficulty;
       setStoredDifficulty(data.difficulty);
+      const reachedRes = applyGameplayProgressionEvent(progressionRef.current, {
+        type: 'level_started',
+        level: decision.nextLevel,
+        difficulty: data.difficulty,
+        isAdminTest: false,
+      });
+      if (reachedRes.changed) {
+        progressionRef.current = reachedRes.state;
+        setProgression(reachedRes.state);
+        saveProgressionState(reachedRes.state);
+      }
       beginSignedRun(data.difficulty);
       canvasHandleRef.current?.startLevel(decision.nextLevel, data.difficulty);
       return;
@@ -1814,6 +1846,97 @@ function SwampGhostApp() {
     }
   }, []);
 
+  const gameResetInFlightRef = useRef(false);
+  const handleResetGame = useCallback(() => {
+    if (gameResetInFlightRef.current) return;
+    gameResetInFlightRef.current = true;
+    try {
+      const outcome = executeSafePlayerProgressReset();
+      if (!outcome.ok) return;
+
+      if (bossModalTimerRef.current !== null) {
+        window.clearTimeout(bossModalTimerRef.current);
+        bossModalTimerRef.current = null;
+      }
+      if (smartTutorialTimerRef.current !== null) {
+        window.clearTimeout(smartTutorialTimerRef.current);
+        smartTutorialTimerRef.current = null;
+      }
+
+      adminTestActiveRef.current = false;
+      activeSessionRef.current = null;
+      pendingSummaryRef.current = null;
+      committedRunKeyRef.current = null;
+      creditedRunCoinsRef.current = 0;
+      processedCompletionIdsRef.current.clear();
+
+      wasPlayingBeforeGoldRef.current = false;
+      wasPlayingBeforeShopRef.current = false;
+      wasPlayingBeforeProgressionRef.current = false;
+      wasPlayingBeforeDailyLoginRef.current = false;
+      wasPlayingBeforeSettingsRef.current = false;
+      wasPlayingBeforeGuideRef.current = false;
+      wasPlayingBeforeAdminRef.current = false;
+
+      const freshWallet = createInitialGoldWallet(0);
+      goldWalletRef.current = freshWallet;
+      setGoldWallet(freshWallet);
+
+      const freshMapStore = createInitialDifficultyMapStore();
+      mapProgressStoreRef.current = freshMapStore;
+      setMapProgressStore(freshMapStore);
+
+      const freshProgression = createInitialProgressionState();
+      progressionRef.current = freshProgression;
+      setProgression(freshProgression);
+
+      const freshTutorial = createInitialSmartTutorialState();
+      smartTutorialRef.current = freshTutorial;
+      setSmartTutorial(freshTutorial);
+      setActiveSmartTutorial(null);
+
+      const freshGuestProfile = readLocalGuestProfile();
+      const resetProfile: PlayerProfileData = {
+        ...freshGuestProfile,
+        totalCoins: 0,
+        totalXp: 0,
+        bestScore: 0,
+      };
+      profileRef.current = resetProfile;
+      setProfile(resetProfile);
+
+      setTitleSelectedDifficulty(null);
+      titleSelectedDifficultyRef.current = null;
+      setTitleSelectionWarning(null);
+      setSelectedDifficulty('normal');
+      selectedDifficultyRef.current = 'normal';
+      setActiveDifficultyIntro(null);
+      setLevelCompleteData(null);
+      setWorldMapOpen(false);
+      setWorldMapZone('map1_swamp');
+      setWorldMapAdminPreview(false);
+      setMap1CeremonyOpen(false);
+      setShopOpen(false);
+      setProgressionOpen(false);
+      setDailyLoginOpen(false);
+      setSettingsOpen(false);
+      setTutorialGuideOpen(false);
+      setProfileOpen(false);
+      setLeaderboardOpen(false);
+      setGoldOptionsOpen(false);
+      setParentalGate((prev) => ({ ...prev, open: false, onVerified: undefined }));
+      setPendingCount(0);
+      setSubmitFeedback(INITIAL_SUBMIT_FEEDBACK);
+      setSummaryCommitted(false);
+      setReviveNotice(null);
+
+      canvasHandleRef.current?.returnToTitle();
+      setIntroPlaying(true);
+    } finally {
+      gameResetInFlightRef.current = false;
+    }
+  }, []);
+
   const handleOpenTutorialGuide = useCallback(() => {
     const currentlyPlaying = hud.phase === 'playing';
     if (settingsOpen) {
@@ -2061,7 +2184,8 @@ function SwampGhostApp() {
   const handleOpenProgression = useCallback(
     (tab: ProgressionHubTab = 'collection') => {
       const refreshed = refreshDailyQuestsIfNeeded(progressionRef.current);
-      const synced = syncMilestonesFromMapStore(refreshed, mapProgressStoreRef.current);
+      const withMilestones = syncMilestonesFromMapStore(refreshed, mapProgressStoreRef.current);
+      const synced = syncCollectionFromMapStore(withMilestones, mapProgressStoreRef.current);
       if (synced !== progressionRef.current) {
         progressionRef.current = synced;
         setProgression(synced);
@@ -2318,7 +2442,7 @@ function SwampGhostApp() {
           musicVolume={playerSettings.musicVolume}
           sfxVolume={playerSettings.sfxVolume}
           onComplete={handleDifficultyIntroComplete}
-          onPlaybackError={handleDifficultyIntroPlaybackError}
+          onDiagnosticError={handleDifficultyIntroDiagnosticError}
         />
       </main>
     );
@@ -2449,10 +2573,6 @@ function SwampGhostApp() {
         }
         isAdminTest={adminTestActiveRef.current}
         pausedFromGameplay={wasPlayingBeforeShopRef.current}
-        parentalPurchaseProtection={playerSettings.parentalPurchaseProtection}
-        onRequireParentalGate={(title, description, onVerified) =>
-          handleOpenParentalGate('verify_action', title, description, onVerified)
-        }
         onPurchaseItem={handleShopPurchase}
         onUpgradeHelper={handleShopUpgradeHelper}
         onToggleEquipItem={handleShopToggleEquip}
@@ -2487,25 +2607,7 @@ function SwampGhostApp() {
         onToggleTutorialTips={handleToggleTutorialTips}
         onTestSfx={handleTestSfx}
         onOpenTutorialGuide={handleOpenTutorialGuide}
-        onRequestParentalProtectionToggle={() => {
-          if (playerSettings.parentalPurchaseProtection) {
-            handleOpenParentalGate(
-              'verify_action',
-              'Ebeveyn Kilidini Kapat',
-              'Satın alma ebeveyn kilidini kapatmak için yetişkin doğrulamasını tamamlayın.',
-              () => handleUpdatePlayerSettings({ parentalPurchaseProtection: false })
-            );
-          } else {
-            handleUpdatePlayerSettings({ parentalPurchaseProtection: true });
-          }
-        }}
-        onOpenRealMoneyDisclosure={() =>
-          handleOpenParentalGate(
-            'real_money_store',
-            'Ebeveyn Onaylı Paketler (Google Play)',
-            'Sabit fiyatlı ve şeffaf Google Play altın paketleri yalnızca yetişkin doğrulamasından sonra görüntülenir.'
-          )
-        }
+        onResetGame={handleResetGame}
         onClose={handleCloseSettings}
       />
       <SmartTutorialGuideModal
@@ -2553,8 +2655,8 @@ function SwampGhostApp() {
           setGoldOptionsOpen(false);
           handleOpenParentalGate(
             'real_money_store',
-            'Ebeveyn Onaylı Paketler (Google Play)',
-            'Sabit fiyatlı ve şeffaf Google Play altın paketleri yalnızca yetişkin doğrulamasından sonra görüntülenir.'
+            'Google Play Altın Paketleri',
+            'Sabit ve şeffaf içerikli altın paketleri yalnızca Android Google Play sürümünde satın alınabilir.'
           );
         }}
         onWatchAdForGold={handleWatchAdForGold}

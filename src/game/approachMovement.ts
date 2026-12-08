@@ -1,5 +1,10 @@
 import type { CharacterDefinition } from './characters';
 import { getSwampHorizonRatio, getSwampSpawnBounds } from './spawnLayout';
+import {
+  getApproachZoneLaneRange,
+  getApproachZoneSpreadFactor,
+  type RearSpawnZone,
+} from './spawnZones';
 import { sampleSwampMesh, type SwampDeformationMesh } from './swampDeformationMesh';
 import { resolveLiveGhostBaseY } from './swampFlow';
 import { computeSwampMorphPose } from './swampMorph';
@@ -118,19 +123,21 @@ export function projectApproachPose(
 
   const worldScale = bounds.responsiveBase * perspectiveScale;
 
-  // Perspective horizontal fan-out from center vanishing corridor
+  // Perspective horizontal fan-out from rear-left, rear-center, or rear-right corridor
   const centerX = safeW * 0.5;
-  const maxHalfSpread = safeW * (isPortrait ? 0.37 : 0.42);
-  const spreadFactor = 0.36 + Math.min(1.18, depthCurve) * 0.64;
+  const isSideZone = motion.spawnZone === 'left' || motion.spawnZone === 'right';
+  const maxHalfSpread = safeW * (isPortrait ? (isSideZone ? 0.41 : 0.37) : 0.42);
+  const spreadFactor = getApproachZoneSpreadFactor(motion.spawnZone, depthCurve);
   const swayAmp = (4.2 + Math.min(1.6, perspectiveScale) * 15.8) * bounds.responsiveBase;
   const swaySin = Math.sin(age * motion.swayFreq + motion.swayPhase);
   const swayCos = Math.cos(age * motion.swayFreq + motion.swayPhase);
 
   const rawX = centerX + motion.lane * maxHalfSpread * spreadFactor + swaySin * swayAmp;
-  // Scale horizontal containment with live perspective worldScale so foreground approachers never clip narrow phone edges
-  const halfVisualWidth = 44 * worldScale * 1.32;
+  // Scale horizontal containment with live perspective worldScale & species widthScale so foreground approachers never clip narrow phone edges
+  const effectiveWidthScale = Math.max(1.18, motion.widthScale ?? 1.24);
+  const halfVisualWidth = 52 * worldScale * effectiveWidthScale;
   const safeMarginX = Math.min(
-    safeW * 0.42,
+    safeW * 0.44,
     Math.max(isPortrait ? 44 : 64, halfVisualWidth + 6)
   );
   const screenX =
@@ -178,18 +185,25 @@ export function createApproachMotion(
   existingApproachLanes: readonly number[],
   rng: () => number = Math.random,
   holdDuration = 0.74,
-  retreatDuration = 0.74
+  retreatDuration = 0.74,
+  preferredZone?: RearSpawnZone
 ): { motion: ApproachMotion; initialProjection: ApproachProjection } {
-  // Choose a perspective lane (-0.82 .. +0.82) trying to separate from other active approachers
-  let chosenLane = (rng() * 2 - 1) * 0.8;
+  const laneRange = preferredZone
+    ? getApproachZoneLaneRange(preferredZone)
+    : { min: -0.82, max: 0.82 };
+  const laneSpan = Math.max(0.05, laneRange.max - laneRange.min);
+  const desiredGap = preferredZone ? 0.24 : 0.42;
+
+  // Choose a perspective lane within the assigned rear corridor while separating from active approachers
+  let chosenLane = laneRange.min + rng() * laneSpan;
   let bestLaneScore = -1;
   for (let i = 0; i < 16; i++) {
-    const candidate = (rng() * 2 - 1) * 0.82;
+    const candidate = laneRange.min + rng() * laneSpan;
     let minGap = Infinity;
     for (let j = 0; j < existingApproachLanes.length; j++) {
       minGap = Math.min(minGap, Math.abs(candidate - existingApproachLanes[j]));
     }
-    if (minGap >= 0.42) {
+    if (minGap >= desiredGap) {
       chosenLane = candidate;
       break;
     }
@@ -248,6 +262,8 @@ export function createApproachMotion(
     holdDuration: Math.max(0.38, holdDuration),
     retreatTimer: 0,
     retreatDuration: Math.max(0.45, retreatDuration),
+    spawnZone: preferredZone,
+    widthScale: def.widthScale,
   };
 
   const initialProjection = projectApproachPose(motion, width, height, 0);

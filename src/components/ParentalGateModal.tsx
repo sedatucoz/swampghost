@@ -3,8 +3,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  Lock,
-  RefreshCw,
   RotateCcw,
   ShieldCheck,
   ShoppingBag,
@@ -18,11 +16,6 @@ import {
   mergeCatalogWithStoreProducts,
   type ServerBillingStatusResponse,
 } from '../game/googlePlayBilling';
-import {
-  generateParentalGateChallenge,
-  type ParentalGateChallenge,
-  verifyParentalGateAnswer,
-} from '../game/playerSystems';
 import { ShopGoldCoinIcon } from './ShopItemArt';
 
 export type ParentalGateMode = 'verify_action' | 'real_money_store';
@@ -96,13 +89,6 @@ export function ParentalGateModal({
   onPurchaseGooglePlayPack,
   onRestoreGooglePlayPurchases,
 }: ParentalGateModalProps) {
-  const [challenge, setChallenge] = useState<ParentalGateChallenge>(() =>
-    generateParentalGateChallenge()
-  );
-  const [answerInput, setAnswerInput] = useState('');
-  const [attempts, setAttempts] = useState(0);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [gatePassed, setGatePassed] = useState(false);
   const [selectedPkg, setSelectedPkg] = useState<GooglePlayStoreProduct | null>(null);
 
   const effectiveProducts =
@@ -112,11 +98,6 @@ export function ParentalGateModal({
 
   useEffect(() => {
     if (!open) return;
-    setChallenge(generateParentalGateChallenge());
-    setAnswerInput('');
-    setAttempts(0);
-    setErrorMsg(null);
-    setGatePassed(false);
     setSelectedPkg(null);
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -130,37 +111,6 @@ export function ParentalGateModal({
   }, [open, billingBusy, onClose]);
 
   if (!open) return null;
-
-  const handleRefreshChallenge = () => {
-    setChallenge(generateParentalGateChallenge());
-    setAnswerInput('');
-    setErrorMsg(null);
-  };
-
-  const handleSubmitGate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (verifyParentalGateAnswer(challenge, answerInput)) {
-      setErrorMsg(null);
-      if (mode === 'verify_action') {
-        onVerified?.();
-        onClose();
-      } else {
-        setGatePassed(true);
-      }
-      return;
-    }
-
-    const nextAttempts = attempts + 1;
-    if (nextAttempts >= 3) {
-      setChallenge(generateParentalGateChallenge());
-      setAttempts(0);
-      setAnswerInput('');
-      setErrorMsg('Yanlış cevap — güvenlik için yeni bir ebeveyn sorusu oluşturuldu.');
-    } else {
-      setAttempts(nextAttempts);
-      setErrorMsg('Cevap doğru değil. Lütfen tekrar dene.');
-    }
-  };
 
   const canCompleteRealPurchase =
     isAndroidGooglePlay &&
@@ -200,10 +150,10 @@ export function ParentalGateModal({
                 id="parental-gate-title"
                 className="font-display text-base sm:text-lg font-black truncate"
               >
-                {gatePassed ? 'Google Play Altın Paketleri' : actionTitle}
+                Google Play Altın Paketleri
               </h2>
               <p className="text-[10px] font-semibold text-[#C6E4D2]">
-                Google Play Aile Politikası &amp; Sunucu Doğrulamalı Alım
+                Google Play &amp; Sunucu Doğrulamalı Altın Paketleri
               </p>
             </div>
           </div>
@@ -213,7 +163,7 @@ export function ParentalGateModal({
             disabled={billingBusy}
             data-testid="parental-gate-close-btn"
             onClick={onClose}
-            aria-label="Ebeveyn onay ekranını kapat"
+            aria-label="Altın paketleri penceresini kapat"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-[#162720] bg-[#436D5A] text-white hover:bg-[#52826C] cursor-pointer disabled:opacity-50"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -221,91 +171,6 @@ export function ParentalGateModal({
         </div>
 
         <div className="p-4 sm:p-5 space-y-3.5">
-          {!gatePassed ? (
-            <>
-              <div className="rounded-xl border-2 border-[#7C5A34] bg-[#E8D5AE] p-3 text-xs font-semibold text-[#3B2613] leading-relaxed">
-                {actionDescription}
-              </div>
-
-              <form onSubmit={handleSubmitGate} className="space-y-3">
-                <div className="rounded-2xl border-2 border-[#26180E] bg-[#FFF8E7] p-4 text-center">
-                  <div className="inline-flex items-center gap-1 rounded-md bg-[#26180E] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#FDE08E]">
-                    <Lock className="h-3 w-3" aria-hidden="true" />
-                    <span>{challenge.hintText}</span>
-                  </div>
-                  <p
-                    data-testid="parental-gate-question"
-                    data-expected={challenge.expectedAnswer}
-                    className="mt-2.5 font-display text-xl font-black text-[#26180E]"
-                  >
-                    {challenge.promptText}
-                  </p>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="parental-gate-answer-input"
-                    className="block text-[11px] font-extrabold uppercase tracking-wider text-[#5A4229] mb-1"
-                  >
-                    Sayısal Cevap
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      id="parental-gate-answer-input"
-                      data-testid="parental-gate-input"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      value={answerInput}
-                      onChange={(e) => {
-                        setAnswerInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 4));
-                        setErrorMsg(null);
-                      }}
-                      placeholder="Cevabı yazın..."
-                      className="flex-1 min-w-0 rounded-xl border-2 border-[#7C5A34] bg-[#FFFDF6] px-3.5 py-2.5 font-mono-num text-base font-black text-[#26180E] focus:border-[#1F5E3B] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleRefreshChallenge}
-                      aria-label="Yeni soru üret"
-                      title="Yeni soru üret"
-                      className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-xl border-2 border-[#7C5A34] bg-[#E8D5AE] text-[#3B2613] hover:bg-[#DFC694] cursor-pointer"
-                    >
-                      <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-
-                {errorMsg && (
-                  <p
-                    data-testid="parental-gate-error"
-                    role="alert"
-                    className="rounded-xl border border-[#B91C1C]/40 bg-[#FEE2E2] px-3 py-2 text-xs font-bold text-[#991B1B]"
-                  >
-                    {errorMsg}
-                  </p>
-                )}
-
-                <div className="grid grid-cols-2 gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="min-h-[44px] rounded-xl border-2 border-[#7C5A34] bg-[#E8D5AE] px-4 py-2 text-xs sm:text-sm font-extrabold text-[#3B2613] hover:bg-[#DFC694] cursor-pointer"
-                  >
-                    Vazgeç
-                  </button>
-                  <button
-                    type="submit"
-                    data-testid="parental-gate-submit-btn"
-                    disabled={answerInput.trim().length === 0}
-                    className="min-h-[44px] rounded-xl border-2 border-[#26180E] bg-[#1F5E3B] px-4 py-2 text-xs sm:text-sm font-black text-white hover:bg-[#164A2E] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                  >
-                    Doğrula
-                  </button>
-                </div>
-              </form>
-            </>
-          ) : (
             <div data-testid="parental-real-money-disclosure" className="space-y-3.5">
               {/* Honest Platform & Verification Gate Banner */}
               {!isAndroidGooglePlay ? (
@@ -328,7 +193,7 @@ export function ParentalGateModal({
                 <div className="rounded-xl border-2 border-[#1F5E3B] bg-[#DCFCE7] px-3.5 py-2.5 text-xs font-bold text-[#14532D] flex items-start gap-2">
                   <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    Ebeveyn doğrulaması tamamlandı. Fiyatlar Google Play&apos;den yerel para biriminizle alınır ve her işlem sunucu doğrulamasından sonra hesabınıza eklenir.
+                    Fiyatlar Google Play&apos;den yerel para biriminizle alınır ve her işlem sunucu doğrulamasından sonra hesabınıza eklenir.
                   </span>
                 </div>
               )}
@@ -555,7 +420,6 @@ export function ParentalGateModal({
                 Kapat
               </button>
             </div>
-          )}
         </div>
       </div>
     </div>

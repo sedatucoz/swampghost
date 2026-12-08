@@ -11,6 +11,7 @@ import type {
   HelperCompanionState,
   HelperId,
 } from './helperCompanion';
+import type { RearSpawnZone, SpawnZoneBalancer } from './spawnZones';
 import type { SwampDeformationMesh } from './swampDeformationMesh';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
@@ -152,6 +153,10 @@ export interface ApproachMotion {
   retreatTimer?: number;
   /** Configured smooth retreat/submerge animation duration (seconds) */
   retreatDuration?: number;
+  /** Balanced rear swamp spawn corridor ('left' | 'center' | 'right') */
+  spawnZone?: RearSpawnZone;
+  /** Optional character widthScale for exact edge-safe horizontal clamping */
+  widthScale?: number;
 }
 
 export interface SpawnPoint {
@@ -172,6 +177,8 @@ export interface SpawnPoint {
   poolRadiusY: number;
   /** Seed for deterministic reeds / organic surface curves around this spot */
   decorSeed: number;
+  /** Rear swamp horizontal spawn region ('left' | 'center' | 'right') */
+  spawnZone?: RearSpawnZone;
 }
 
 /**
@@ -234,6 +241,8 @@ export interface GhostEntity {
   movementMode: GhostMovementMode;
   /** Dedicated motion state populated only when movementMode === 'approach' */
   approach?: ApproachMotion;
+  /** Assigned rear swamp spawn zone ('left' | 'center' | 'right') for non-boss ghosts */
+  spawnZone?: RearSpawnZone;
   lifecycle: GhostLifecycle;
   /** Elapsed time inside the current lifecycle phase (seconds) */
   phaseTime: number;
@@ -849,6 +858,8 @@ export interface GameState {
   lastSpawnedKind: GhostKind | null;
   /** Balanced ~50/50 normal vs horizontally mirrored visual facing state */
   facingBalancer: GhostFacingBalancer;
+  /** Balanced 3-zone rear swamp spawn state (left / center / right) */
+  spawnZoneBalancer: SpawnZoneBalancer;
   /** Live pointer coordinates for Ateşli Hayalet smooth proximity dodging */
   pointerX: number;
   pointerY: number;

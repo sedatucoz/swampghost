@@ -20,7 +20,61 @@ import type { IntroStorageLike } from './introCinematic';
 
 export const DIFFICULTY_INTRO_STORAGE_KEY = 'swamp_ghost_difficulty_intro_v1';
 export const DIFFICULTY_INTRO_ASSET_ID = 'swamp_ghost_difficulty_casting_v1';
-export const DIFFICULTY_INTRO_VIDEO_SRC = '/assets/aistudio/casting_8a25877d.mp4';
+export const DIFFICULTY_INTRO_RELATIVE_PATH = 'assets/aistudio/casting_8a25877d.mp4';
+export const DIFFICULTY_INTRO_FALLBACK_RELATIVE_PATH = 'assets/intro/difficulty_intro.mp4';
+
+/**
+ * Resolves Vite's runtime `import.meta.env.BASE_URL` safely in both browser builds
+ * and Node.js unit-test contexts (where `import.meta.env` may be undefined).
+ */
+export function getRuntimeBaseUrl(explicitBaseUrl?: string): string {
+  if (typeof explicitBaseUrl === 'string' && explicitBaseUrl.trim().length > 0) {
+    return explicitBaseUrl.trim();
+  }
+  try {
+    const env = (import.meta as unknown as { env?: { BASE_URL?: string } }).env;
+    if (env && typeof env.BASE_URL === 'string' && env.BASE_URL.trim().length > 0) {
+      return env.BASE_URL.trim();
+    }
+  } catch {
+    // Ignore in non-Vite runtimes
+  }
+  return '/';
+}
+
+/**
+ * Builds a base-path-safe public asset URL that works consistently in:
+ * - Google AI Studio Preview (root or sub-path proxied URLs)
+ * - Vite production builds (`dist/` with custom or default `base`)
+ * - Capacitor Android WebView (`https://localhost/...` or relative `./`)
+ */
+export function resolvePublicAssetUrl(
+  assetRelativePath: string,
+  baseUrl?: string
+): string {
+  const cleanAsset = assetRelativePath.replace(/^\/+/, '');
+  const rawBase = getRuntimeBaseUrl(baseUrl);
+  if (rawBase === './' || rawBase === '.') {
+    return `./${cleanAsset}`;
+  }
+  const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  return `${normalizedBase}${cleanAsset}`;
+}
+
+export const DIFFICULTY_INTRO_VIDEO_SRC = resolvePublicAssetUrl(DIFFICULTY_INTRO_RELATIVE_PATH);
+export const DIFFICULTY_INTRO_FALLBACK_SRC = resolvePublicAssetUrl(
+  DIFFICULTY_INTRO_FALLBACK_RELATIVE_PATH
+);
+
+export function getDifficultyIntroVideoSources(baseUrl?: string): readonly string[] {
+  return [
+    resolvePublicAssetUrl(DIFFICULTY_INTRO_RELATIVE_PATH, baseUrl),
+    resolvePublicAssetUrl(DIFFICULTY_INTRO_FALLBACK_RELATIVE_PATH, baseUrl),
+  ];
+}
+
+export const DIFFICULTY_INTRO_VIDEO_SOURCES: readonly string[] =
+  getDifficultyIntroVideoSources();
 
 export interface DifficultyIntroEntry {
   readonly completed: boolean;

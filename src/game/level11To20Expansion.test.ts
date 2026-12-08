@@ -458,13 +458,13 @@ test('17. Zengin Hayalet awards weighted 1-4 coins strictly decreasing in probab
   advanceFrames(state, 2.0, rng);
   const sp = state.spawnPoints.find((s) => s.id === g.spawnId)!;
   const b = getGhostVisualBounds(g, sp, state.swampMesh);
-  const tap = handlePointerTap(state, b.cx, b.hitCy, () => 0.7);
+  const tap = handlePointerTap(state, b.cx, b.hitCy, () => 0.9);
   assert.equal(tap.hit, true);
   assert.equal(tap.coinsAwarded, 2);
   assert.equal(state.runCoins, 2);
 
   // Repeated tap on dying ghost must never double-award coins
-  handlePointerTap(state, b.cx, b.hitCy, () => 0.7);
+  handlePointerTap(state, b.cx, b.hitCy, () => 0.9);
   assert.equal(state.runCoins, 2);
 });
 

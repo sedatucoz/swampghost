@@ -76,7 +76,7 @@ export const ABILITY_DEFINITIONS: Readonly<Record<AbilityId, AbilityDefinition>>
     description:
       'Ekrandaki tüm hayaletleri ve Boss’u 3 saniyeliğine dondurur. Donmuş hedefleri yakalamaya devam edebilirsin.',
     effectBadge: '3 sn Tüm Hayalet & Boss Donma',
-    price: 60,
+    price: 75,
     durationSec: MAGIC_LANTERN_DURATION_SEC,
     baseCooldownSec: 14,
     maxUsesPerLevelByDifficulty: Object.freeze({
@@ -97,7 +97,7 @@ export const ABILITY_DEFINITIONS: Readonly<Record<AbilityId, AbilityDefinition>>
     description:
       'Tüm hayaletlerin ve Boss’un hareket hızını 4 saniyeliğine belirgin şekilde yavaşlatır.',
     effectBadge: '4 sn Hareket Yavaşlatma',
-    price: 45,
+    price: 60,
     durationSec: HOURGLASS_DURATION_SEC,
     baseCooldownSec: 12,
     maxUsesPerLevelByDifficulty: Object.freeze({
@@ -118,7 +118,7 @@ export const ABILITY_DEFINITIONS: Readonly<Record<AbilityId, AbilityDefinition>>
     description:
       'Ekrandaki 1 normal hayaleti 3 saniyeliğine yerinde sabitler. Boss üzerinde çalışmaz.',
     effectBadge: '3 sn Tek Hayalet Sabitleme',
-    price: 25,
+    price: 35,
     durationSec: MAGIC_NET_DURATION_SEC,
     baseCooldownSec: 7,
     maxUsesPerLevelByDifficulty: Object.freeze({
@@ -139,7 +139,7 @@ export const ABILITY_DEFINITIONS: Readonly<Record<AbilityId, AbilityDefinition>>
     description:
       '5 saniye boyunca aktif kalır ve en fazla 1 hayaletin kaçmasını engelleyerek canını korur.',
     effectBadge: '5 sn · 1 Kaçış Engeller',
-    price: 35,
+    price: 45,
     durationSec: SWAMP_SHIELD_DURATION_SEC,
     baseCooldownSec: 11,
     maxUsesPerLevelByDifficulty: Object.freeze({
@@ -160,7 +160,7 @@ export const ABILITY_DEFINITIONS: Readonly<Record<AbilityId, AbilityDefinition>>
     description:
       '8 saniye boyunca bataklıkta beliren altın düşüşlerini kendine çekerek otomatik toplar. Yeni altın üretmez.',
     effectBadge: '8 sn Altın Çekimi',
-    price: 40,
+    price: 55,
     durationSec: GOLD_MAGNET_DURATION_SEC,
     baseCooldownSec: 10,
     maxUsesPerLevelByDifficulty: Object.freeze({

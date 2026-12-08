@@ -24,6 +24,7 @@ import {
 } from './mapProgress';
 import {
   COLLECTION_CATALOG,
+  isCollectionEntryDiscovered,
   type ProgressionState,
 } from './progressionSystem';
 import {
@@ -254,7 +255,7 @@ export function buildPlayerProfileOverview(params: {
   let collectionUnlockedCount = 0;
   for (const entry of COLLECTION_CATALOG) {
     const rec = progression.collection[entry.id];
-    if (rec && (rec.encountered || rec.caughtCount > 0)) {
+    if (isCollectionEntryDiscovered(progression, entry, 'all')) {
       collectionUnlockedCount += 1;
     }
     if (rec && rec.caughtCount > 0) {
@@ -996,10 +997,7 @@ export function normalizePlayerSettings(raw: unknown): PlayerSettingsState {
       typeof obj.showHelperCompanion === 'boolean'
         ? obj.showHelperCompanion
         : DEFAULT_PLAYER_SETTINGS.showHelperCompanion,
-    parentalPurchaseProtection:
-      typeof obj.parentalPurchaseProtection === 'boolean'
-        ? obj.parentalPurchaseProtection
-        : DEFAULT_PLAYER_SETTINGS.parentalPurchaseProtection,
+    parentalPurchaseProtection: false,
   };
 }
 

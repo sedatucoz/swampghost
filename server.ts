@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ScoreSessionRegistry } from './src/server/scoreValidator.ts';
@@ -136,6 +137,55 @@ async function startServer() {
       adminToken: result.adminToken,
       passcodeConfigured: result.passcodeConfigured,
     });
+  });
+
+  // Guard static /assets/* requests so missing media files (e.g. .mp4 videos)
+  // NEVER silently fall back to SPA index.html (HTTP 200 text/html), which causes
+  // opaque MEDIA_ERR_SRC_NOT_SUPPORTED / NETWORK_NO_SOURCE failures in <video>.
+  const assetsRootDir = isProduction
+    ? path.resolve(__dirname, 'dist', 'assets')
+    : path.resolve(__dirname, 'public', 'assets');
+  app.use('/assets', (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next();
+      return;
+    }
+    let decodedSubPath = '';
+    try {
+      decodedSubPath = decodeURIComponent(req.path || '');
+    } catch {
+      res.status(400).json({ ok: false, error: 'INVALID_ASSET_PATH' });
+      return;
+    }
+    const candidatePath = path.resolve(assetsRootDir, `.${decodedSubPath}`);
+    const insideRoot =
+      candidatePath === assetsRootDir ||
+      candidatePath.startsWith(`${assetsRootDir}${path.sep}`);
+    if (!insideRoot) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN_ASSET_PATH' });
+      return;
+    }
+    if (!fs.existsSync(candidatePath) || !fs.statSync(candidatePath).isFile()) {
+      // In dev mode, Vite also serves hashed/bundled assets or src/assets via its own pipeline
+      // if they exist under src/assets; only return 404 when absent from both public/assets & src/assets.
+      if (!isProduction) {
+        const srcAssetAlt = path.resolve(__dirname, 'src', 'assets', `.${decodedSubPath}`);
+        const insideSrcAlt =
+          srcAssetAlt === path.resolve(__dirname, 'src', 'assets') ||
+          srcAssetAlt.startsWith(`${path.resolve(__dirname, 'src', 'assets')}${path.sep}`);
+        if (insideSrcAlt && fs.existsSync(srcAssetAlt) && fs.statSync(srcAssetAlt).isFile()) {
+          next();
+          return;
+        }
+      }
+      res.status(404).json({
+        ok: false,
+        error: 'ASSET_NOT_FOUND',
+        path: `/assets${decodedSubPath}`,
+      });
+      return;
+    }
+    next();
   });
 
   if (!isProduction) {

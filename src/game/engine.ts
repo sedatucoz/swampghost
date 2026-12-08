@@ -67,6 +67,13 @@ import {
   resetGhostFacingBalancer,
 } from './ghostFacing';
 import {
+  classifySpawnZoneFromNx,
+  createSpawnZoneBalancer,
+  pickBalancedRearSpawnZone,
+  type RearSpawnZone,
+  resetSpawnZoneBalancer,
+} from './spawnZones';
+import {
   advanceHelperValidTapCounter,
   buildHelperCompanionHudInfo,
   consumeHelperAutoCatch,
@@ -88,6 +95,7 @@ import {
   calculateExpWithMultipliers,
   calculateGhostCatchRewards,
   createEmptyNewGhostCounts,
+  getSwampDropLifetimeSec,
   isNewGhostKind,
   rollCaptureDrops,
   SPECIAL_RARE_BASE_POINTS,
@@ -95,7 +103,6 @@ import {
   SPECIAL_RARE_REQUIRED_HITS,
   SPECIAL_RARE_SPAWN_CHANCE,
   SPECIAL_RARE_UNLOCK_LEVEL,
-  SWAMP_DROP_LIFETIME_SEC,
 } from './rewards';
 import { PALETTE } from './palette';
 import {
@@ -672,7 +679,7 @@ export function spawnDropItem(
     amount: Math.max(1, Math.floor(amount)),
     sourceGhostId,
     age: 0,
-    maxLife: SWAMP_DROP_LIFETIME_SEC,
+    maxLife: getSwampDropLifetimeSec(state.difficulty),
     collected: false,
     collectAnim: 0,
     bobPhase: (state.nextDropId * 1.37) % (Math.PI * 2),
@@ -1362,6 +1369,7 @@ export function createInitialState(
     lastSpawnY: -1,
     lastSpawnedKind: null,
     facingBalancer: createGhostFacingBalancer(),
+    spawnZoneBalancer: createSpawnZoneBalancer(),
     pointerX: safeW * 0.5,
     pointerY: safeH * 0.5,
     pointerActive: false,
@@ -1705,6 +1713,7 @@ export function startGame(
   state.lastSpawnY = -1;
   state.lastSpawnedKind = null;
   resetGhostFacingBalancer(state.facingBalancer);
+  resetSpawnZoneBalancer(state.spawnZoneBalancer);
   state.lastRareBossKind = null;
   state.devGhostCooldownSpawns = 0;
   state.specialRareCooldownSpawns = 0;
@@ -3190,6 +3199,32 @@ export function spawnRandomGhost(
       : 1;
   const speedMultiplier = Number((baseSpeedMultiplier * adminSpeedFactor).toFixed(3));
 
+  // Balanced 3-zone rear spawn selection (left / center / right) for all playable normal/special ghosts
+  let chosenZone: RearSpawnZone | undefined;
+  if (!ambient) {
+    if (spawnOptions?.forcedNx !== undefined) {
+      const clampedForcedNx = Math.max(0.14, Math.min(0.86, spawnOptions.forcedNx));
+      chosenZone = classifySpawnZoneFromNx(clampedForcedNx);
+    } else {
+      const activeZones: RearSpawnZone[] = [];
+      for (let i = 0; i < state.ghosts.length; i++) {
+        const ag = state.ghosts[i];
+        if (ag.isBoss || ag.ambient || ag.lifecycle === 'dying') continue;
+        if (ag.spawnZone) {
+          activeZones.push(ag.spawnZone);
+        } else if (ag.approach?.spawnZone) {
+          activeZones.push(ag.approach.spawnZone);
+        } else {
+          const sp = state.spawnPoints.find((p) => p.id === ag.spawnId);
+          if (sp) {
+            activeZones.push(sp.spawnZone ?? classifySpawnZoneFromNx(sp.nx));
+          }
+        }
+      }
+      chosenZone = pickBalancedRearSpawnZone(state.spawnZoneBalancer, activeZones, rng);
+    }
+  }
+
   if (movementMode === 'approach') {
     const activeApproachLanes: number[] = [];
     for (let i = 0; i < state.ghosts.length; i++) {
@@ -3211,13 +3246,15 @@ export function spawnRandomGhost(
       activeApproachLanes,
       rng,
       cfg.approachHoldDuration,
-      cfg.approachRetreatDuration
+      cfg.approachRetreatDuration,
+      chosenZone
     );
 
     let initialProjection = rawInitialProjection;
     if (spawnOptions?.forcedNx !== undefined) {
       const clampedNx = Math.max(0.14, Math.min(0.86, spawnOptions.forcedNx));
       motion.lane = Math.max(-0.82, Math.min(0.82, (clampedNx - 0.5) * 1.9));
+      motion.spawnZone = classifySpawnZoneFromNx(clampedNx);
       initialProjection = projectApproachPose(motion, state.width, state.height, 0);
       motion.screenX = initialProjection.screenX;
       motion.screenY = initialProjection.screenY;
@@ -3229,6 +3266,8 @@ export function spawnRandomGhost(
       motion.apparentSpeed = initialProjection.apparentSpeed;
     }
 
+    const resolvedApproachZone =
+      motion.spawnZone ?? chosenZone ?? classifySpawnZoneFromNx(initialProjection.screenX / Math.max(1, state.width));
     const spawnId = state.nextSpawnId++;
     const approachSpawn: SpawnPoint = {
       id: spawnId,
@@ -3241,6 +3280,7 @@ export function spawnRandomGhost(
       poolRadiusX: Math.round(58 * initialProjection.worldScale),
       poolRadiusY: Math.round(18 * initialProjection.worldScale),
       decorSeed: rng() * 10,
+      spawnZone: resolvedApproachZone,
     };
 
     state.spawnPoints.push(approachSpawn);
@@ -3261,6 +3301,7 @@ export function spawnRandomGhost(
       encounterCategory,
       movementMode: 'approach',
       approach: motion,
+      spawnZone: resolvedApproachZone,
       lifecycle: 'rising',
       phaseTime: 0,
       phaseDuration: computeContinuousEmergeDuration(cfg, def, speedMultiplier, false),
@@ -3303,7 +3344,7 @@ export function spawnRandomGhost(
     return ghost;
   }
 
-  // Organic random swamp-surface emergence across the entire lower swamp
+  // Organic random swamp-surface emergence across the entire lower swamp (balanced rear-left/center/right)
   let chosenSpawn = pickRandomSwampPoint(
     state.width,
     state.height,
@@ -3314,6 +3355,8 @@ export function spawnRandomGhost(
       ambient,
       lastX: state.lastSpawnX,
       lastY: state.lastSpawnY,
+      preferredZone: chosenZone,
+      widthScale: def.widthScale,
     }
   );
 
@@ -3348,7 +3391,12 @@ export function spawnRandomGhost(
     const clampedNx = Math.max(0.14, Math.min(0.86, spawnOptions.forcedNx));
     chosenSpawn.nx = clampedNx;
     chosenSpawn.x = Math.round(state.width * clampedNx);
+    chosenSpawn.spawnZone = classifySpawnZoneFromNx(clampedNx);
   }
+
+  const resolvedEmergeZone =
+    chosenSpawn.spawnZone ?? chosenZone ?? classifySpawnZoneFromNx(chosenSpawn.nx);
+  chosenSpawn.spawnZone = resolvedEmergeZone;
 
   state.nextSpawnId += 1;
   state.spawnPoints.push(chosenSpawn);
@@ -3374,6 +3422,7 @@ export function spawnRandomGhost(
     kind,
     encounterCategory,
     movementMode: 'emerge',
+    spawnZone: ambient ? undefined : resolvedEmergeZone,
     lifecycle: 'rising',
     phaseTime: 0,
     phaseDuration: emergeDuration,
@@ -4509,7 +4558,9 @@ export function handlePointerTap(
   const dropHitRadius = 38;
   for (let i = state.drops.length - 1; i >= 0; i--) {
     const drop = state.drops[i];
-    if (drop.collected || state.collectedDropIds.has(drop.id)) continue;
+    if (drop.collected || drop.age >= drop.maxLife || state.collectedDropIds.has(drop.id)) {
+      continue;
+    }
     const bobOffset = Math.sin(drop.age * 3.8 + drop.bobPhase) * 4;
     const dx = x - drop.x;
     const dy = y - (drop.y + bobOffset);
@@ -5134,8 +5185,13 @@ export function stepGame(
         if (d.collectAnim < 1) {
           activeDrops.push(d);
         }
-      } else if (magnetActive && d.kind === 'gold' && !state.collectedDropIds.has(d.id)) {
-        // Altın Mıknatısı: smoothly pulls existing active gold drops and collects exact original amount
+      } else if (
+        magnetActive &&
+        d.kind === 'gold' &&
+        d.age < d.maxLife &&
+        !state.collectedDropIds.has(d.id)
+      ) {
+        // Altın Mıknatısı: smoothly pulls existing active (non-expired) gold drops and collects exact original amount
         const dx = magnetTargetX - d.x;
         const dy = magnetTargetY - d.y;
         const dist = Math.hypot(dx, dy);
@@ -5157,6 +5213,9 @@ export function stepGame(
         d.age += dt;
         if (d.age < d.maxLife) {
           activeDrops.push(d);
+        } else {
+          // Permanently retire expired drops so they can never reactivate or grant rewards
+          state.collectedDropIds.add(d.id);
         }
       }
     }

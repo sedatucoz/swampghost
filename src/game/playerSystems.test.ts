@@ -359,7 +359,7 @@ test('D. Player Settings clamp volumes, persist cleanly, and expose valid visual
   assert.equal(reloaded.vibrationEnabled, false);
   assert.equal(reloaded.visualEffectIntensity, 'low');
   assert.equal(reloaded.showHelperCompanion, false);
-  assert.equal(reloaded.parentalPurchaseProtection, true);
+  assert.equal(reloaded.parentalPurchaseProtection, false);
 
   assert.equal(VISUAL_EFFECT_INTENSITY_META.off.enabled, false);
   assert.equal(VISUAL_EFFECT_INTENSITY_META.off.alphaMultiplier, 0);
