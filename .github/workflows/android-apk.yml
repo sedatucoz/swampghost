@@ -1,181 +1,150 @@
-
-name: Swamp Ghost - Android APK
+name: Build Swamp Ghost Android APK
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
+      - master
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build-apk:
-    name: Build Swamp Ghost APK
+  build-android-apk:
+    name: Build Swamp Ghost Debug APK
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Repository
-      - name: Checkout Repository
+      - name: 1. Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Node.js
-      - name: Setup Node.js 22
+      - name: 2. Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
 
-      # 3. Bun
-      - name: Setup Bun
+      - name: 3. Setup Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
 
-      # 4. Java 21
-      - name: Setup Java 21
+      - name: 4. Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-          architecture: x64
 
-      # 5. Verify Java
-      - name: Verify Java
+      - name: 5. Verify Java 21 and Gradle versions
         run: |
           java -version
-          javac -version
-          echo "JAVA_HOME=$JAVA_HOME"
+          chmod +x android/gradlew
+          (cd android && ./gradlew --version --no-daemon)
 
-      # 6. Check project files
-      - name: Verify Project Files
+      - name: 6. Verify project files and required assets
         run: |
-          echo "Checking required project files..."
-
-          REQUIRED_FILES=(
-            package.json
-            bun.lock
-            android/gradlew
-          )
-
-          for file in "${REQUIRED_FILES[@]}"; do
-            if [ -s "$file" ]; then
-              echo "OK: $file"
-            else
-              echo "ERROR: Missing or empty file: $file"
-              exit 1
-            fi
-          done
-
-          echo "Checking Capacitor configuration..."
-
-          if [ -s capacitor.config.json ] || \
-             [ -s capacitor.config.ts ] || \
-             [ -s capacitor.config.js ]; then
-            echo "OK: Capacitor configuration found."
-          else
-            echo "ERROR: Capacitor configuration not found."
-            exit 1
-          fi
-
-          echo "Searching for video files..."
-          find public -type f \( -iname "*.mp4" -o -iname "*.mov" \) -print
-
+          test -f package.json
+          test -f bun.lock
+          test -f capacitor.config.json
+          test -f android/gradlew
           if [ ! -s public/assets/intro/opening_cinematic.mp4 ]; then
-            echo "ERROR: Opening video is missing."
+            echo "ERROR: Opening cinematic video is missing or empty: public/assets/intro/opening_cinematic.mp4" >&2
             exit 1
           fi
-
           if [ ! -s public/assets/aistudio/casting_8a25877d.mp4 ]; then
-            echo "ERROR: Difficulty intro video is missing."
-            echo "Expected: public/assets/aistudio/casting_8a25877d.mp4"
+            echo "ERROR: Difficulty intro video is missing or empty: public/assets/aistudio/casting_8a25877d.mp4" >&2
             exit 1
           fi
+          echo "Project files and required cinematic videos verified."
 
-          echo "All required files verified."
-
-      # 7. Install dependencies
-      - name: Install Dependencies
+      - name: 7. Install dependencies with Bun lockfile
         run: bun install --frozen-lockfile
 
-      # 8. TypeScript check
-      - name: TypeScript Check
-        run: bunx tsc --noEmit
+      - name: 8. Run TypeScript checks
+        run: bun run lint
 
-      # 9. Run tests
-      - name: Run Tests
-        run: bun test
-
-      # 10. Build web application
-      - name: Build Web Application
-        run: bun run build
-
-      # 11. Verify production videos
-      - name: Verify Production Videos
+      - name: 9. Run comprehensive Swamp Ghost test suite
         run: |
-          echo "Checking production video files..."
+          bun run tsx --test \
+            src/game/abilities.test.ts \
+            src/game/adminPanelAndSecurity.test.ts \
+            src/game/continuousEmergence.test.ts \
+            src/game/cosmetics.test.ts \
+            src/game/difficultyExpTargets.test.ts \
+            src/game/difficultyIntroCinematic.test.ts \
+            src/game/economyChestsResetAndCollection.test.ts \
+            src/game/goldEconomy.test.ts \
+            src/game/helperCompanion.test.ts \
+            src/game/introCinematic.test.ts \
+            src/game/level11To19SizingAndDepth.test.ts \
+            src/game/level11To20Expansion.test.ts \
+            src/game/level20DevBoss.test.ts \
+            src/game/levelCompleteAndStars.test.ts \
+            src/game/levelNotificationsAndMirror.test.ts \
+            src/game/mapBossAndThreeHeart.test.ts \
+            src/game/persistentSurfaceState.test.ts \
+            src/game/playerSystems.test.ts \
+            src/game/progressionSystem.test.ts \
+            src/game/referenceSprites.test.ts \
+            src/game/releaseLevel20AndDoubleSpawn.test.ts \
+            src/game/spawnExpRetreatDifficulty.test.ts \
+            src/game/spawnZones.test.ts \
+            src/game/stage3SpawnAndBossBalance.test.ts \
+            src/game/systemAuditAndVideo.test.ts \
+            src/game/threeLivesAndScenery.test.ts \
+            src/server/googlePlayBilling.test.ts
 
-          test -s dist/assets/intro/opening_cinematic.mp4
+      - name: 10. Validate Android WebView MP4 video compatibility
+        run: bun run verify:videos
 
-          test -s dist/assets/aistudio/casting_8a25877d.mp4
-
-          echo "Production videos verified."
-
-      # 12. Sync Capacitor
-      - name: Sync Android
-        run: bunx cap sync android
-
-      # 13. Verify Android video assets
-      - name: Verify Android Video Assets
+      - name: 11. Build production web app and verify bundled video assets
         run: |
-          echo "Searching Android assets..."
-
-          find android/app/src/main/assets -type f -iname "*.mp4" -print
-
-          test -s android/app/src/main/assets/public/assets/intro/opening_cinematic.mp4
-
-          test -s android/app/src/main/assets/public/assets/aistudio/casting_8a25877d.mp4
-
-          echo "Android video assets verified."
-
-      # 14. Prepare Gradle
-      - name: Prepare Gradle
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew --stop
-          ./gradlew clean
-
-      # 15. Verify Gradle Java
-      - name: Verify Gradle Java
-        run: |
-          cd android
-          ./gradlew --version
-
-      # 16. Build APK
-      - name: Build Debug APK
-        run: |
-          cd android
-          ./gradlew assembleDebug \
-            --no-daemon \
-            --stacktrace
-
-      # 17. Verify APK
-      - name: Verify APK
-        run: |
-          APK="android/app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -s "$APK" ]; then
-            echo "ERROR: APK was not generated."
+          bun run build
+          if [ ! -s dist/assets/intro/opening_cinematic.mp4 ]; then
+            echo "ERROR: Opening cinematic video is missing in dist: dist/assets/intro/opening_cinematic.mp4" >&2
+            exit 1
+          fi
+          if [ ! -s dist/assets/aistudio/casting_8a25877d.mp4 ]; then
+            echo "ERROR: Difficulty intro video is missing in dist: dist/assets/aistudio/casting_8a25877d.mp4" >&2
             exit 1
           fi
 
-          echo "APK successfully generated."
-          ls -lh "$APK"
+      - name: 12. Sync Capacitor Android and verify Android packaged video assets
+        run: |
+          bunx cap sync android
+          if [ ! -s android/app/src/main/assets/public/assets/intro/opening_cinematic.mp4 ]; then
+            echo "ERROR: Opening cinematic video is missing in Android assets: android/app/src/main/assets/public/assets/intro/opening_cinematic.mp4" >&2
+            exit 1
+          fi
+          if [ ! -s android/app/src/main/assets/public/assets/aistudio/casting_8a25877d.mp4 ]; then
+            echo "ERROR: Difficulty intro video is missing in Android assets: android/app/src/main/assets/public/assets/aistudio/casting_8a25877d.mp4" >&2
+            exit 1
+          fi
 
-      # 18. Upload APK
-      - name: Upload APK
+      - name: 13. Clean Android build outputs
+        working-directory: android
+        run: ./gradlew clean --no-daemon
+
+      - name: 14. Build Debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: 15. Verify freshly built APK and extract version
+        id: apk_meta
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          VERSION_NAME=$(grep -E 'versionName\s+"[^"]+"' android/app/build.gradle | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E 'versionCode\s+[0-9]+' android/app/build.gradle | head -n 1 | awk '{print $2}')
+          echo "version_name=${VERSION_NAME:-1.0}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE:-1}" >> "$GITHUB_OUTPUT"
+          ls -lh "$APK"
+          sha256sum "$APK"
+
+      - name: 16. Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Swamp-Ghost-Android-APK
+          name: swamp-ghost-v${{ steps.apk_meta.outputs.version_name }}-b${{ steps.apk_meta.outputs.version_code }}-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14

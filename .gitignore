@@ -10,7 +10,8 @@ coverage/
 .playwright-cli/
 .cache/
 .vite/
-public/assets/aistudio/
+public/assets/aistudio/*
+!public/assets/aistudio/casting_8a25877d.mp4
 
 # Android local build, binaries & signing secrets (never commit signing keys)
 *.apk
