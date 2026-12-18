@@ -224,7 +224,7 @@ test('10-12. Level 11-15 intros, silent Level 16-19, and Level 20 Boss intro fir
     15: {
       noticeKey: 'level-15-wealthy',
       title: 'Seviye 15 – Zengin Hayalet',
-      messageSubstring: 'Zengin Hayalet sahnede! Yakalamayı başarırsanız size 1 ile 4 arasında coin bırakabilir.',
+      messageSubstring: 'Zengin Hayalet sahnede! Yakalamayı başarırsanız 0, 1 veya 2 coin bırakabilir.',
       requiredHits: 1,
     },
   };
