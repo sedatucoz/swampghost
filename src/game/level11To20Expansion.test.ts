@@ -200,7 +200,7 @@ test('10-12. Level 11-15 intros, silent Level 16-19, and Level 20 Boss intro fir
     11: {
       noticeKey: 'level-11-scholar',
       title: 'Seviye 11 – Bilgin Hayalet',
-      messageSubstring: 'Bilgin Hayalet sahnede! Normal hayaletlerden daha fazla EXP kazandırır.',
+      messageSubstring: 'Bilgin Hayalet sahnede! Normal hayaletlerden daha fazla Puan kazandırır.',
       requiredHits: CHARACTER_REGISTRY.scholar.requiredHits,
     },
     12: {
@@ -429,27 +429,26 @@ test('16. Şakacı Hayalet preserves stage-1 prank fakeout without counting as m
   assert.equal(state.streak, 9);
 });
 
-test('17. Zengin Hayalet awards weighted 1-4 coins strictly decreasing in probability once per catch', () => {
-  assert.equal(WEALTHY_GHOST_COIN_MIN, 1);
-  assert.equal(WEALTHY_GHOST_COIN_MAX, 4);
+test('17. Zengin Hayalet awards weighted 0-2 coins according to configured probabilities once per catch', () => {
+  assert.equal(WEALTHY_GHOST_COIN_MIN, 0);
+  assert.equal(WEALTHY_GHOST_COIN_MAX, 2);
 
   const rng = makeSeededRng(7777);
-  const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const counts: Record<number, number> = { 0: 0, 1: 0, 2: 0 };
   const N = 20000;
   for (let i = 0; i < N; i++) {
     const c = rollWealthyGhostCoins(rng);
-    assert.ok(c >= 1 && c <= 4 && Number.isInteger(c), `Coin reward out of 1..4: ${c}`);
+    assert.ok(c >= 0 && c <= 2 && Number.isInteger(c), `Coin reward out of 0..2: ${c}`);
     counts[c] += 1;
   }
 
+  assert.ok(counts[0] > counts[1], `0 coins (${counts[0]}) must be more common than 1 (${counts[1]})`);
   assert.ok(counts[1] > counts[2], `1 coin (${counts[1]}) must be more common than 2 (${counts[2]})`);
-  assert.ok(counts[2] > counts[3], `2 coins (${counts[2]}) must be more common than 3 (${counts[3]})`);
-  assert.ok(counts[3] > counts[4], `3 coins (${counts[3]}) must be more common than 4 (${counts[4]})`);
-  assert.ok(counts[4] > 0, '4 coins must still be achievable');
+  assert.ok(counts[2] > 0, '2 coins must still be achievable');
 
   // Verify calculateGhostCatchRewards & real engine capture award coins strictly once
   const reward = calculateGhostCatchRewards('wealthy', () => 0.99, 'normal', 2);
-  assert.equal(reward.coins, 4);
+  assert.equal(reward.coins, 2);
 
   const state = createInitialState(430, 900, 0, 'normal');
   startGame(state, rng, 15, 'normal', true);
