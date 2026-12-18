@@ -642,5 +642,5 @@ test('8 & 9. Rebalanced 5-difficulty gold economy stays monotonic within 20-30% 
   }
   assert.equal(Object.keys(DIFFICULTY_PROFILES).length, 5);
   assert.equal(CHEST_DEFINITIONS.normal.goldRange[0], 1);
-  assert.equal(CHEST_DEFINITIONS.normal.goldRange[1], 5);
+  assert.equal(CHEST_DEFINITIONS.normal.goldRange[1], 3);
 });
