@@ -622,6 +622,235 @@ function drawCattailCluster(
   ctx.restore();
 }
 
+export interface WoodenSignLogoRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+// Original SwampTitleEmblem tight artwork bounds inside its canonical 540x168 viewBox
+const ORIGINAL_LOGO_CROP_X = 90;
+const ORIGINAL_LOGO_CROP_Y = 0;
+const ORIGINAL_LOGO_CROP_W = 360;
+const ORIGINAL_LOGO_CROP_H = 162;
+const ORIGINAL_LOGO_ASPECT = ORIGINAL_LOGO_CROP_W / ORIGINAL_LOGO_CROP_H;
+
+/**
+ * Computes centered, aspect-ratio-preserving bounds for placing the original
+ * SWAMP GHOST emblem naturally inside the Level 1–10 wooden signboard.
+ */
+export function computeWoodenSignLogoRect(bw: number, bh: number): WoodenSignLogoRect {
+  const maxW = bw * 1.78;
+  const maxH = bh * 1.72;
+  let width = maxW;
+  let height = width / ORIGINAL_LOGO_ASPECT;
+  if (height > maxH) {
+    height = maxH;
+    width = height * ORIGINAL_LOGO_ASPECT;
+  }
+  return {
+    x: -width * 0.5,
+    y: -height * 0.5,
+    width,
+    height,
+  };
+}
+
+let cachedSignLogoCanvas: HTMLCanvasElement | null = null;
+let cachedSignLogoFontReady = false;
+let signLogoFontHooked = false;
+
+/**
+ * Draws the exact original `SwampTitleEmblem` (flourishes, Swamp Ghost crest,
+ * glossy eyes, and stacked Fraunces serif "SWAMP" + "GHOST" lockup with original
+ * palette colors) into a high-DPI offscreen canvas for crisp, zero-GC rendering
+ * on the Level 1–10 wooden signs.
+ */
+function getOriginalSwampGhostLogoCanvas(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+
+  if (!signLogoFontHooked && document.fonts?.ready) {
+    signLogoFontHooked = true;
+    void document.fonts.ready.then(() => {
+      if (!cachedSignLogoFontReady) {
+        cachedSignLogoFontReady = true;
+        cachedSignLogoCanvas = null; // Re-rasterize once Fraunces font finishes loading
+      }
+    });
+  }
+
+  if (cachedSignLogoCanvas) return cachedSignLogoCanvas;
+
+  const scale = 2.5;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(ORIGINAL_LOGO_CROP_W * scale);
+  canvas.height = Math.round(ORIGINAL_LOGO_CROP_H * scale);
+  const g = canvas.getContext('2d');
+  if (!g) return null;
+
+  const rootStyle =
+    typeof window !== 'undefined' ? window.getComputedStyle(document.documentElement) : null;
+  const readVar = (name: string, fallback: string): string =>
+    rootStyle?.getPropertyValue(name).trim() || fallback;
+
+  const cCream = readVar('--color-cream', '#F4DBC5');
+  const cMuted = readVar('--color-muted', '#B2B5C4');
+  const cGhostBody = readVar('--color-ghost-body', '#677F64');
+  const cGhostEdge = readVar('--color-ghost-edge', '#31364C');
+  const cDark = readVar('--color-dark', '#31364C');
+  const cLight = readVar('--color-light', '#CED0DC');
+
+  g.save();
+  g.scale(scale, scale);
+  g.translate(-ORIGINAL_LOGO_CROP_X, -ORIGINAL_LOGO_CROP_Y);
+
+  // 1. Original flat matte swamp flourishes (exact coordinates from SwampTitleEmblem)
+  g.strokeStyle = cCream;
+  g.lineWidth = 2.4;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(102, 36);
+  g.quadraticCurveTo(180, 20, 240, 26);
+  g.moveTo(438, 36);
+  g.quadraticCurveTo(360, 20, 300, 26);
+  g.stroke();
+
+  g.strokeStyle = cMuted;
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(142, 152);
+  g.quadraticCurveTo(270, 162, 398, 152);
+  g.stroke();
+
+  // 2. Iconic flat-vector Swamp Ghost crest at (270, 26) (exact paths from SwampTitleEmblem)
+  g.save();
+  g.translate(270, 26);
+
+  const ghostSilhouette = new Path2D(
+    'M -11 -16 C -11 -27, 11 -27, 12 -14 C 14 -4, 19 4, 23 11 L 16 14 L 18 20 L 11 15 L 4 19 L 1 14 L -4 25 L -9 15 L -15 21 L -14 12 L -20 13 C -16 4, -12 -6, -11 -16 Z'
+  );
+  g.fillStyle = cGhostBody;
+  g.fill(ghostSilhouette);
+  g.strokeStyle = cGhostEdge;
+  g.lineWidth = 2.8;
+  g.lineJoin = 'round';
+  g.stroke(ghostSilhouette);
+
+  // Inner cloak shadow wedges
+  g.fillStyle = cGhostEdge;
+  g.fill(new Path2D('M -8 -2 L -14 12 L -9 13 Z'));
+  g.fill(new Path2D('M 0 -1 L -1 14 L 5 14 Z'));
+  g.fill(new Path2D('M 8 -4 L 14 13 L 20 11 Z'));
+
+  // Glossy oval eyes (cream rim + dark iris + light catchlight)
+  const drawCrestEye = (
+    cx: number,
+    cy: number,
+    rotDeg: number,
+    rxOuter: number,
+    ryOuter: number,
+    rxInner: number,
+    ryInner: number,
+    dotX: number,
+    dotY: number
+  ) => {
+    const rad = (rotDeg * Math.PI) / 180;
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(rad);
+    g.beginPath();
+    g.ellipse(0, 0, rxOuter, ryOuter, 0, 0, Math.PI * 2);
+    g.fillStyle = cCream;
+    g.fill();
+    g.beginPath();
+    g.ellipse(0, 0, rxInner, ryInner, 0, 0, Math.PI * 2);
+    g.fillStyle = cGhostEdge;
+    g.fill();
+    g.restore();
+
+    g.beginPath();
+    g.arc(dotX, dotY, 1.1, 0, Math.PI * 2);
+    g.fillStyle = cLight;
+    g.fill();
+  };
+
+  drawCrestEye(-4.2, -11, 10, 3.1, 4.5, 2.4, 3.7, -5.0, -12.2);
+  drawCrestEye(4.0, -10.8, -9, 3.2, 4.6, 2.5, 3.8, 3.2, -12.0);
+  g.restore();
+
+  // 3. Original stacked editorial lockup ("SWAMP" + "GHOST") with exact Fraunces typography & dark offset
+  const drawSpacedText = (
+    text: string,
+    centerX: number,
+    baselineY: number,
+    letterSpacing: number,
+    fillColor: string,
+    strokeColor: string,
+    strokeWidth: number
+  ) => {
+    const chars = Array.from(text);
+    const widths = chars.map((ch) => g.measureText(ch).width);
+    const totalW =
+      widths.reduce((acc, w) => acc + w, 0) + Math.max(0, chars.length - 1) * letterSpacing;
+    let cursorX = centerX - totalW * 0.5;
+
+    g.lineJoin = 'round';
+    g.miterLimit = 2;
+    g.lineWidth = strokeWidth;
+    g.strokeStyle = strokeColor;
+    g.fillStyle = fillColor;
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+
+    for (let i = 0; i < chars.length; i++) {
+      g.strokeText(chars[i], cursorX, baselineY);
+      g.fillText(chars[i], cursorX, baselineY);
+      cursorX += widths[i] + letterSpacing;
+    }
+  };
+
+  g.font = '700 60px Fraunces, Georgia, serif';
+  drawSpacedText('SWAMP', 270, 102, 3, cDark, cDark, 9);
+  drawSpacedText('SWAMP', 270, 97, 3, cLight, cDark, 9);
+
+  g.font = '700 44px Fraunces, Georgia, serif';
+  drawSpacedText('GHOST', 270, 144, 9, cDark, cDark, 8);
+  drawSpacedText('GHOST', 270, 139, 9, cCream, cDark, 8);
+
+  g.restore();
+
+  cachedSignLogoCanvas = canvas;
+  return cachedSignLogoCanvas;
+}
+
+function traceWoodenPlankPath(ctx: CanvasRenderingContext2D, bw: number, bh: number): void {
+  ctx.beginPath();
+  ctx.moveTo(-bw, -bh);
+  ctx.lineTo(bw * 0.92, -bh * 0.96);
+  ctx.lineTo(bw, -bh * 0.35);
+  ctx.lineTo(bw * 0.92, -bh * 0.1);
+  ctx.lineTo(bw * 1.02, bh * 0.25);
+  ctx.lineTo(bw * 0.94, bh);
+  ctx.lineTo(-bw * 0.95, bh * 0.96);
+  ctx.lineTo(-bw * 0.9, bh * 0.28);
+  ctx.lineTo(-bw * 1.02, -bh * 0.02);
+  ctx.lineTo(-bw * 0.94, -bh * 0.58);
+  ctx.closePath();
+}
+
+export const SWAMP_GHOST_SIGN_TEXT = 'SWAMP GHOST' as const;
+
+export function drawSwampGhostWoodenSign(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  baseY: number,
+  s: number,
+  inkW: number
+): void {
+  drawWoodenSign(ctx, x, baseY, s, inkW);
+}
+
 function drawWoodenSign(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -679,7 +908,7 @@ function drawWoodenSign(
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  // 2. Slightly tilted weathered wooden signboard (blank rustic cartoon plank)
+  // 2. Slightly tilted weathered wooden signboard with original SWAMP GHOST logo painted onto wood
   ctx.save();
   ctx.translate(6 * s, -77 * s);
   ctx.rotate(0.085);
@@ -687,19 +916,8 @@ function drawWoodenSign(
   const bw = 46 * s;
   const bh = 21 * s;
 
-  // Hand-drawn slightly notched rectangular plank silhouette
-  ctx.beginPath();
-  ctx.moveTo(-bw, -bh);
-  ctx.lineTo(bw * 0.92, -bh * 0.96);
-  ctx.lineTo(bw, -bh * 0.35);
-  ctx.lineTo(bw * 0.92, -bh * 0.1);
-  ctx.lineTo(bw * 1.02, bh * 0.25);
-  ctx.lineTo(bw * 0.94, bh);
-  ctx.lineTo(-bw * 0.95, bh * 0.96);
-  ctx.lineTo(-bw * 0.9, bh * 0.28);
-  ctx.lineTo(-bw * 1.02, -bh * 0.02);
-  ctx.lineTo(-bw * 0.94, -bh * 0.58);
-  ctx.closePath();
+  // Hand-drawn slightly notched rectangular plank silhouette (exact original shape & size)
+  traceWoodenPlankPath(ctx, bw, bh);
 
   // Warm weathered wood fill with subtle lower plank shading
   const plankGrad = ctx.createLinearGradient(0, -bh, 0, bh);
@@ -709,15 +927,9 @@ function drawWoodenSign(
   ctx.fillStyle = plankGrad;
   ctx.fill();
 
-  // Dark cartoon outline
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = inkW;
-  ctx.lineJoin = 'round';
-  ctx.stroke();
-
-  // Subtle weathered plank grain & horizontal seam accents
-  ctx.strokeStyle = 'rgba(38, 43, 53, 0.55)';
-  ctx.lineWidth = Math.max(1.1, 1.45 * s);
+  // Subtle weathered plank grain & horizontal seam accents behind painted logo
+  ctx.strokeStyle = 'rgba(38, 43, 53, 0.34)';
+  ctx.lineWidth = Math.max(1.0, 1.3 * s);
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(-bw * 0.86, bh * 0.14);
@@ -730,12 +942,60 @@ function drawWoodenSign(
   ctx.lineTo(bw * 0.78, -bh * 0.42);
   ctx.stroke();
 
-  // Small nail dot near top-center post join
+  // Original SWAMP GHOST emblem centered & subtly perspective-matched on the plank surface
+  const logoCanvas = getOriginalSwampGhostLogoCanvas();
+  if (logoCanvas) {
+    const rect = computeWoodenSignLogoRect(bw, bh);
+    ctx.save();
+    traceWoodenPlankPath(ctx, bw * 0.96, bh * 0.94);
+    ctx.clip();
+    // Subtle perspective shear matching the angled rustic plank
+    ctx.transform(1, 0, -0.035, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    // Subtle carved/recessed shadow on wood surface
+    ctx.globalAlpha = 0.28;
+    ctx.drawImage(
+      logoCanvas,
+      rect.x + 0.6 * s,
+      rect.y + 0.9 * s,
+      rect.width,
+      rect.height
+    );
+
+    // Primary painted original SWAMP GHOST logo preserving exact colors, shapes & typography
+    ctx.globalAlpha = 0.94;
+    ctx.drawImage(logoCanvas, rect.x, rect.y, rect.width, rect.height);
+
+    // Faint weathered wood-grain pass over the paint so it blends organically into the wood
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = 'rgba(54, 43, 35, 0.18)';
+    ctx.lineWidth = Math.max(0.75, 0.95 * s);
+    ctx.beginPath();
+    ctx.moveTo(-bw * 0.82, -bh * 0.18);
+    ctx.lineTo(bw * 0.76, -bh * 0.14);
+    ctx.moveTo(-bw * 0.74, bh * 0.34);
+    ctx.lineTo(bw * 0.68, bh * 0.38);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // Dark cartoon outer outline of the wooden plank (kept crisp over edges)
+  traceWoodenPlankPath(ctx, bw, bh);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = inkW;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // Small nail dot subtly anchored near top-center plank rim (clear of logo crest)
   ctx.fillStyle = INK;
   ctx.beginPath();
-  ctx.arc(3 * s, -bh * 0.55, Math.max(1.5, 2.0 * s), 0, Math.PI * 2);
+  ctx.arc(3 * s, -bh * 0.84, Math.max(1.3, 1.7 * s), 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
   ctx.restore();
 }
+

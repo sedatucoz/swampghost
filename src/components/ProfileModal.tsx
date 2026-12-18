@@ -1,16 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
   Award,
-  BookOpen,
   Check,
   Coins,
   Crown,
   Flame,
   Ghost,
   Heart,
-  History,
   LogIn,
   LogOut,
   ShieldCheck,
@@ -23,7 +19,6 @@ import {
 } from 'lucide-react';
 import {
   createInitialGoldWallet,
-  GOLD_SOURCE_LABELS,
   type GoldWalletState,
 } from '../game/goldEconomy';
 import {
@@ -32,14 +27,12 @@ import {
 } from '../game/mapProgress';
 import { buildPlayerProfileOverview } from '../game/playerSystems';
 import {
-  COLLECTION_CATALOG,
   createInitialProgressionState,
   type ProgressionState,
 } from '../game/progressionSystem';
 import { validateUsername } from '../game/username';
 import type { PlayerProfileData } from '../services/leaderboardService';
 import { ShopItemArt } from './ShopItemArt';
-import { SwampGhostSprite } from './SwampGhostSprite';
 
 interface ProfileModalProps {
   open: boolean;
@@ -62,19 +55,6 @@ interface ProfileModalProps {
 
 function formatScore(value: number): string {
   return Math.max(0, Math.floor(value)).toLocaleString('tr-TR');
-}
-
-function formatTxTime(timestampMs: number): string {
-  try {
-    return new Date(timestampMs).toLocaleString('tr-TR', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return '';
-  }
 }
 
 export function ProfileModal({
@@ -154,7 +134,6 @@ export function ProfileModal({
   if (!open) return null;
 
   const liveCheck = validateUsername(nameInput);
-  const recentTransactions = effectiveWallet.history.slice(0, 10);
 
   const handleSubmitName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -455,7 +434,7 @@ export function ProfileModal({
               <div className="rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] px-2.5 py-2.5 text-center">
                 <div className="inline-flex items-center justify-center gap-1 text-[10px] uppercase tracking-wider text-[var(--color-light)]/80">
                   <Sparkles className="w-3 h-3 text-[var(--color-cream)]" aria-hidden="true" />
-                  <span>Toplam EXP</span>
+                  <span>Toplam Puan</span>
                 </div>
                 <div
                   data-testid="profile-total-xp"
@@ -623,7 +602,7 @@ export function ProfileModal({
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--color-muted)] font-mono-num">
                     <span>
-                      Açık: Sv.{row.highestUnlockedLevel} · EXP: {formatScore(row.totalXp)} · En İyi Skor: {formatScore(row.bestScore)}
+                      Açık: Sv.{row.highestUnlockedLevel} · Puan: {formatScore(row.totalXp)} · En İyi Skor: {formatScore(row.bestScore)}
                     </span>
                     <div className="flex items-center gap-1">
                       <span
@@ -751,175 +730,6 @@ export function ProfileModal({
                   )}
                 </div>
               </div>
-            </div>
-          </div>
-
-          {/* Stage 10A: Opened Collection Characters (Level 1–20, Original Art + Shadow Locked) */}
-          <div>
-            <div className="flex items-center justify-between mb-2.5">
-              <h3 className="text-[11px] uppercase tracking-[0.14em] font-bold text-[var(--color-cream)] inline-flex items-center gap-1.5">
-                <BookOpen className="w-3.5 h-3.5 text-[var(--color-cream)]" aria-hidden="true" />
-                <span>Açılmış Koleksiyon Karakterleri</span>
-              </h3>
-              <span
-                data-testid="profile-collection-count"
-                className="font-mono-num text-xs font-bold text-[var(--color-cream)]"
-              >
-                {overview.collectionUnlockedCount}/{overview.collectionTotalCount}
-              </span>
-            </div>
-            <div
-              data-testid="profile-ghost-collection"
-              className="grid grid-cols-3 sm:grid-cols-4 gap-2"
-            >
-              {COLLECTION_CATALOG.map((entry) => {
-                const rec = effectiveProgression.collection[entry.id];
-                const unlocked = Boolean(rec && (rec.encountered || rec.caughtCount > 0));
-                const caught = rec?.caughtCount ?? 0;
-                return (
-                  <div
-                    key={entry.id}
-                    data-testid={`collection-card-${entry.id}`}
-                    className={`rounded-xl border p-2 flex flex-col items-center text-center ${
-                      unlocked
-                        ? 'bg-[var(--color-background)] border-[var(--color-swamp)]'
-                        : 'bg-[var(--color-dark)]/60 border-[var(--color-swamp)]/50'
-                    }`}
-                  >
-                    <div className="w-full flex items-center justify-between text-[9px] font-mono-num text-[var(--color-muted)]">
-                      <span>{entry.isBoss ? `Boss ${entry.unlockLevel}` : `Sv.${entry.unlockLevel}`}</span>
-                      <span className="font-bold text-[var(--color-cream)]">
-                        {unlocked ? formatScore(caught) : '🔒'}
-                      </span>
-                    </div>
-                    <div
-                      className={`my-1 ${unlocked ? '' : 'brightness-0 opacity-45 contrast-125'}`}
-                      aria-hidden="true"
-                    >
-                      <SwampGhostSprite kind={entry.kind} className="w-10 h-10" />
-                    </div>
-                    <div className="text-[11px] font-bold text-[var(--color-light)] leading-tight truncate w-full">
-                      {unlocked ? entry.name : 'Kilitli'}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Stage 5G: Shared Gold Wallet & Transaction History */}
-          <div data-testid="profile-gold-history-section">
-            <div className="flex items-center justify-between mb-2.5">
-              <h3 className="text-[11px] uppercase tracking-[0.14em] font-bold text-[var(--color-cream)] inline-flex items-center gap-1.5">
-                <History className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
-                <span>Ortak Altın Cüzdanı &amp; Geçmişi</span>
-              </h3>
-              <span className="text-[10px] font-semibold text-[var(--color-muted)]">
-                Tüm Zorluklarda Ortak
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 font-mono-num">
-              <div className="rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] px-2.5 py-2.5 text-center">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--color-light)]/80">
-                  Mevcut Altın
-                </div>
-                <div
-                  data-testid="profile-gold-current"
-                  className="text-base sm:text-lg font-bold text-[#FACC15] mt-0.5"
-                >
-                  {formatScore(overview.currentGold)}
-                </div>
-              </div>
-              <div className="rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] px-2.5 py-2.5 text-center">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--color-light)]/80">
-                  Kazanılan
-                </div>
-                <div
-                  data-testid="profile-gold-earned"
-                  className="text-base sm:text-lg font-bold text-[#86EFAC] mt-0.5"
-                >
-                  +{formatScore(overview.totalGoldEarned)}
-                </div>
-              </div>
-              <div className="rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] px-2.5 py-2.5 text-center">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--color-light)]/80">
-                  Harcanan
-                </div>
-                <div
-                  data-testid="profile-gold-spent"
-                  className="text-base sm:text-lg font-bold text-[#FDA4AF] mt-0.5"
-                >
-                  -{formatScore(overview.totalGoldSpent)}
-                </div>
-              </div>
-            </div>
-
-            <div
-              data-testid="profile-gold-transactions"
-              className="mt-2.5 rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] overflow-hidden"
-            >
-              <div className="px-3 py-2 border-b border-[var(--color-swamp)]/70 flex items-center justify-between text-[10px] uppercase tracking-wider font-bold text-[var(--color-muted)]">
-                <span>Son Altın İşlemleri</span>
-                <span>{recentTransactions.length} Kayıt</span>
-              </div>
-              {recentTransactions.length === 0 ? (
-                <div className="px-3 py-3 text-xs text-[var(--color-muted)] text-center">
-                  Henüz altın işlemi yok. Bölüm tamamlayarak, Boss yenerek veya günlük girişle altın kazanabilirsin.
-                </div>
-              ) : (
-                <ul className="max-h-40 overflow-y-auto divide-y divide-[var(--color-swamp)]/50">
-                  {recentTransactions.map((tx) => {
-                    const isEarn = tx.type === 'earn';
-                    return (
-                      <li
-                        key={tx.id}
-                        data-testid="profile-gold-tx-row"
-                        className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="min-w-0 flex items-center gap-2">
-                          <span
-                            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                              isEarn
-                                ? 'bg-[#14532D]/60 text-[#86EFAC]'
-                                : 'bg-[#4C0519]/60 text-[#FDA4AF]'
-                            }`}
-                          >
-                            {isEarn ? (
-                              <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                            ) : (
-                              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                            )}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-[var(--color-light)] truncate">
-                              {tx.label}
-                            </div>
-                            <div className="text-[10px] text-[var(--color-muted)] flex items-center gap-1.5">
-                              <span>{GOLD_SOURCE_LABELS[tx.source]}</span>
-                              <span>·</span>
-                              <span>{formatTxTime(tx.timestampMs)}</span>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-right font-mono-num shrink-0">
-                          <div
-                            className={`font-bold ${
-                              isEarn ? 'text-[#FACC15]' : 'text-[#FDA4AF]'
-                            }`}
-                          >
-                            {isEarn ? '+' : '-'}
-                            {formatScore(tx.amount)}
-                          </div>
-                          <div className="text-[10px] text-[var(--color-muted)]">
-                            Bakiye: {formatScore(tx.balanceAfter)}
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
             </div>
           </div>
         </div>

@@ -2,8 +2,245 @@ import type { GhostKind } from './types';
 
 const MUTE_STORAGE_KEY = 'swamp_ghost_muted_v1';
 
+// Uploaded Swamp Ghost audio assets (preserved untouched in public/assets/aistudio/)
+export const MENU_MAP_MUSIC_ASSET_FILENAME = 'ana_ekran_muzigi_3d17e6a5.mp3';
+export const GAMEPLAY_MUSIC_ASSET_FILENAME = 'oyun_oynama_muzigi_d62e2fdc.mp3';
+export const LEVEL_COMPLETE_MUSIC_ASSET_FILENAME = 'bolum_sonu_822223f4.mp3';
+export const REWARD_CHEST_SOUND_ASSET_FILENAME = 'odul_sandik_sesi_6d53187c.mp3';
+export const GHOST_TAP_SOUND_ASSET_FILENAME = 'tiklama_muzigi_3e6cb75a.wav';
+
+/**
+ * Relative volume scale for `tiklama_muzigi_3e6cb75a.wav` (~30% lower than 1.0)
+ * so ghost destruction taps stay crisp and audible without overpowering gameplay music.
+ * Applied strictly to the ghost tap sound only; other music/SFX levels are unchanged.
+ */
+export const GHOST_TAP_VOLUME_SCALE = 0.7;
+
+/**
+ * Relative volume scale for the Main Screen & Map Screen background music (`menu_map`)
+ * (~30% lower than 1.0) without changing gameplay music, level-complete music, chest audio, or SFX.
+ */
+export const MENU_MAP_MUSIC_VOLUME_SCALE = 0.7;
+
+export function computeManagedTrackEffectiveVolume(
+  track: ManagedAudioTrack,
+  opts: { readonly muted: boolean; readonly musicVolume: number; readonly sfxVolume: number }
+): number {
+  if (opts.muted) return 0;
+  const raw =
+    track === 'reward_chest'
+      ? opts.sfxVolume
+      : track === 'menu_map'
+      ? opts.musicVolume * MENU_MAP_MUSIC_VOLUME_SCALE
+      : opts.musicVolume;
+  return Math.max(0, Math.min(1, raw));
+}
+
+export type ActiveAudioTrack =
+  | 'none'
+  | 'menu_map'
+  | 'gameplay'
+  | 'level_complete'
+  | 'reward_chest';
+
+export type ManagedAudioTrack = Exclude<ActiveAudioTrack, 'none'>;
+
+export const MANAGED_TRACK_FILES: Record<ManagedAudioTrack, string> = {
+  menu_map: MENU_MAP_MUSIC_ASSET_FILENAME,
+  gameplay: GAMEPLAY_MUSIC_ASSET_FILENAME,
+  level_complete: LEVEL_COMPLETE_MUSIC_ASSET_FILENAME,
+  reward_chest: REWARD_CHEST_SOUND_ASSET_FILENAME,
+};
+
 // Pentatonic semitone offsets so consecutive combo catches climb musically
 const COMBO_SEMITONES = [0, 2, 4, 7, 9, 12, 14, 16, 19];
+
+export interface MenuMapMusicContext {
+  readonly introPlaying: boolean;
+  readonly activeDifficultyIntro: string | null;
+  readonly hudPhase: 'title' | 'playing' | 'paused' | 'gameover';
+  readonly worldMapOpen: boolean;
+}
+
+export interface ActiveMusicContext extends MenuMapMusicContext {
+  /** Unique completionId active during BOTH the level-complete celebration AND LevelCompleteModal */
+  readonly levelCompleteKey: string | null;
+  /** True while the Reward Chest screen (Sandıklar tab / chest opening overlay) is open */
+  readonly rewardChestOpen: boolean;
+  /** Unique key per chest screen visit or chest opening animation (prevents duplicate triggers) */
+  readonly rewardChestKey: string | null;
+}
+
+export interface ActiveMusicDecision {
+  readonly track: ActiveAudioTrack;
+  readonly triggerKey: string | null;
+  readonly loop: boolean;
+}
+
+/**
+ * Pure screen-state predicate deciding whether the Main Menu & World Map
+ * background music should be active.
+ * - Plays continuously on Main Menu (title) AND World Map without restarting between them.
+ * - Stops cleanly during opening/difficulty intro videos and during active gameplay.
+ */
+export function shouldPlayMenuMapMusic(ctx: MenuMapMusicContext): boolean {
+  if (ctx.introPlaying || ctx.activeDifficultyIntro !== null) {
+    return false;
+  }
+  return ctx.hudPhase === 'title' || ctx.worldMapOpen;
+}
+
+/**
+ * Authoritative priority resolver ensuring strictly ONE background/screen audio track
+ * plays at any moment (zero overlap across all screens and game states).
+ *
+ * Priority order:
+ * 1. Opening / Difficulty intro video playing -> 'none' (all music stopped)
+ * 2. Reward Chest screen active -> 'reward_chest' (plays once per visit/opening, stops on exit)
+ * 3. Level Complete celebration / modal -> 'level_complete' (plays once per completionId)
+ * 4. Main Menu / World Map -> 'menu_map' (continuous loop, seamless Title <-> Map)
+ * 5. Active Gameplay (playing / mid-level pause) -> 'gameplay' (continuous loop)
+ * 6. Game Over -> 'none'
+ */
+export function resolveActiveMusicState(ctx: ActiveMusicContext): ActiveMusicDecision {
+  if (ctx.introPlaying || ctx.activeDifficultyIntro !== null) {
+    return { track: 'none', triggerKey: null, loop: false };
+  }
+  if (ctx.rewardChestOpen) {
+    return {
+      track: 'reward_chest',
+      triggerKey: ctx.rewardChestKey ?? 'reward_chest_default',
+      loop: false,
+    };
+  }
+  if (ctx.levelCompleteKey) {
+    return {
+      track: 'level_complete',
+      triggerKey: ctx.levelCompleteKey,
+      loop: false,
+    };
+  }
+  if (ctx.hudPhase === 'title' || ctx.worldMapOpen) {
+    return { track: 'menu_map', triggerKey: null, loop: true };
+  }
+  if (ctx.hudPhase === 'playing' || ctx.hudPhase === 'paused') {
+    return { track: 'gameplay', triggerKey: null, loop: true };
+  }
+  return { track: 'none', triggerKey: null, loop: false };
+}
+
+/**
+ * Resolves a public/assets/aistudio/<filename> URL cleanly across root dev server,
+ * AI Studio subpath previews, and Capacitor Android WebView builds.
+ */
+export function getAudioAssetUrl(filename: string, baseUrlOverride?: string): string {
+  const rawBase =
+    baseUrlOverride !== undefined
+      ? baseUrlOverride
+      : (import.meta as unknown as { env?: { BASE_URL?: string } })?.env?.BASE_URL ?? '/';
+  const normalizedBase =
+    typeof rawBase === 'string' && rawBase.length > 0
+      ? rawBase.endsWith('/')
+        ? rawBase
+        : `${rawBase}/`
+      : '/';
+  return `${normalizedBase}assets/aistudio/${filename}`;
+}
+
+export function getAudioAssetCandidateUrls(
+  filename: string,
+  baseUrlOverride?: string
+): string[] {
+  const primary = getAudioAssetUrl(filename, baseUrlOverride);
+  const candidates = [
+    primary,
+    `./assets/aistudio/${filename}`,
+    `/assets/aistudio/${filename}`,
+  ];
+  return Array.from(new Set(candidates));
+}
+
+/**
+ * Deduplicates ghost-kill tap sound triggers so every destroyed ghost plays
+ * the tap sound strictly ONCE (never twice on the same ghost).
+ */
+export class GhostTapSoundTracker {
+  private readonly triggeredKeys = new Set<string>();
+
+  public claim(runCounter: number, ghostKey: string | number): boolean {
+    const key = `${runCounter}:${ghostKey}`;
+    if (this.triggeredKeys.has(key)) {
+      return false;
+    }
+    this.triggeredKeys.add(key);
+    return true;
+  }
+
+  public has(runCounter: number, ghostKey: string | number): boolean {
+    return this.triggeredKeys.has(`${runCounter}:${ghostKey}`);
+  }
+
+  public clear(): void {
+    this.triggeredKeys.clear();
+  }
+}
+
+export interface ManagedTrackDiagnostics {
+  readonly playing: boolean;
+  readonly paused: boolean;
+  readonly ended: boolean;
+  readonly loop: boolean;
+  readonly currentTime: number;
+  readonly volume: number;
+  readonly muted: boolean;
+  readonly instanceCount: number;
+  readonly startCount: number;
+  readonly src: string;
+}
+
+export interface SwampAudioDiagnostics {
+  readonly activeTrack: ActiveAudioTrack;
+  readonly activeTriggerKey: string | null;
+  readonly concurrentPlayingTracks: number;
+  readonly tracks: Record<ManagedAudioTrack, ManagedTrackDiagnostics>;
+  readonly menuMusicDesired: boolean;
+  readonly menuMusicPlaying: boolean;
+  readonly menuMusicPaused: boolean;
+  readonly menuMusicLoop: boolean;
+  readonly menuMusicCurrentTime: number;
+  readonly menuMusicVolume: number;
+  readonly menuMusicMuted: boolean;
+  readonly menuMusicInstanceCount: number;
+  readonly menuMusicStartCount: number;
+  readonly menuMusicPendingGesture: boolean;
+  readonly menuMusicSrc: string;
+  readonly ghostTapBufferLoaded: boolean;
+  readonly ghostTapPlayCount: number;
+  readonly activeGhostTapVoices: number;
+  readonly ghostTapVolumeScale: number;
+  readonly menuMapMusicVolumeScale: number;
+  readonly muted: boolean;
+  readonly musicVolume: number;
+  readonly sfxVolume: number;
+}
+
+interface ManagedTrackSlot {
+  el: HTMLAudioElement | null;
+  candidateIndex: number;
+  instanceCount: number;
+  startCount: number;
+  endedForCurrentTrigger: boolean;
+}
+
+function createEmptyTrackSlot(): ManagedTrackSlot {
+  return {
+    el: null,
+    candidateIndex: 0,
+    instanceCount: 0,
+    startCount: 0,
+    endedForCurrentTrigger: false,
+  };
+}
 
 function readStoredMute(): boolean {
   if (typeof window === 'undefined') return false;
@@ -24,14 +261,15 @@ function writeStoredMute(muted: boolean): void {
 }
 
 /**
- * Cute-yet-spooky procedural Web Audio synthesizer for Swamp Ghost.
- * Covers all 6 core soundscapes with zero external audio assets and mobile-friendly node counts:
- * 1. Swamp bubble (pre-rise & soft ambient bog bloop)
- * 2. Ghost emergence (species-tuned ghostly glide + parting whoosh)
- * 3. Ghost catch (jelly squash + musical combo-climbing chime)
- * 4. Ghost sinking / splashdown (wet fall-back plunge & eerie uncaught sink)
- * 5. Level transition (warm haunted celesta fanfare)
- * 6. Game over (atmospheric descending twilight cadence)
+ * Hybrid audio engine for Swamp Ghost:
+ * - Mutually exclusive singleton HTMLAudio tracks with strict priority:
+ *   1. Main Menu & World Map (`ana_ekran_muzigi_3d17e6a5.mp3`, seamless loop)
+ *   2. Active Gameplay (`oyun_oynama_muzigi_d62e2fdc.mp3`, seamless loop)
+ *   3. Level Complete (`bolum_sonu_822223f4.mp3`, single trigger per level completion)
+ *   4. Reward Chest (`odul_sandik_sesi_6d53187c.mp3`, single trigger per chest visit/opening)
+ * - Independent zero-latency polyphonic Web Audio (+ HTMLAudio fallback) ghost tap sound
+ *   (`tiklama_muzigi_3e6cb75a.wav`, balanced at 70% / -30% gain)
+ * - All existing procedural Web Audio SFX preserved intact.
  */
 class SwampAudioEngine {
   private ctx: AudioContext | null = null;
@@ -42,6 +280,540 @@ class SwampAudioEngine {
   private musicVolume = 0.65;
   private lastAmbientBubbleMs = 0;
 
+  // Mutually exclusive managed HTMLAudio track slots (at most 1 instance per track)
+  private readonly trackSlots: Record<ManagedAudioTrack, ManagedTrackSlot> = {
+    menu_map: createEmptyTrackSlot(),
+    gameplay: createEmptyTrackSlot(),
+    level_complete: createEmptyTrackSlot(),
+    reward_chest: createEmptyTrackSlot(),
+  };
+  private activeTrack: ActiveAudioTrack = 'none';
+  private activeTrackLoop = false;
+  private activeTriggerKey: string | null = null;
+  private pendingGestureTrack: ManagedAudioTrack | null = null;
+  private gestureUnlockBound = false;
+  private visibilityBound = false;
+
+  // Polyphonic Ghost Tap WAV sound state (`tiklama_muzigi_3e6cb75a.wav`)
+  private ghostTapRawData: ArrayBuffer | null = null;
+  private ghostTapFetchPromise: Promise<ArrayBuffer | null> | null = null;
+  private ghostTapBuffer: AudioBuffer | null = null;
+  private ghostTapDecoding = false;
+  private ghostTapFallbackUrl: string = getAudioAssetUrl(GHOST_TAP_SOUND_ASSET_FILENAME);
+  private ghostTapPlayCount = 0;
+  private activeGhostTapVoices = 0;
+  private readonly activeFallbackTapEls = new Set<HTMLAudioElement>();
+
+  private getEffectiveTrackVolume(track: ManagedAudioTrack): number {
+    return computeManagedTrackEffectiveVolume(track, {
+      muted: this.muted,
+      musicVolume: this.musicVolume,
+      sfxVolume: this.sfxVolume,
+    });
+  }
+
+  private isTrackAudible(track: ManagedAudioTrack): boolean {
+    return this.getEffectiveTrackVolume(track) > 0.001;
+  }
+
+  private readonly handleGestureUnlock = (): void => {
+    this.unlock();
+    const track = this.activeTrack;
+    if (track !== 'none' && this.isTrackAudible(track)) {
+      const slot = this.trackSlots[track];
+      if (!slot.endedForCurrentTrigger) {
+        this.pendingGestureTrack = null;
+        this.tryPlayTrack(track, this.activeTrackLoop);
+      }
+    }
+    if (this.pendingGestureTrack === null) {
+      this.unbindGestureUnlock();
+    }
+  };
+
+  private readonly handleVisibilityChange = (): void => {
+    if (typeof document === 'undefined') return;
+    if (document.hidden) {
+      for (const key of Object.keys(this.trackSlots) as ManagedAudioTrack[]) {
+        const el = this.trackSlots[key].el;
+        if (el && !el.paused) {
+          el.pause();
+        }
+      }
+      return;
+    }
+
+    const track = this.activeTrack;
+    if (track !== 'none' && this.isTrackAudible(track)) {
+      const slot = this.trackSlots[track];
+      if (!slot.endedForCurrentTrigger) {
+        this.tryPlayTrack(track, this.activeTrackLoop);
+      }
+    }
+  };
+
+  private bindGestureUnlock(): void {
+    if (this.gestureUnlockBound || typeof window === 'undefined') return;
+    this.gestureUnlockBound = true;
+    window.addEventListener('pointerdown', this.handleGestureUnlock, { passive: true, capture: true });
+    window.addEventListener('touchstart', this.handleGestureUnlock, { passive: true, capture: true });
+    window.addEventListener('keydown', this.handleGestureUnlock, { passive: true, capture: true });
+  }
+
+  private unbindGestureUnlock(): void {
+    if (!this.gestureUnlockBound || typeof window === 'undefined') return;
+    this.gestureUnlockBound = false;
+    window.removeEventListener('pointerdown', this.handleGestureUnlock, true);
+    window.removeEventListener('touchstart', this.handleGestureUnlock, true);
+    window.removeEventListener('keydown', this.handleGestureUnlock, true);
+  }
+
+  private bindVisibilityListener(): void {
+    if (this.visibilityBound || typeof document === 'undefined') return;
+    this.visibilityBound = true;
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+  }
+
+  private ensureTrackElement(track: ManagedAudioTrack, loop: boolean): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      return null;
+    }
+    const slot = this.trackSlots[track];
+    if (!slot.el) {
+      const filename = MANAGED_TRACK_FILES[track];
+      const candidates = getAudioAssetCandidateUrls(filename);
+      slot.candidateIndex = 0;
+      const el = new Audio(candidates[0]);
+      el.loop = loop;
+      el.preload = 'auto';
+      el.setAttribute('playsinline', 'true');
+      const vol = this.getEffectiveTrackVolume(track);
+      el.volume = vol;
+      el.muted = vol <= 0.001;
+      el.addEventListener('ended', () => {
+        if (!el.loop && this.activeTrack === track) {
+          slot.endedForCurrentTrigger = true;
+        }
+      });
+      el.addEventListener('error', () => {
+        const nextIdx = slot.candidateIndex + 1;
+        if (nextIdx < candidates.length) {
+          slot.candidateIndex = nextIdx;
+          el.src = candidates[nextIdx];
+          el.load();
+          if (
+            this.activeTrack === track &&
+            !slot.endedForCurrentTrigger &&
+            this.isTrackAudible(track)
+          ) {
+            this.tryPlayTrack(track, this.activeTrackLoop);
+          }
+        }
+      });
+      slot.el = el;
+      slot.instanceCount = 1;
+      this.bindVisibilityListener();
+    } else {
+      slot.el.loop = loop;
+    }
+    return slot.el;
+  }
+
+  private stopTrack(track: ManagedAudioTrack): void {
+    const slot = this.trackSlots[track];
+    slot.endedForCurrentTrigger = false;
+    if (this.pendingGestureTrack === track) {
+      this.pendingGestureTrack = null;
+    }
+    const el = slot.el;
+    if (!el) return;
+    if (!el.paused) {
+      el.pause();
+    }
+    try {
+      el.currentTime = 0;
+    } catch {
+      // Ignore seek errors on unloaded media
+    }
+  }
+
+  private stopAllTracksExcept(keepTrack: ActiveAudioTrack): void {
+    for (const key of Object.keys(this.trackSlots) as ManagedAudioTrack[]) {
+      if (key !== keepTrack) {
+        this.stopTrack(key);
+      }
+    }
+  }
+
+  private syncActiveTrackVolume(): void {
+    for (const key of Object.keys(this.trackSlots) as ManagedAudioTrack[]) {
+      const slot = this.trackSlots[key];
+      const el = slot.el;
+      if (!el) continue;
+
+      if (key !== this.activeTrack) {
+        if (!el.paused) {
+          el.pause();
+        }
+        el.muted = true;
+        el.volume = 0;
+        continue;
+      }
+
+      const vol = this.getEffectiveTrackVolume(key);
+      const audible = vol > 0.001;
+      el.volume = audible ? vol : 0;
+      el.muted = !audible;
+
+      if (!audible) {
+        if (!el.paused) {
+          el.pause();
+        }
+      } else if (
+        el.paused &&
+        !slot.endedForCurrentTrigger &&
+        (typeof document === 'undefined' || !document.hidden)
+      ) {
+        this.tryPlayTrack(key, this.activeTrackLoop);
+      }
+    }
+  }
+
+  private syncFallbackTapVolumes(): void {
+    const audible = !this.muted && this.sfxVolume > 0.001;
+    const tapVolume = audible
+      ? Math.max(0, Math.min(1, this.sfxVolume * GHOST_TAP_VOLUME_SCALE))
+      : 0;
+    for (const el of this.activeFallbackTapEls) {
+      el.volume = tapVolume;
+      el.muted = !audible;
+    }
+  }
+
+  private tryPlayTrack(track: ManagedAudioTrack, loop: boolean): void {
+    if (this.activeTrack !== track) return;
+    const slot = this.trackSlots[track];
+    if (slot.endedForCurrentTrigger) return;
+    const vol = this.getEffectiveTrackVolume(track);
+    if (vol <= 0.001) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+
+    const el = this.ensureTrackElement(track, loop);
+    if (!el || !el.paused) return;
+
+    el.loop = loop;
+    el.volume = vol;
+    el.muted = false;
+
+    const capturedTriggerKey = this.activeTriggerKey;
+    try {
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            if (
+              this.activeTrack !== track ||
+              this.activeTriggerKey !== capturedTriggerKey ||
+              !this.isTrackAudible(track)
+            ) {
+              el.pause();
+              if (this.activeTrack !== track) {
+                try {
+                  el.currentTime = 0;
+                } catch {
+                  // Ignore seek errors
+                }
+              }
+              return;
+            }
+            if (this.pendingGestureTrack === track) {
+              this.pendingGestureTrack = null;
+              this.unbindGestureUnlock();
+            }
+          })
+          .catch(() => {
+            if (this.activeTrack === track && !slot.endedForCurrentTrigger) {
+              this.pendingGestureTrack = track;
+              this.bindGestureUnlock();
+            }
+          });
+      }
+    } catch {
+      if (this.activeTrack === track && !slot.endedForCurrentTrigger) {
+        this.pendingGestureTrack = track;
+        this.bindGestureUnlock();
+      }
+    }
+  }
+
+  /**
+   * Synchronizes the single active screen/game audio track with strict mutual exclusion.
+   * - Stops every non-active track immediately so tracks can never overlap.
+   * - Preserves seamless playback position when staying on the same looping track
+   *   (e.g. Title <-> World Map, or tapping ghosts during active gameplay).
+   * - Guarantees strictly once-per-trigger playback for one-shot tracks
+   *   ('level_complete' and 'reward_chest') keyed by `decision.triggerKey`.
+   */
+  public syncMusicState(decision: ActiveMusicDecision): void {
+    const nextTrack = decision.track;
+
+    if (nextTrack === 'none') {
+      this.activeTrack = 'none';
+      this.activeTrackLoop = false;
+      this.activeTriggerKey = null;
+      this.pendingGestureTrack = null;
+      this.unbindGestureUnlock();
+      this.stopAllTracksExcept('none');
+      return;
+    }
+
+    // Stop any other tracks immediately to prevent overlap
+    this.stopAllTracksExcept(nextTrack);
+
+    const isSameTrack = this.activeTrack === nextTrack;
+    const isSameTrigger = decision.loop
+      ? isSameTrack
+      : isSameTrack && this.activeTriggerKey === decision.triggerKey;
+
+    if (isSameTrigger) {
+      // Already active for this screen / completion / chest opening: never restart or duplicate
+      this.activeTrackLoop = decision.loop;
+      this.syncActiveTrackVolume();
+      return;
+    }
+
+    // Starting a new track or a fresh one-shot trigger (new level completion / new chest open)
+    const slot = this.trackSlots[nextTrack];
+    this.activeTrack = nextTrack;
+    this.activeTrackLoop = decision.loop;
+    this.activeTriggerKey = decision.triggerKey;
+    slot.endedForCurrentTrigger = false;
+    slot.startCount += 1;
+
+    const el = this.ensureTrackElement(nextTrack, decision.loop);
+    if (el) {
+      if (!el.paused) {
+        el.pause();
+      }
+      try {
+        el.currentTime = 0;
+      } catch {
+        // Ignore seek errors on unloaded media
+      }
+      const vol = this.getEffectiveTrackVolume(nextTrack);
+      el.loop = decision.loop;
+      el.volume = vol;
+      el.muted = vol <= 0.001;
+      if (vol > 0.001) {
+        this.tryPlayTrack(nextTrack, decision.loop);
+      }
+    }
+  }
+
+  /**
+   * Backward-compatible helper for activating/stopping Main Menu & World Map music.
+   */
+  public setMenuMusicActive(active: boolean): void {
+    if (active) {
+      this.syncMusicState({ track: 'menu_map', triggerKey: null, loop: true });
+    } else if (this.activeTrack === 'menu_map') {
+      this.syncMusicState({ track: 'none', triggerKey: null, loop: false });
+    }
+  }
+
+  /**
+   * Preloads `tiklama_muzigi_3e6cb75a.wav` into memory so the very first ghost tap
+   * starts immediately with zero network delay.
+   */
+  public preloadGhostTapSound(): void {
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+    if (this.ghostTapRawData) {
+      this.decodeGhostTapBufferIfPossible();
+      return;
+    }
+    if (this.ghostTapFetchPromise) return;
+
+    const candidates = getAudioAssetCandidateUrls(GHOST_TAP_SOUND_ASSET_FILENAME);
+    this.ghostTapFetchPromise = (async () => {
+      for (const url of candidates) {
+        try {
+          const resp = await fetch(url);
+          if (!resp.ok) continue;
+          const buf = await resp.arrayBuffer();
+          if (buf && buf.byteLength > 0) {
+            this.ghostTapRawData = buf;
+            this.ghostTapFallbackUrl = url;
+            this.decodeGhostTapBufferIfPossible();
+            return buf;
+          }
+        } catch {
+          // Try next candidate URL
+        }
+      }
+      return null;
+    })();
+  }
+
+  private decodeGhostTapBufferIfPossible(): void {
+    if (this.ghostTapBuffer || this.ghostTapDecoding || !this.ghostTapRawData || !this.ctx) {
+      return;
+    }
+    this.ghostTapDecoding = true;
+    const copy = this.ghostTapRawData.slice(0);
+    this.ctx
+      .decodeAudioData(copy)
+      .then((decoded) => {
+        this.ghostTapBuffer = decoded;
+      })
+      .catch(() => {
+        // Fallback HTMLAudio path handles playback if Web Audio decoding fails
+      })
+      .finally(() => {
+        this.ghostTapDecoding = false;
+      });
+  }
+
+  /**
+   * Plays `tiklama_muzigi_3e6cb75a.wav` cleanly once per destroyed ghost,
+   * independently of background gameplay music (never interrupts or restarts music).
+   * Scaled by `GHOST_TAP_VOLUME_SCALE` (0.7, ~30% quieter) so it stays crisp
+   * without overpowering the background gameplay track.
+   */
+  public playGhostTapSound(): void {
+    if (this.muted || this.sfxVolume <= 0.001) {
+      return;
+    }
+
+    this.ghostTapPlayCount += 1;
+    this.preloadGhostTapSound();
+
+    const ctx = this.ensureContext();
+    if (ctx) {
+      if (this.ghostTapBuffer) {
+        try {
+          const source = ctx.createBufferSource();
+          const voiceGain = ctx.createGain();
+          source.buffer = this.ghostTapBuffer;
+          // 30% quieter baseline (`GHOST_TAP_VOLUME_SCALE = 0.7`), with gentle burst headroom
+          const voiceLevel =
+            this.activeGhostTapVoices >= 6
+              ? GHOST_TAP_VOLUME_SCALE * 0.8
+              : GHOST_TAP_VOLUME_SCALE;
+          voiceGain.gain.setValueAtTime(voiceLevel, ctx.currentTime);
+          source.connect(voiceGain);
+          voiceGain.connect(this.getSfxDestination(ctx));
+          this.activeGhostTapVoices += 1;
+          source.onended = () => {
+            this.activeGhostTapVoices = Math.max(0, this.activeGhostTapVoices - 1);
+            try {
+              source.disconnect();
+              voiceGain.disconnect();
+            } catch {
+              // Ignore already-disconnected nodes
+            }
+          };
+          source.start(0);
+          return;
+        } catch {
+          // Fall through to HTMLAudio pool fallback
+        }
+      } else {
+        this.decodeGhostTapBufferIfPossible();
+      }
+    }
+
+    // Bounded polyphonic HTMLAudioElement fallback (plays full clip, self-cleans on end)
+    if (typeof Audio !== 'undefined') {
+      if (this.activeFallbackTapEls.size >= 8) {
+        const oldest = this.activeFallbackTapEls.values().next().value;
+        if (oldest) {
+          oldest.pause();
+          this.activeFallbackTapEls.delete(oldest);
+        }
+      }
+      const el = new Audio(this.ghostTapFallbackUrl);
+      el.preload = 'auto';
+      el.setAttribute('playsinline', 'true');
+      el.volume = Math.max(0, Math.min(1, this.sfxVolume * GHOST_TAP_VOLUME_SCALE));
+      el.muted = false;
+      this.activeFallbackTapEls.add(el);
+      this.activeGhostTapVoices += 1;
+
+      const cleanup = () => {
+        if (this.activeFallbackTapEls.delete(el)) {
+          this.activeGhostTapVoices = Math.max(0, this.activeGhostTapVoices - 1);
+        }
+      };
+      el.addEventListener('ended', cleanup, { once: true });
+      el.addEventListener('error', cleanup, { once: true });
+
+      try {
+        const p = el.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(cleanup);
+        }
+      } catch {
+        cleanup();
+      }
+    }
+  }
+
+  private buildTrackDiagnostics(track: ManagedAudioTrack): ManagedTrackDiagnostics {
+    const slot = this.trackSlots[track];
+    const el = slot.el;
+    return {
+      playing: Boolean(el && !el.paused && !el.ended),
+      paused: el ? el.paused : true,
+      ended: el ? el.ended : false,
+      loop: el ? el.loop : false,
+      currentTime: el ? Number(el.currentTime.toFixed(3)) : 0,
+      volume: el ? Number(el.volume.toFixed(3)) : 0,
+      muted: el ? el.muted : this.muted,
+      instanceCount: slot.instanceCount,
+      startCount: slot.startCount,
+      src: el ? el.src : '',
+    };
+  }
+
+  public getDiagnostics(): SwampAudioDiagnostics {
+    const tracks: Record<ManagedAudioTrack, ManagedTrackDiagnostics> = {
+      menu_map: this.buildTrackDiagnostics('menu_map'),
+      gameplay: this.buildTrackDiagnostics('gameplay'),
+      level_complete: this.buildTrackDiagnostics('level_complete'),
+      reward_chest: this.buildTrackDiagnostics('reward_chest'),
+    };
+    const concurrentPlayingTracks = (Object.values(tracks) as ManagedTrackDiagnostics[]).filter(
+      (t) => t.playing
+    ).length;
+    const menu = tracks.menu_map;
+
+    return {
+      activeTrack: this.activeTrack,
+      activeTriggerKey: this.activeTriggerKey,
+      concurrentPlayingTracks,
+      tracks,
+      menuMusicDesired: this.activeTrack === 'menu_map',
+      menuMusicPlaying: menu.playing,
+      menuMusicPaused: menu.paused,
+      menuMusicLoop: menu.loop,
+      menuMusicCurrentTime: menu.currentTime,
+      menuMusicVolume: menu.volume,
+      menuMusicMuted: menu.muted,
+      menuMusicInstanceCount: menu.instanceCount,
+      menuMusicStartCount: menu.startCount,
+      menuMusicPendingGesture: this.pendingGestureTrack === 'menu_map',
+      menuMusicSrc: menu.src,
+      ghostTapBufferLoaded: Boolean(this.ghostTapBuffer),
+      ghostTapPlayCount: this.ghostTapPlayCount,
+      activeGhostTapVoices: this.activeGhostTapVoices,
+      ghostTapVolumeScale: GHOST_TAP_VOLUME_SCALE,
+      menuMapMusicVolumeScale: MENU_MAP_MUSIC_VOLUME_SCALE,
+      muted: this.muted,
+      musicVolume: this.musicVolume,
+      sfxVolume: this.sfxVolume,
+    };
+  }
+
   public isMuted(): boolean {
     return this.muted;
   }
@@ -50,6 +822,8 @@ class SwampAudioEngine {
     this.muted = muted;
     writeStoredMute(muted);
     this.syncBusGains();
+    this.syncActiveTrackVolume();
+    this.syncFallbackTapVolumes();
   }
 
   public getSfxVolume(): number {
@@ -60,6 +834,8 @@ class SwampAudioEngine {
     const clamped = Number.isFinite(volume01) ? Math.max(0, Math.min(1, volume01)) : 0.85;
     this.sfxVolume = clamped;
     this.syncBusGains();
+    this.syncActiveTrackVolume();
+    this.syncFallbackTapVolumes();
   }
 
   public getMusicVolume(): number {
@@ -70,6 +846,7 @@ class SwampAudioEngine {
     const clamped = Number.isFinite(volume01) ? Math.max(0, Math.min(1, volume01)) : 0.65;
     this.musicVolume = clamped;
     this.syncBusGains();
+    this.syncActiveTrackVolume();
   }
 
   private syncBusGains(): void {
@@ -105,6 +882,8 @@ class SwampAudioEngine {
     this.muted = !this.muted;
     writeStoredMute(this.muted);
     this.syncBusGains();
+    this.syncActiveTrackVolume();
+    this.syncFallbackTapVolumes();
     if (!this.muted) {
       this.unlock();
       this.playBubble();
@@ -133,11 +912,20 @@ class SwampAudioEngine {
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    this.decodeGhostTapBufferIfPossible();
     return this.ctx;
   }
 
   public unlock(): void {
     this.ensureContext();
+    this.preloadGhostTapSound();
+    const track = this.activeTrack;
+    if (track !== 'none' && this.isTrackAudible(track)) {
+      const slot = this.trackSlots[track];
+      if (!slot.endedForCurrentTrigger) {
+        this.tryPlayTrack(track, this.activeTrackLoop);
+      }
+    }
   }
 
   /**

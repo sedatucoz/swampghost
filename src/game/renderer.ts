@@ -1,7 +1,7 @@
 import { getCharacterDefinition } from './characters';
 import { renderCosmeticEffects } from './cosmeticEffects';
-import { drawLevel1To10TwilightScenery } from './levelScenery';
-import { drawLevel11To20RuinsScenery } from './level11To20Scenery';
+import { HELPER_VISUAL_THEMES, PHOENIX_HELPER_ID } from './helperCompanion';
+import { drawSharedLevelBackgroundScenery } from './sharedLevelScenery';
 import { readCssPalette, type PaletteColors } from './palette';
 import {
   sampleSwampMesh,
@@ -96,12 +96,8 @@ export class SwampSceneRenderer {
     // Compute the C1-smooth dynamic top swamp edge ONCE per frame into reusable zero-GC buffers
     const topEdgeCount = computeDeformedSwampTopEdge(mesh, horizonY, width);
 
-    // 1b. Level 1–10 twilight scenery & Level 11–20 ancient stone arch ruins drawn strictly BEHIND the untouched swamp layer
-    if (state.level >= 1 && state.level <= 10) {
-      drawLevel1To10TwilightScenery(ctx, width, height, horizonY, nowSeconds);
-    } else if (state.level >= 11 && state.level <= 20) {
-      drawLevel11To20RuinsScenery(ctx, width, height, horizonY, nowSeconds);
-    }
+    // 1b. Centralized shared level scenery (Levels 1–10, 11–20, and automatic support for Levels 21+) strictly BEHIND the living swamp
+    drawSharedLevelBackgroundScenery(ctx, state.level, width, height, horizonY, nowSeconds);
 
     // 2. Reference-matched green-grey (#677F64) living swamp basin with subtle depth shading & crisp #31364C top contour
     drawLivingSwampBasin(ctx, c, topEdgeCount, width, height, horizonY);
@@ -271,6 +267,7 @@ export class SwampSceneRenderer {
     ctx.restore();
 
     drawScaryClawSwipeVfx(ctx, state, c);
+    drawHelperAttackBeams(ctx, state);
     renderCosmeticEffects(
       ctx,
       state.cosmeticEffects,
@@ -1452,8 +1449,8 @@ function drawActiveAbilityOverlayVfx(
     ctx.restore();
   }
 
-  // 3. Bataklık Kalkanı (5s · 1 escape block): light emerald protective arc along lower swamp rim
-  if (abilities.shieldRemaining > 0 && abilities.shieldBlocksRemaining > 0) {
+  // 3. Bataklık Kalkanı (5s · tüm kaçışları engeller): light emerald protective arc along lower swamp rim
+  if (abilities.shieldRemaining > 0) {
     const fade = Math.min(1, abilities.shieldRemaining / 0.45);
     const pulse = 0.78 + Math.sin(nowSeconds * 6.0) * 0.22;
     ctx.save();
@@ -1464,11 +1461,12 @@ function drawActiveAbilityOverlayVfx(
     ctx.quadraticCurveTo(width * 0.5, height - 30, width - 16, height - 10);
     ctx.stroke();
     ctx.restore();
-  } else if (abilities.shieldBlockFlashTimer > 0) {
+  }
+  if (abilities.shieldBlockFlashTimer > 0) {
     const t = Math.min(1, abilities.shieldBlockFlashTimer / 0.6);
     ctx.save();
-    ctx.strokeStyle = `rgba(134, 239, 172, ${(0.55 * t).toFixed(3)})`;
-    ctx.lineWidth = 7;
+    ctx.strokeStyle = `rgba(134, 239, 172, ${(0.45 * t).toFixed(3)})`;
+    ctx.lineWidth = 6;
     ctx.strokeRect(4, 4, width - 8, height - 8);
     ctx.restore();
   }
@@ -1487,6 +1485,794 @@ function drawActiveAbilityOverlayVfx(
     ctx.stroke();
     ctx.restore();
   }
+
+  // 5. Helper status rings on individually frozen (Buzul), slowed (Buzul), or stunned (Elektrik) active ghosts
+  for (let i = 0; i < state.ghosts.length; i++) {
+    const g = state.ghosts[i];
+    if (g.caught || g.lifecycle === 'dying') continue;
+    const freezeT = g.helperFreezeTimer ?? 0;
+    const slowT = g.helperSlowTimer ?? 0;
+    const stunT = g.helperStunTimer ?? 0;
+    if (freezeT <= 0 && slowT <= 0 && stunT <= 0) continue;
+    const sp = state.spawnPoints.find((s) => s.id === g.spawnId);
+    if (!sp) continue;
+    const fx = sp.x + (g.dodgeOffsetX ?? 0);
+    const fy = sp.y - 34 * sp.scale;
+    const ringR = Math.max(24, 34 * sp.scale);
+
+    if (freezeT > 0) {
+      const fade = Math.min(1, freezeT / 0.35);
+      ctx.save();
+      ctx.strokeStyle = `rgba(103, 232, 249, ${(0.72 * fade).toFixed(3)})`;
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(fx, fy, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    } else if (slowT > 0) {
+      const fade = Math.min(1, slowT / 0.45);
+      ctx.save();
+      ctx.strokeStyle = `rgba(186, 230, 253, ${(0.45 * fade).toFixed(3)})`;
+      ctx.lineWidth = 1.9;
+      ctx.setLineDash([3, 6]);
+      ctx.beginPath();
+      ctx.arc(fx, fy, ringR * 0.92, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    if (stunT > 0) {
+      const fade = Math.min(1, stunT / 0.35);
+      const jitter = state.elapsedTime * 14 + g.id;
+      ctx.save();
+      ctx.strokeStyle = `rgba(250, 204, 21, ${(0.82 * fade).toFixed(3)})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let s = 0; s < 3; s++) {
+        const a0 = jitter + (s * Math.PI * 2) / 3;
+        const a1 = a0 + 0.55;
+        const rIn = ringR * 0.85;
+        const rOut = ringR * 1.16;
+        ctx.moveTo(fx + Math.cos(a0) * rIn, fy + Math.sin(a0) * rIn);
+        ctx.lineTo(fx + Math.cos((a0 + a1) * 0.5) * rOut, fy + Math.sin((a0 + a1) * 0.5) * rOut);
+        ctx.lineTo(fx + Math.cos(a1) * rIn, fy + Math.sin(a1) * rIn);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 }
+
+/**
+ * Draws active helper attack beams launched from the bottom-left helper dock to the targeted ghost.
+ * Each helper ghost uses its own distinct visual palette and projectile style; Efsanevi Anka Hayaleti
+ * fires a blazing golden-orange flame arc with ember sparks and a radiant impact flare.
+ */
+function drawHelperAttackBeams(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const beams = state.helperCompanion.activeAttackFx;
+  if (!beams || beams.length === 0) return;
+
+  for (let i = 0; i < beams.length; i++) {
+    const fx = beams[i];
+    const progress = Math.max(0, Math.min(1, fx.age / Math.max(0.05, fx.duration)));
+    const fade = Math.max(0, 1 - progress);
+    const theme = HELPER_VISUAL_THEMES[fx.helperId];
+    const style = theme.particleStyle;
+    const isPhoenix = fx.helperId === PHOENIX_HELPER_ID;
+
+    // Gentle upward curve from bottom-left helper dock to target ghost
+    const midX = (fx.fromX + fx.toX) * 0.5 - (style === 'detective_scan' ? 0 : 18);
+    const midY =
+      style === 'detective_scan'
+        ? (fx.fromY + fx.toY) * 0.5
+        : Math.min(fx.fromY, fx.toY) - (isPhoenix ? 68 : 42);
+
+    const headT = Math.min(1, progress * 2.15);
+    const invT = 1 - headT;
+    const headX =
+      invT * invT * fx.fromX + 2 * invT * headT * midX + headT * headT * fx.toX;
+    const headY =
+      invT * invT * fx.fromY + 2 * invT * headT * midY + headT * headT * fx.toY;
+    const tangentX = 2 * invT * (midX - fx.fromX) + 2 * headT * (fx.toX - midX);
+    const tangentY = 2 * invT * (midY - fx.fromY) + 2 * headT * (fx.toY - midY);
+    const travelAngle = Math.atan2(tangentY, tangentX);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (style === 'spores') {
+      // Mantar Hayalet: drifting red-capped mushroom spore trail + floating spore puff cloud
+      ctx.globalAlpha = fade * 0.34;
+      ctx.strokeStyle = '#FCA5A5';
+      ctx.lineWidth = 4.5 * (0.5 + fade * 0.5);
+      ctx.setLineDash([4, 7]);
+      ctx.beginPath();
+      ctx.moveTo(fx.fromX, fx.fromY);
+      ctx.quadraticCurveTo(midX, midY, headX, headY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (let s = 0; s < 5; s++) {
+        const st = Math.max(0, headT - s * 0.11);
+        const si = 1 - st;
+        const sx =
+          si * si * fx.fromX + 2 * si * st * midX + st * st * fx.toX + Math.sin(s * 2.3 + progress * 12) * 7;
+        const sy =
+          si * si * fx.fromY + 2 * si * st * midY + st * st * fx.toY + Math.cos(s * 1.9 + progress * 10) * 6;
+        const sr = (s === 0 ? 7.5 : 4.6 - s * 0.45) * (0.7 + fade * 0.4);
+        ctx.globalAlpha = fade * (s === 0 ? 0.95 : 0.72);
+        ctx.fillStyle = s % 2 === 0 ? '#EF4444' : '#FEF3C7';
+        ctx.beginPath();
+        ctx.arc(sx, sy, Math.max(1.8, sr), 0, Math.PI * 2);
+        ctx.fill();
+        if (s === 0) {
+          ctx.fillStyle = '#FEF2F2';
+          ctx.beginPath();
+          ctx.arc(sx - 2, sy - 2, 1.8, 0, Math.PI * 2);
+          ctx.arc(sx + 2.2, sy - 0.8, 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      if (headT >= 0.85) {
+        const impactT = Math.min(1, (progress - 0.35) / 0.65);
+        const impactAlpha = Math.max(0, 1 - impactT);
+        for (let p = 0; p < 7; p++) {
+          const ang = (p / 7) * Math.PI * 2 + impactT * 1.4;
+          const dist = 8 + impactT * 28;
+          ctx.globalAlpha = impactAlpha * 0.9;
+          ctx.fillStyle = p % 2 === 0 ? '#EF4444' : '#FDE68A';
+          ctx.beginPath();
+          ctx.arc(fx.toX + Math.cos(ang) * dist, fx.toY + Math.sin(ang) * dist, 3.2 * (1 - impactT * 0.4), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (style === 'candle_flame') {
+      // Mum Hayalet: warm flickering candle flame bolt + rising amber embers
+      ctx.globalAlpha = fade * 0.48;
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 7 * (0.55 + fade * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(fx.fromX, fx.fromY);
+      ctx.quadraticCurveTo(midX, midY, headX, headY);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(headX, headY);
+      ctx.rotate(travelAngle + Math.PI * 0.5);
+      ctx.globalAlpha = Math.min(1, fade * 1.15);
+      ctx.fillStyle = '#F97316';
+      ctx.beginPath();
+      ctx.moveTo(0, -12);
+      ctx.bezierCurveTo(8, -2, 7, 8, 0, 10);
+      ctx.bezierCurveTo(-7, 8, -8, -2, 0, -12);
+      ctx.fill();
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.moveTo(0, -7);
+      ctx.bezierCurveTo(4.5, -1, 4, 5, 0, 6.5);
+      ctx.bezierCurveTo(-4, 5, -4.5, -1, 0, -7);
+      ctx.fill();
+      ctx.restore();
+
+      if (headT >= 0.85) {
+        const impactT = Math.min(1, (progress - 0.35) / 0.65);
+        const impactAlpha = Math.max(0, 1 - impactT);
+        ctx.globalAlpha = impactAlpha * 0.88;
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, 12 + impactT * 26, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let e = 0; e < 5; e++) {
+          const ex = fx.toX + Math.cos(e * 1.4) * (10 + impactT * 18);
+          const ey = fx.toY - impactT * (22 + e * 4);
+          ctx.fillStyle = e % 2 === 0 ? '#FEF08A' : '#FB923C';
+          ctx.beginPath();
+          ctx.arc(ex, ey, 2.4 * impactAlpha, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (style === 'pirate_blade') {
+      // Korsan Hayalet: spinning steel dagger/cutlass projectile + metallic X-slash flash
+      ctx.globalAlpha = fade * 0.42;
+      ctx.strokeStyle = '#93C5FD';
+      ctx.lineWidth = 5 * (0.5 + fade * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(fx.fromX, fx.fromY);
+      ctx.quadraticCurveTo(midX, midY, headX, headY);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(headX, headY);
+      ctx.rotate(travelAngle + progress * Math.PI * 5);
+      ctx.globalAlpha = Math.min(1, fade * 1.2);
+      // Steel dagger blade
+      ctx.fillStyle = '#E2E8F0';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(13, 0);
+      ctx.lineTo(-4, -4.5);
+      ctx.lineTo(-2, 0);
+      ctx.lineTo(-4, 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Golden hilt crossguard
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-4, -5.5);
+      ctx.lineTo(-4, 5.5);
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(-9, 0);
+      ctx.stroke();
+      ctx.restore();
+
+      if (headT >= 0.85) {
+        const impactT = Math.min(1, (progress - 0.35) / 0.65);
+        const impactAlpha = Math.max(0, 1 - impactT);
+        const slashLen = 14 + impactT * 18;
+        ctx.globalAlpha = impactAlpha * 0.95;
+        ctx.strokeStyle = '#F8FAFC';
+        ctx.lineWidth = 3.2 * (1 - impactT * 0.45);
+        ctx.beginPath();
+        ctx.moveTo(fx.toX - slashLen, fx.toY - slashLen * 0.75);
+        ctx.lineTo(fx.toX + slashLen, fx.toY + slashLen * 0.75);
+        ctx.moveTo(fx.toX + slashLen * 0.85, fx.toY - slashLen * 0.85);
+        ctx.lineTo(fx.toX - slashLen * 0.85, fx.toY + slashLen * 0.85);
+        ctx.stroke();
+      }
+    } else if (style === 'sticky_slime') {
+      // Balçık Hayalet: glossy green slime glob + sticky splatter droplets
+      ctx.globalAlpha = fade * 0.44;
+      ctx.strokeStyle = '#22C55E';
+      ctx.lineWidth = 7.5 * (0.5 + fade * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(fx.fromX, fx.fromY);
+      ctx.quadraticCurveTo(midX, midY, headX, headY);
+      ctx.stroke();
+
+      // Main glossy slime glob + trailing beads
+      for (let b = 0; b < 3; b++) {
+        const bt = Math.max(0, headT - b * 0.09);
+        const bi = 1 - bt;
+        const bx = bi * bi * fx.fromX + 2 * bi * bt * midX + bt * bt * fx.toX;
+        const by = bi * bi * fx.fromY + 2 * bi * bt * midY + bt * bt * fx.toY;
+        const br = b === 0 ? 8.5 : 4.8 - b;
+        ctx.globalAlpha = fade * (b === 0 ? 0.95 : 0.72);
+        ctx.fillStyle = '#4ADE80';
+        ctx.beginPath();
+        ctx.ellipse(bx, by, br * 1.15, br * 0.88, travelAngle, 0, Math.PI * 2);
+        ctx.fill();
+        if (b === 0) {
+          ctx.fillStyle = '#DCFCE7';
+          ctx.beginPath();
+          ctx.arc(bx - 2.5, by - 2.5, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      if (headT >= 0.85) {
+        const impactT = Math.min(1, (progress - 0.35) / 0.65);
+        const impactAlpha = Math.max(0, 1 - impactT);
+        for (let d = 0; d < 6; d++) {
+          const ang = (d / 6) * Math.PI * 2 + 0.3;
+          const dist = 10 + impactT * 24;
+          const dr = 4.2 * (1 - impactT * 0.35);
+          ctx.globalAlpha = impactAlpha * 0.9;
+          ctx.fillStyle = d % 2 === 0 ? '#22C55E' : '#86EFAC';
+          ctx.beginPath();
+          ctx.ellipse(
+            fx.toX + Math.cos(ang) * dist,
+            fx.toY + Math.sin(ang) * dist,
+            dr * 1.25,
+            dr * 0.8,
+            ang,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+      }
+    } else if (style === 'detective_scan') {
+      // Dedektif Hayalet: precision golden scanner energy beam + magnifying target-lock reticle
+      ctx.globalAlpha = fade * 0.55;
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 6 * (0.5 + fade * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(fx.fromX, fx.fromY);
+      ctx.lineTo(headX, headY);
+      ctx.stroke();
+
+      ctx.globalAlpha = fade * 0.96;
+      ctx.strokeStyle = '#FEF9C3';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(fx.fromX, fx.fromY);
+      ctx.lineTo(headX, headY);
+      ctx.stroke();
+
+      // Target-lock reticle centered on the ghost
+      const reticleR = 24 - Math.min(1, progress * 1.4) * 8;
+      const rot = progress * 2.2;
+      ctx.globalAlpha = fade * 0.95;
+      ctx.strokeStyle = '#FCD34D';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(fx.toX, fx.toY, Math.max(11, reticleR), 0, Math.PI * 2);
+      ctx.stroke();
+      for (let t = 0; t < 4; t++) {
+        const a = rot + (t * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.moveTo(fx.toX + Math.cos(a) * (reticleR - 5), fx.toY + Math.sin(a) * (reticleR - 5));
+        ctx.lineTo(fx.toX + Math.cos(a) * (reticleR + 6), fx.toY + Math.sin(a) * (reticleR + 6));
+        ctx.stroke();
+      }
+    } else if (style === 'pumpkin_seeds') {
+      // Kabak Hayalet: 3 glowing pumpkin seeds fanning along arc + autumn energy burst
+      for (let k = -1; k <= 1; k++) {
+        const spreadX = k * 14 * Math.sin(headT * Math.PI);
+        const spreadY = k * 8 * Math.sin(headT * Math.PI);
+        const sx = headX + spreadX;
+        const sy = headY + spreadY;
+
+        ctx.globalAlpha = fade * 0.35;
+        ctx.strokeStyle = '#FB923C';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(fx.fromX, fx.fromY);
+        ctx.quadraticCurveTo(midX + k * 20, midY + k * 10, sx, sy);
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(travelAngle + k * 0.25);
+        ctx.globalAlpha = Math.min(1, fade * 1.15);
+        ctx.fillStyle = '#F97316';
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 6.2, 3.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (headT >= 0.85) {
+        const impactT = Math.min(1, (progress - 0.35) / 0.65);
+        const impactAlpha = Math.max(0, 1 - impactT);
+        ctx.globalAlpha = impactAlpha * 0.9;
+        ctx.strokeStyle = '#FDBA74';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, 12 + impactT * 24, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let s = 0; s < 5; s++) {
+          const ang = (s / 5) * Math.PI * 2 + impactT * 1.6;
+          const dist = 10 + impactT * 22;
+          ctx.fillStyle = s % 2 === 0 ? '#F97316' : '#FDE047';
+          ctx.beginPath();
+          ctx.ellipse(
+            fx.toX + Math.cos(ang) * dist,
+            fx.toY + Math.sin(ang) * dist,
+            3.6 * (1 - impactT * 0.4),
+            2.1 * (1 - impactT * 0.4),
+            ang,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+      }
+    } else if (style === 'spark_chain') {
+      // Kıvılcım Hayalet: fast jagged electric-blue/cyan/purple/white chained lightning arcs
+      const segs = 6;
+      const dx = fx.toX - fx.fromX;
+      const dy = fx.toY - fx.fromY;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const nx = -dy / len;
+      const ny = dx / len;
+      const buildZigzag = (amp: number, phaseOffset: number) => {
+        ctx.beginPath();
+        ctx.moveTo(fx.fromX, fx.fromY);
+        for (let s = 1; s < segs; s++) {
+          const t = s / segs;
+          if (t > headT) break;
+          const jag = Math.sin(s * 3.7 + fx.id * 2.1 + progress * 24 + phaseOffset) * amp;
+          ctx.lineTo(fx.fromX + dx * t + nx * jag, fx.fromY + dy * t + ny * jag);
+        }
+        ctx.lineTo(fx.fromX + dx * headT, fx.fromY + dy * headT);
+        ctx.stroke();
+      };
+      ctx.globalAlpha = fade * 0.52;
+      ctx.strokeStyle = '#A855F7';
+      ctx.lineWidth = (fx.variant === 'chain' ? 8.5 : 7) * (0.55 + fade * 0.5);
+      buildZigzag(13, 0.7);
+      ctx.globalAlpha = fade * 0.85;
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 4.2 * (0.5 + fade * 0.5);
+      buildZigzag(9.5, 0);
+      ctx.globalAlpha = fade * 0.98;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.9;
+      buildZigzag(5.5, 1.3);
+
+      if (headT >= 0.82) {
+        const impactT = Math.min(1, (progress - 0.3) / 0.7);
+        const impactAlpha = Math.max(0, 1 - impactT);
+        ctx.globalAlpha = impactAlpha * 0.92;
+        ctx.strokeStyle = '#7DD3FC';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, 10 + impactT * 26, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (style === 'machinist_drone') {
+      // Makinist Hayalet: bronze mechanical piston beam + floating mini brass drone with spinning gear
+      const isDrone = fx.variant === 'drone';
+      ctx.globalAlpha = fade * 0.45;
+      ctx.strokeStyle = isDrone ? '#F59E0B' : '#B45309';
+      ctx.lineWidth = (isDrone ? 4.5 : 6.5) * (0.5 + fade * 0.5);
+      ctx.setLineDash(isDrone ? [5, 5] : []);
+      ctx.beginPath();
+      ctx.moveTo(fx.fromX, fx.fromY);
+      ctx.quadraticCurveTo(midX, midY, headX, headY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Draw mini brass drone / gear projectile
+      ctx.save();
+      ctx.translate(headX, headY);
+      ctx.rotate(progress * Math.PI * 6);
+      ctx.globalAlpha = Math.min(1, fade * 1.15);
+      ctx.fillStyle = '#D97706';
+      ctx.strokeStyle = '#FEF3C7';
+      ctx.lineWidth = 1.6;
+      const r = isDrone ? 8.2 : 6.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      for (let g = 0; g < 6; g++) {
+        const ga = (g / 6) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ga) * r, Math.sin(ga) * r);
+        ctx.lineTo(Math.cos(ga) * (r + 3.2), Math.sin(ga) * (r + 3.2));
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      if (headT >= 0.85) {
+        const impactT = Math.min(1, (progress - 0.35) / 0.65);
+        const impactAlpha = Math.max(0, 1 - impactT);
+        ctx.globalAlpha = impactAlpha * 0.9;
+        ctx.strokeStyle = '#FCD34D';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, 12 + impactT * 24, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (style === 'frost') {
+      // Buzul Hayalet: sharp ice shard projectile + expanding ice wave/storm ring
+      if (fx.variant === 'field') {
+        const maxR = fx.fieldRadiusPx ?? 190;
+        const curR = 24 + Math.pow(progress, 0.72) * (maxR - 24);
+        ctx.globalAlpha = fade * 0.22;
+        ctx.fillStyle = '#67E8F9';
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, curR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = fade * 0.88;
+        ctx.strokeStyle = '#E0F2FE';
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([10, 6]);
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, curR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Orbiting frost crystals inside ice storm
+        for (let c = 0; c < 6; c++) {
+          const ang = (c / 6) * Math.PI * 2 + progress * 3.2;
+          const cx = fx.toX + Math.cos(ang) * curR * 0.78;
+          const cy = fx.toY + Math.sin(ang) * curR * 0.78;
+          ctx.fillStyle = c % 2 === 0 ? '#FFFFFF' : '#38BDF8';
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - 5);
+          ctx.lineTo(cx + 3.5, cy);
+          ctx.lineTo(cx, cy + 5);
+          ctx.lineTo(cx - 3.5, cy);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else {
+        ctx.globalAlpha = fade * 0.48;
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 6 * (0.5 + fade * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(fx.fromX, fx.fromY);
+        ctx.quadraticCurveTo(midX, midY, headX, headY);
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(headX, headY);
+        ctx.rotate(travelAngle);
+        ctx.globalAlpha = Math.min(1, fade * 1.2);
+        ctx.fillStyle = '#E0F2FE';
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(14, 0);
+        ctx.lineTo(-4, -5.5);
+        ctx.lineTo(-9, 0);
+        ctx.lineTo(-4, 5.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (style === 'shadow') {
+      // Gölge Hayalet: dark violet teleport blink trail + triple shadow claw slash + shadow zone
+      if (fx.variant === 'field') {
+        const maxR = fx.fieldRadiusPx ?? 145;
+        const curR = 20 + Math.pow(progress, 0.75) * (maxR - 20);
+        ctx.globalAlpha = fade * 0.25;
+        ctx.fillStyle = '#3B0764';
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, curR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = fade * 0.78;
+        ctx.strokeStyle = '#C084FC';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, curR, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.globalAlpha = fade * 0.55;
+        ctx.strokeStyle = '#6B21A8';
+        ctx.lineWidth = 9 * (0.5 + fade * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(fx.fromX, fx.fromY);
+        ctx.lineTo(headX, headY);
+        ctx.stroke();
+        ctx.globalAlpha = fade * 0.92;
+        ctx.strokeStyle = '#E9D5FF';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(fx.fromX, fx.fromY);
+        ctx.lineTo(headX, headY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (headT >= 0.75) {
+          const impactT = Math.min(1, (progress - 0.25) / 0.75);
+          const impactAlpha = Math.max(0, 1 - impactT);
+          const clawLen = 18 + impactT * 18;
+          ctx.globalAlpha = impactAlpha * 0.95;
+          ctx.strokeStyle = '#D8B4FE';
+          ctx.lineWidth = 3.0 * (1 - impactT * 0.4);
+          for (let c = -1; c <= 1; c++) {
+            const off = c * 7.5;
+            ctx.beginPath();
+            ctx.moveTo(fx.toX - clawLen + off, fx.toY - clawLen * 0.65 - off * 0.4);
+            ctx.lineTo(fx.toX + clawLen + off, fx.toY + clawLen * 0.65 - off * 0.4);
+            ctx.stroke();
+          }
+        }
+      }
+    } else if (style === 'electric_field') {
+      // Elektrik Hayalet: wide pulsing AoE electric energy dome + ground discharge arcs (distinct from Kıvılcım)
+      if (fx.variant === 'field') {
+        const maxR = fx.fieldRadiusPx ?? 220;
+        const curR = 26 + Math.pow(progress, 0.65) * (maxR - 26);
+        const grad = ctx.createRadialGradient(fx.toX, fx.toY, curR * 0.15, fx.toX, fx.toY, curR);
+        grad.addColorStop(0, `rgba(250, 204, 21, ${(0.24 * fade).toFixed(3)})`);
+        grad.addColorStop(0.65, `rgba(56, 189, 248, ${(0.18 * fade).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, curR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = fade * 0.92;
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, curR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crackling electric spokes inside the AoE field
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 2.0;
+        for (let r = 0; r < 8; r++) {
+          const a = (r / 8) * Math.PI * 2 + progress * 2.4;
+          const rMid = curR * 0.55;
+          const aMid = a + (r % 2 === 0 ? 0.16 : -0.16);
+          ctx.beginPath();
+          ctx.moveTo(fx.toX + Math.cos(a) * curR * 0.2, fx.toY + Math.sin(a) * curR * 0.2);
+          ctx.lineTo(fx.toX + Math.cos(aMid) * rMid, fx.toY + Math.sin(aMid) * rMid);
+          ctx.lineTo(fx.toX + Math.cos(a) * curR * 0.95, fx.toY + Math.sin(a) * curR * 0.95);
+          ctx.stroke();
+        }
+      } else {
+        ctx.globalAlpha = fade * 0.55;
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 7.5 * (0.55 + fade * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(fx.fromX, fx.fromY);
+        ctx.lineTo(headX, headY);
+        ctx.stroke();
+        ctx.globalAlpha = fade * 0.96;
+        ctx.strokeStyle = '#FEF9C3';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(fx.fromX, fx.fromY);
+        ctx.lineTo(headX, headY);
+        ctx.stroke();
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.arc(headX, headY, 8 * (0.65 + fade * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (style === 'dragon') {
+      const dragonLv = Math.max(1, Math.min(5, state.helperCompanion.level || 1));
+      if (fx.variant === 'field') {
+        // Stage 4 (Geniş Ateş Dalgası) & Stage 5 (Efsanevi Ejderha Ateşi) expanding flame wave dome
+        const maxR = fx.fieldRadiusPx ?? (dragonLv >= 5 ? 260 : 210);
+        const curR = 24 + Math.pow(progress, 0.62) * (maxR - 24);
+        const grad = ctx.createRadialGradient(fx.toX, fx.toY, curR * 0.12, fx.toX, fx.toY, curR);
+        if (dragonLv >= 5) {
+          grad.addColorStop(0, `rgba(254, 240, 138, ${(0.32 * fade).toFixed(3)})`);
+          grad.addColorStop(0.48, `rgba(239, 68, 68, ${(0.28 * fade).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+        } else {
+          grad.addColorStop(0, `rgba(251, 191, 36, ${(0.24 * fade).toFixed(3)})`);
+          grad.addColorStop(0.55, `rgba(249, 115, 22, ${(0.22 * fade).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, curR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = fade * 0.92;
+        ctx.strokeStyle = dragonLv >= 5 ? '#FDE047' : '#F97316';
+        ctx.lineWidth = dragonLv >= 5 ? 4.2 : 3.2;
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, curR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Swirling flame tongues along the ring
+        const tongueCount = dragonLv >= 5 ? 10 : 7;
+        for (let t = 0; t < tongueCount; t++) {
+          const a = (t / tongueCount) * Math.PI * 2 + progress * (dragonLv >= 5 ? 3.2 : 2.2);
+          ctx.strokeStyle = t % 2 === 0 ? '#FEF08A' : '#EF4444';
+          ctx.lineWidth = dragonLv >= 5 ? 3.0 : 2.2;
+          ctx.beginPath();
+          ctx.arc(fx.toX, fx.toY, curR * 0.88, a, a + 0.34);
+          ctx.stroke();
+        }
+      } else {
+        // Stage 1-2: emerald-gold fireball(s); Stage 3: amber-orange dragon breath; Stage 4-5: crimson-gold inferno
+        const outerColor =
+          dragonLv >= 5 ? '#DC2626' : dragonLv >= 4 ? '#EF4444' : dragonLv >= 3 ? '#F97316' : '#F59E0B';
+        const innerColor =
+          dragonLv >= 4 ? '#FDE047' : dragonLv >= 3 ? '#FDBA74' : '#34D399';
+        const beamWidth = (8.5 + dragonLv * 1.8) * (0.55 + fade * 0.5);
+
+        ctx.globalAlpha = fade * (dragonLv >= 3 ? 0.56 : 0.44);
+        ctx.strokeStyle = outerColor;
+        ctx.lineWidth = beamWidth;
+        ctx.beginPath();
+        ctx.moveTo(fx.fromX, fx.fromY);
+        ctx.quadraticCurveTo(midX, midY, headX, headY);
+        ctx.stroke();
+
+        ctx.globalAlpha = fade * 0.88;
+        ctx.strokeStyle = innerColor;
+        ctx.lineWidth = (3.4 + dragonLv * 0.65) * (0.5 + fade * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(fx.fromX, fx.fromY);
+        ctx.quadraticCurveTo(midX, midY, headX, headY);
+        ctx.stroke();
+
+        const orbRadius = (8.5 + dragonLv * 1.4) * (0.65 + fade * 0.5);
+        ctx.globalAlpha = Math.min(1, fade * 1.2);
+        ctx.fillStyle = outerColor;
+        ctx.beginPath();
+        ctx.arc(headX, headY, orbRadius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FEF08A';
+        ctx.beginPath();
+        ctx.arc(headX, headY, orbRadius * 0.52, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (headT >= 0.82) {
+          const impactT = Math.min(1, (progress - 0.3) / 0.7);
+          const impactAlpha = Math.max(0, 1 - impactT);
+          const ringR = 14 + impactT * (28 + dragonLv * 6);
+          ctx.globalAlpha = impactAlpha * 0.9;
+          ctx.strokeStyle = innerColor;
+          ctx.lineWidth = 2.6 + dragonLv * 0.35;
+          ctx.beginPath();
+          ctx.arc(fx.toX, fx.toY, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = outerColor;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(fx.toX, fx.toY, ringR * 0.72, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+    } else {
+      // Phoenix & other helpers (untouched signature golden/colored beam + impact sunburst)
+      ctx.globalAlpha = fade * (isPhoenix ? 0.55 : 0.4);
+      ctx.strokeStyle = theme.primaryColor;
+      ctx.lineWidth = (isPhoenix ? 10 : 6.5) * (0.55 + fade * 0.6);
+      ctx.beginPath();
+      ctx.moveTo(fx.fromX, fx.fromY);
+      ctx.quadraticCurveTo(midX, midY, headX, headY);
+      ctx.stroke();
+
+      ctx.globalAlpha = fade * 0.92;
+      ctx.strokeStyle = theme.coreColor;
+      ctx.lineWidth = (isPhoenix ? 3.8 : 2.4) * (0.5 + fade * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(fx.fromX, fx.fromY);
+      ctx.quadraticCurveTo(midX, midY, headX, headY);
+      ctx.stroke();
+
+      const orbR = (isPhoenix ? 10.5 : 6.8) * (0.65 + fade * 0.5);
+      ctx.globalAlpha = Math.min(1, fade * 1.2);
+      ctx.fillStyle = theme.secondaryColor;
+      ctx.beginPath();
+      ctx.arc(headX, headY, orbR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = theme.coreColor;
+      ctx.beginPath();
+      ctx.arc(headX, headY, orbR * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (headT >= 0.85) {
+        const impactT = Math.min(1, (progress - 0.35) / 0.65);
+        const impactAlpha = Math.max(0, 1 - impactT);
+        const ringR = 14 + impactT * (isPhoenix ? 38 : 24);
+        ctx.globalAlpha = impactAlpha * 0.88;
+        ctx.strokeStyle = theme.secondaryColor;
+        ctx.lineWidth = isPhoenix ? 3.2 : 2.2;
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (isPhoenix) {
+          ctx.strokeStyle = theme.primaryColor;
+          ctx.lineWidth = 2.4;
+          for (let r = 0; r < 6; r++) {
+            const ang = (r / 6) * Math.PI * 2 + impactT * 0.9;
+            const r0 = ringR * 0.45;
+            const r1 = ringR * 1.22;
+            ctx.beginPath();
+            ctx.moveTo(fx.toX + Math.cos(ang) * r0, fx.toY + Math.sin(ang) * r0);
+            ctx.lineTo(fx.toX + Math.cos(ang) * r1, fx.toY + Math.sin(ang) * r1);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+}
+
 
 

@@ -1,4 +1,4 @@
-import { getBossConfig } from './boss';
+import { getBossConfig, isBossLevel } from './boss';
 import { getCharacterDefinition } from './characters';
 import {
   DEFAULT_DIFFICULTY,
@@ -367,7 +367,7 @@ export const DAILY_LOGIN_DAY7_COSMETIC_POOL: readonly string[] = Object.freeze([
   'ability_swamp_shield',
 ]);
 
-export const DAILY_LOGIN_DAY7_DUPLICATE_GOLD_BONUS = 15;
+export const DAILY_LOGIN_DAY7_DUPLICATE_GOLD_BONUS = 8;
 
 export interface DailyLoginCalendarDay {
   readonly day: number; // 1..7
@@ -682,7 +682,7 @@ export const SMART_TUTORIAL_CATALOG: readonly SmartTutorialEntry[] = Object.free
   createGhostTutorialEntry(
     'scholar',
     'scholar',
-    'Kitap okuyan Bilgin Hayalet bol EXP kazandırır!',
+    'Kitap okuyan Bilgin Hayalet bol Puan kazandırır!',
     'Tek dokunuşla yakalanır ve seviye çubuğunu hızla doldurur.'
   ),
   createGhostTutorialEntry(
@@ -784,6 +784,62 @@ export function resolveSmartTutorialIdForGhost(
     default:
       return null;
   }
+}
+
+/**
+ * Separate in-game tip popups ("İPUCU" pill) are removed on Levels 1–6,
+ * Levels 11–16, and ALL Boss levels (10, 20, 30, 40, 50) because every tip
+ * is now consolidated directly inside the matching ghost or Boss notification card.
+ */
+export function isSeparateTipSuppressedForLevel(level: number): boolean {
+  const lvl = Math.floor(level);
+  if (lvl >= 1 && lvl <= 6) return true;
+  if (lvl >= 11 && lvl <= 16) return true;
+  return isBossLevel(lvl);
+}
+
+/**
+ * Returns the consolidated tip text (shortTip + kidFriendlyHint) to embed directly
+ * inside a ghost's or Boss's own notification card so zero tutorial information is lost
+ * and tips never bleed between different ghosts or Bosses.
+ */
+export function getConsolidatedTipForNotice(params: {
+  level: number;
+  ghostKind?: GhostKind;
+  isBoss?: boolean;
+  bossMaxHp?: number;
+}): string | null {
+  const lvl = Math.floor(params.level);
+
+  if (params.isBoss || isBossLevel(lvl)) {
+    if (lvl === 10) {
+      const entry = SMART_TUTORIAL_BY_ID.boss_10;
+      return `${entry.shortTip} ${entry.kidFriendlyHint}`;
+    }
+    if (lvl === 20) {
+      const entry = SMART_TUTORIAL_BY_ID.boss_20;
+      return `${entry.shortTip} ${entry.kidFriendlyHint}`;
+    }
+    const hp = Math.max(1, Math.floor(params.bossMaxHp ?? getBossConfig(lvl).maxHp));
+    return `Tam ${hp} başarılı dokunuşla yen! Her saldırısı kaçan sayacını +1 artırır, ritmini koruyup hızlıca dokun.`;
+  }
+
+  if (lvl === 6) {
+    return 'Normal ve Minik 1, Uzun 2, Şişman 3 dokunuş ister; Hızlı yaklaşanı büyümeden yakala!';
+  }
+
+  const kind = params.ghostKind;
+  if (!kind) return null;
+
+  if (kind === 'normal') {
+    const entry = SMART_TUTORIAL_BY_ID.normal;
+    return `${entry.shortTip} ${entry.kidFriendlyHint}`;
+  }
+
+  const tutId = resolveSmartTutorialIdForGhost(kind, false, lvl);
+  if (!tutId) return null;
+  const entry = SMART_TUTORIAL_BY_ID[tutId];
+  return entry ? `${entry.shortTip} ${entry.kidFriendlyHint}` : null;
 }
 
 export interface SmartTutorialState {

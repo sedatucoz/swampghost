@@ -15,7 +15,9 @@ import {
   getGoldDropAmount,
   WEALTHY_GHOST_COIN_WEIGHTS,
 } from './rewards';
+import { SHOP_MULTI_BUY_CONFIG } from './economyConfig';
 import {
+  ABILITY_IDS,
   ABILITY_MAX_CHARGES,
   type AbilityChargesMap,
   type AbilityId,
@@ -25,12 +27,38 @@ import {
   normalizeAbilityCharges,
 } from './abilities';
 import {
+  type CatalogHelperDefinition,
+  type CatalogHelperId,
+  clampCatalogHelperEvolutionLevel,
+  clampDragonEvolutionLevel,
+  DRAGON_EVOLUTION_STAGES,
+  DRAGON_HELPER_ID,
+  DRAGON_MAX_EVOLUTION_LEVEL,
+  DRAGON_STARTER_PACK_CONFIG,
+  type DragonEvolutionLevel,
+  type DragonUpgradeStage,
+  evaluateShopPurchaseLock,
+  getCatalogHelperDefinition,
+  getSortedCatalogHelpers,
+  isCatalogHelperId,
+  isCatalogHelperPremiumPackOnly,
+} from './economyConfig';
+import {
   type AccessorySubgroup,
   getHelperUpgradeCost,
   getShopCatalogItem,
   HELPER_MAX_LEVEL,
   type ShopCatalogItem,
 } from './shopCatalog';
+import {
+  type HelperId,
+  isHelperId,
+  isPhoenixHelperId,
+  PHOENIX_BONUS_EACH_ABILITY_COUNT,
+  PHOENIX_BONUS_GOLD_AMOUNT,
+  PHOENIX_HELPER_ID,
+  syncPermanentCatalogHelperUnlocks,
+} from './helperCompanion';
 import type { GhostKind } from './types';
 
 // ============================================================================
@@ -104,8 +132,10 @@ export interface GoldWalletState {
   readonly abilityCharges: AbilityChargesMap;
   /** Upgrade level (1..5) for each owned Helper Ghost */
   readonly helperLevels: Readonly<Record<string, number>>;
-  /** Currently selected Helper Ghost ID (or null) */
+  /** Currently selected Helper Ghost ID (or null) — strictly at most 1 active helper */
   readonly equippedHelperId: string | null;
+  /** Persistent player ON/OFF toggle for the active helper ghost (defaults to true) */
+  readonly helperEnabled?: boolean;
   /** Legacy field preserved empty for save-data compatibility (wearable accessories removed) */
   readonly equippedAccessories: Readonly<Partial<Record<AccessorySubgroup, string>>>;
   /** Currently selected Catch & Motion Effect ID (or null) */
@@ -116,6 +146,8 @@ export interface GoldWalletState {
   readonly claimedRewardKeys: readonly string[];
   /** Highest stars rewarded per difficulty & level (format: `${diff}:${level}`) for anti-farming star-delta logic */
   readonly rewardedLevelStars: Readonly<Record<string, 0 | 1 | 2 | 3>>;
+  /** Permanently revealed/unlocked catalog helper silhouettes (never re-locks once unlocked) */
+  readonly unlockedCatalogHelperIds?: readonly string[];
   /** Daily login streak & last claimed date */
   readonly dailyLogin: DailyLoginState;
 }
@@ -151,7 +183,14 @@ export function getDifficultyGoldMultiplier(difficulty: DifficultyId): number {
 }
 
 /**
- * Base first-clear gold rewards for non-Boss levels by map zone and stars earned.
+ * Gameplay Gold reward scale factor (50% of previous baseline — 2x harder to earn Gold via gameplay).
+ * Applied strictly ONCE inside calculateLevelClearGold; other base tables below already store halved values
+ * to guarantee zero double-reduction.
+ */
+export const GAMEPLAY_GOLD_REWARD_SCALE = 0.5;
+
+/**
+ * Base first-clear gold rewards for non-Boss levels by map zone and stars earned (pre-scale reference).
  * On replay, only positive star upgrades grant the delta — preventing infinite L1 farming.
  */
 export const LEVEL_CLEAR_BASE_GOLD_BY_STAR = Object.freeze({
@@ -161,74 +200,74 @@ export const LEVEL_CLEAR_BASE_GOLD_BY_STAR = Object.freeze({
 });
 
 /**
- * Base Boss defeat gold rewards (replaces regular level-clear on Boss levels; never stacks).
+ * Base Boss defeat gold rewards (50% rebalanced; replaces regular level-clear on Boss levels; never stacks).
  * First defeat grants full Boss bounty; subsequent replays grant a small repeat bonus.
  */
 export const BOSS_FIRST_CLEAR_BASE_GOLD: Readonly<Record<number, number>> = Object.freeze({
-  10: 16,
-  20: 28,
-  30: 40,
-  40: 55,
-  50: 72,
+  10: 8,
+  20: 14,
+  30: 20,
+  40: 28,
+  50: 36,
 });
 
 export const BOSS_REPEAT_CLEAR_BASE_GOLD: Readonly<Record<number, number>> = Object.freeze({
-  10: 2,
-  20: 4,
-  30: 6,
-  40: 8,
-  50: 10,
+  10: 1,
+  20: 2,
+  30: 3,
+  40: 4,
+  50: 5,
 });
 
 /**
- * One-time per-difficulty Level Milestone gold rewards (Levels 5, 10, 15, 20).
+ * One-time per-difficulty Level Milestone gold rewards (50% rebalanced; Levels 5, 10, 15, 20).
  */
 export const LEVEL_MILESTONE_BASE_GOLD: Readonly<Record<number, number>> = Object.freeze({
-  5: 6,
-  10: 10,
-  15: 14,
-  20: 22,
+  5: 3,
+  10: 5,
+  15: 7,
+  20: 11,
 });
 
 /**
- * 7-day repeating Daily Login gold schedule (total 78 gold/week — supplemental, non-inflationary).
+ * 7-day repeating Daily Login gold schedule (50% rebalanced: 78 -> 40 gold/week).
  */
 export const DAILY_LOGIN_GOLD_SCHEDULE: readonly number[] = Object.freeze([
-  5, // Gün 1
-  6, // Gün 2
-  8, // Gün 3
-  10, // Gün 4
-  12, // Gün 5
-  15, // Gün 6
-  22, // Gün 7 (Haftalık Bonus)
+  3, // Gün 1 (was 5)
+  3, // Gün 2 (was 6)
+  4, // Gün 3 (was 8)
+  5, // Gün 4 (was 10)
+  6, // Gün 5 (was 12)
+  8, // Gün 6 (was 15)
+  11, // Gün 7 (was 22)
 ]);
 
 /**
- * Rebalanced Daily Quest gold tiers (supplemental to ghost catching, non-inflationary).
+ * Rebalanced Daily Quest gold tiers (50% of previous values).
  */
 export const DAILY_QUEST_GOLD_REWARDS = Object.freeze({
-  easy: 6,
-  medium: 8,
-  hard: 14,
+  easy: 3,
+  medium: 4,
+  hard: 7,
 });
 
 /**
- * Rebalanced Achievement gold tiers (one-time claims).
+ * Rebalanced Achievement gold tiers (50% of previous values, one-time claims).
  */
 export const ACHIEVEMENT_GOLD_REWARDS = Object.freeze({
-  bronze: 12,
-  silver: 18,
-  gold: 30,
-  master: 45,
+  bronze: 6,
+  silver: 9,
+  gold: 15,
+  master: 23,
 });
 
 /**
- * Rebalanced Treasure Chest gold ranges (Normal: 1-5, Gold: 3-6, Special rare gold: 15-25).
+ * Rebalanced Treasure Chest gold ranges (50% of previous values: Normal 1-3, Gold 2-3, Special 8-13).
  */
 export const TREASURE_CHEST_GOLD_RANGES = Object.freeze({
-  bronze: Object.freeze({ min: 1, max: 5 }),
-  silver: Object.freeze({ min: 3, max: 6 }),
-  gold: Object.freeze({ min: 15, max: 25 }),
+  bronze: Object.freeze({ min: 1, max: 3 }),
+  silver: Object.freeze({ min: 2, max: 3 }),
+  gold: Object.freeze({ min: 8, max: 13 }),
 });
 
 export function calculateLevelClearGold(
@@ -249,10 +288,10 @@ export function calculateLevelClearGold(
       : LEVEL_CLEAR_BASE_GOLD_BY_STAR.map3Plus;
 
   const mult = getDifficultyGoldMultiplier(difficulty);
-  const targetGold = Math.round(zoneTable[starsEarned] * mult);
+  const targetGold = Math.max(1, Math.round(zoneTable[starsEarned] * mult * GAMEPLAY_GOLD_REWARD_SCALE));
   const prevGold =
     previousBestStars === 1 || previousBestStars === 2 || previousBestStars === 3
-      ? Math.round(zoneTable[previousBestStars] * mult)
+      ? Math.max(1, Math.round(zoneTable[previousBestStars] * mult * GAMEPLAY_GOLD_REWARD_SCALE))
       : 0;
 
   return Math.max(0, targetGold - prevGold);
@@ -266,7 +305,7 @@ export function calculateBossDefeatGold(
   const safeLevel = Math.max(10, Math.floor(bossLevel));
   if (safeLevel % 10 !== 0) return 0;
   const table = isFirstDefeat ? BOSS_FIRST_CLEAR_BASE_GOLD : BOSS_REPEAT_CLEAR_BASE_GOLD;
-  const base = table[safeLevel] ?? Math.round((safeLevel / 10) * (isFirstDefeat ? 20 : 4));
+  const base = table[safeLevel] ?? Math.round((safeLevel / 10) * (isFirstDefeat ? 10 : 2));
   return Math.max(1, Math.round(base * getDifficultyGoldMultiplier(difficulty)));
 }
 
@@ -309,11 +348,13 @@ export function createInitialGoldWallet(openingBalance = 0): GoldWalletState {
     abilityCharges: createEmptyAbilityCharges(),
     helperLevels: {},
     equippedHelperId: null,
+    helperEnabled: true,
     equippedAccessories: {},
     equippedEffectId: null,
     history,
     claimedRewardKeys: [],
     rewardedLevelStars: {},
+    unlockedCatalogHelperIds: [],
     dailyLogin: {
       lastClaimDate: null,
       streakDay: 0,
@@ -436,6 +477,18 @@ export function normalizeGoldWallet(raw: unknown): GoldWalletState {
       ? (obj.helperLevels as Record<string, unknown>)
       : {};
   for (const id of ownedList) {
+    if (id === DRAGON_HELPER_ID) {
+      helperLevels[id] = clampDragonEvolutionLevel(Number(rawLevels[id]) || 1);
+      continue;
+    }
+    if (isPhoenixHelperId(id)) {
+      helperLevels[id] = 1;
+      continue;
+    }
+    if (isCatalogHelperId(id)) {
+      helperLevels[id] = clampCatalogHelperEvolutionLevel(Number(rawLevels[id]) || 1);
+      continue;
+    }
     const item = getShopCatalogItem(id);
     if (item?.category === 'helper') {
       const parsedLv = Math.floor(Number(rawLevels[id]) || 1);
@@ -448,9 +501,24 @@ export function normalizeGoldWallet(raw: unknown): GoldWalletState {
       ? obj.equippedHelperId
       : null;
   const equippedHelperId =
-    rawEquippedHelper && getShopCatalogItem(rawEquippedHelper)?.category === 'helper'
+    rawEquippedHelper &&
+    (isPhoenixHelperId(rawEquippedHelper) ||
+      isCatalogHelperId(rawEquippedHelper) ||
+      getShopCatalogItem(rawEquippedHelper)?.category === 'helper')
       ? rawEquippedHelper
       : null;
+
+  const helperEnabled = typeof obj.helperEnabled === 'boolean' ? obj.helperEnabled : true;
+
+  // Preserve permanently unlocked catalog helper silhouettes (and ensure owned ones stay unlocked)
+  const rawUnlockedHelpers = Array.isArray(obj.unlockedCatalogHelperIds)
+    ? obj.unlockedCatalogHelperIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  const unlockedCatalogHelperIds = syncPermanentCatalogHelperUnlocks(
+    rawUnlockedHelpers,
+    1,
+    ownedList
+  );
 
   // Legacy equippedAccessories cleared safely (wearable accessories permanently retired)
   const equippedAccessories: Readonly<Partial<Record<AccessorySubgroup, string>>> = {};
@@ -475,11 +543,13 @@ export function normalizeGoldWallet(raw: unknown): GoldWalletState {
     abilityCharges,
     helperLevels,
     equippedHelperId,
+    helperEnabled,
     equippedAccessories,
     equippedEffectId,
     history,
     claimedRewardKeys: claimedKeys,
     rewardedLevelStars,
+    unlockedCatalogHelperIds,
     dailyLogin: {
       lastClaimDate,
       streakDay,
@@ -859,7 +929,9 @@ export function getDailyLoginStatus(
   todayDateKey: string = formatLocalDateKey()
 ): DailyLoginStatus {
   const lastDate = wallet.dailyLogin.lastClaimDate;
-  const canClaimToday = lastDate !== todayDateKey;
+  // Guard against backward device clock tampering: never treat a date earlier than lastClaimDate as claimable
+  const regressedClock = Boolean(lastDate && todayDateKey < lastDate);
+  const canClaimToday = !regressedClock && lastDate !== todayDateKey;
   let nextStreakDay = 1;
   if (!canClaimToday) {
     nextStreakDay = Math.max(1, Math.min(7, wallet.dailyLogin.streakDay || 1));
@@ -877,6 +949,139 @@ export function getDailyLoginStatus(
     nextStreakDay,
     nextRewardGold,
     currentStreakDay: wallet.dailyLogin.streakDay,
+  };
+}
+
+// ============================================================================
+// Persistent Daily Login Auto-Popup Tracking (Strictly Separated From Claiming)
+// ============================================================================
+// Tracks ONLY whether the Daily Login popup has already auto-opened on the
+// current trusted calendar day — completely independent of whether the player
+// claimed the reward (`wallet.dailyLogin.lastClaimDate`).
+// Uses a monotonic timestamp watermark + trusted server clock so changing the
+// device clock backward cannot re-trigger the popup or reset daily rewards.
+
+export const DAILY_LOGIN_PROMPT_STORAGE_KEY = 'swamp_ghost_daily_login_prompt_v1';
+
+export interface DailyLoginPromptRecord {
+  readonly version: 1;
+  readonly lastPromptedDateKey: string | null;
+  readonly highWaterTimestampMs: number;
+}
+
+export function createInitialDailyLoginPromptRecord(): DailyLoginPromptRecord {
+  return {
+    version: 1,
+    lastPromptedDateKey: null,
+    highWaterTimestampMs: 0,
+  };
+}
+
+export function formatTrustedCalendarDateKey(trustedNowMs: number): string {
+  const safeMs = Number.isFinite(trustedNowMs) && trustedNowMs > 0 ? trustedNowMs : Date.now();
+  const d = new Date(safeMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function resolveMonotonicDailyDateKey(
+  record: DailyLoginPromptRecord,
+  trustedNowMs: number
+): { readonly dateKey: string; readonly effectiveNowMs: number } {
+  const safeNow = Number.isFinite(trustedNowMs) && trustedNowMs > 0 ? trustedNowMs : Date.now();
+  const effectiveNowMs = Math.max(safeNow, record.highWaterTimestampMs || 0);
+  let dateKey = formatTrustedCalendarDateKey(effectiveNowMs);
+  if (record.lastPromptedDateKey && dateKey < record.lastPromptedDateKey) {
+    dateKey = record.lastPromptedDateKey;
+  }
+  return { dateKey, effectiveNowMs };
+}
+
+export function normalizeDailyLoginPromptRecord(raw: unknown): DailyLoginPromptRecord {
+  if (!raw || typeof raw !== 'object') return createInitialDailyLoginPromptRecord();
+  const obj = raw as Record<string, unknown>;
+  const lastPromptedDateKey =
+    typeof obj.lastPromptedDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.lastPromptedDateKey)
+      ? obj.lastPromptedDateKey
+      : null;
+  const highWaterTimestampMs =
+    typeof obj.highWaterTimestampMs === 'number' &&
+    Number.isFinite(obj.highWaterTimestampMs) &&
+    obj.highWaterTimestampMs > 0
+      ? Math.floor(obj.highWaterTimestampMs)
+      : 0;
+  return {
+    version: 1,
+    lastPromptedDateKey,
+    highWaterTimestampMs,
+  };
+}
+
+export function loadDailyLoginPromptRecord(
+  storage?: WalletStorageLike | null
+): DailyLoginPromptRecord {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? window.localStorage
+        : null;
+  if (!target) return createInitialDailyLoginPromptRecord();
+  try {
+    const raw = target.getItem(DAILY_LOGIN_PROMPT_STORAGE_KEY);
+    if (!raw) return createInitialDailyLoginPromptRecord();
+    return normalizeDailyLoginPromptRecord(JSON.parse(raw));
+  } catch {
+    return createInitialDailyLoginPromptRecord();
+  }
+}
+
+export function saveDailyLoginPromptRecord(
+  record: DailyLoginPromptRecord,
+  storage?: WalletStorageLike | null
+): void {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? window.localStorage
+        : null;
+  if (!target) return;
+  try {
+    target.setItem(DAILY_LOGIN_PROMPT_STORAGE_KEY, JSON.stringify(record));
+  } catch {
+    // Ignore storage quota errors safely
+  }
+}
+
+/**
+ * Returns true ONLY on the player's first login of a trusted calendar day
+ * (i.e. `lastPromptedDateKey !== monotonicTodayDateKey`).
+ */
+export function shouldAutoShowDailyLoginModal(
+  record: DailyLoginPromptRecord,
+  trustedNowMs: number
+): boolean {
+  const { dateKey } = resolveMonotonicDailyDateKey(record, trustedNowMs);
+  return record.lastPromptedDateKey !== dateKey;
+}
+
+/**
+ * Marks today's trusted calendar date as prompted and advances the monotonic
+ * high-water timestamp so reloads, screen transitions, or backward clock changes
+ * on the same day never re-open the modal automatically.
+ */
+export function markDailyLoginModalPrompted(
+  record: DailyLoginPromptRecord,
+  trustedNowMs: number
+): DailyLoginPromptRecord {
+  const { dateKey, effectiveNowMs } = resolveMonotonicDailyDateKey(record, trustedNowMs);
+  return {
+    version: 1,
+    lastPromptedDateKey: dateKey,
+    highWaterTimestampMs: Math.max(record.highWaterTimestampMs || 0, effectiveNowMs),
   };
 }
 
@@ -1310,6 +1515,262 @@ export function grantAbilityChargeToWallet(
   };
 }
 
+export interface SpendGoldResult {
+  readonly ok: boolean;
+  readonly code?: 'ADMIN_TEST_BLOCKED' | 'INVALID_AMOUNT' | 'INSUFFICIENT_GOLD' | 'DUPLICATE_KEY';
+  readonly error?: string;
+  readonly spentGold: number;
+  readonly wallet: GoldWalletState;
+}
+
+/**
+ * Atomically deducts gold for structured shop actions (chest purchases, daily deals, multi-packs)
+ * with optional idempotency key and strict Admin Test Mode isolation.
+ */
+export function spendGoldFromWallet(
+  wallet: GoldWalletState,
+  params: {
+    readonly amount: number;
+    readonly label: string;
+    readonly itemId?: string;
+    readonly idempotencyKey?: string;
+    readonly isAdminTest?: boolean;
+    readonly timestampMs?: number;
+  }
+): SpendGoldResult {
+  if (params.isAdminTest) {
+    return {
+      ok: false,
+      code: 'ADMIN_TEST_BLOCKED',
+      error: 'Admin Test Modunda gerçek altın harcanamaz.',
+      spentGold: 0,
+      wallet,
+    };
+  }
+  const safeAmount = Math.floor(params.amount);
+  if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+    return {
+      ok: false,
+      code: 'INVALID_AMOUNT',
+      error: 'Geçersiz altın tutarı.',
+      spentGold: 0,
+      wallet,
+    };
+  }
+  const key = params.idempotencyKey?.trim();
+  if (key && wallet.claimedRewardKeys.includes(key)) {
+    return {
+      ok: false,
+      code: 'DUPLICATE_KEY',
+      error: 'Bu işlem zaten tamamlandı.',
+      spentGold: 0,
+      wallet,
+    };
+  }
+  if (wallet.balance < safeAmount) {
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_GOLD',
+      error: `Yetersiz altın! ${safeAmount.toLocaleString('tr-TR')} altın gerekiyor.`,
+      spentGold: 0,
+      wallet,
+    };
+  }
+  const ts = params.timestampMs ?? Date.now();
+  const nextBalance = wallet.balance - safeAmount;
+  const entry: GoldTransactionEntry = {
+    id: `tx_spend_${params.itemId ?? 'shop'}_${ts}`,
+    timestampMs: ts,
+    type: 'spend',
+    source: 'shop_purchase',
+    amount: safeAmount,
+    balanceAfter: nextBalance,
+    label: params.label.trim() || 'Mağaza Alımı',
+    itemId: params.itemId,
+  };
+  const nextKeys = key
+    ? [...wallet.claimedRewardKeys, key].slice(-MAX_CLAIMED_REWARD_KEYS)
+    : wallet.claimedRewardKeys;
+  return {
+    ok: true,
+    spentGold: safeAmount,
+    wallet: {
+      ...wallet,
+      balance: nextBalance,
+      totalSpent: wallet.totalSpent + safeAmount,
+      claimedRewardKeys: nextKeys,
+      history: [entry, ...wallet.history].slice(0, MAX_GOLD_HISTORY_ENTRIES),
+    },
+  };
+}
+
+export interface PurchaseAbilityPackResult {
+  readonly ok: boolean;
+  readonly code?:
+    | 'ADMIN_TEST_BLOCKED'
+    | 'INVALID_PACK'
+    | 'MAX_CHARGES_REACHED'
+    | 'INSUFFICIENT_GOLD'
+    | 'DUPLICATE_KEY'
+    | 'MAX_QUANTITY_EXCEEDED'
+    | 'PERSISTENCE_FAILED';
+  readonly error?: string;
+  readonly abilityId: AbilityId;
+  readonly packCount: number;
+  readonly addedCount: number;
+  readonly spentGold: number;
+  readonly wallet: GoldWalletState;
+}
+
+/**
+ * Atomically purchases a 1x, 3x, or 5x Magic Item pack (or discounted daily deal pack)
+ * directly into `wallet.abilityCharges` while checking stack limits and gold balance.
+ */
+export function purchaseAbilityPack(
+  wallet: GoldWalletState,
+  abilityId: AbilityId,
+  packCount: number,
+  unitOrPackPrice: number,
+  options?: {
+    readonly isAdminTest?: boolean;
+    readonly label?: string;
+    readonly idempotencyKey?: string;
+    readonly storage?: WalletStorageLike | null;
+    readonly timestampMs?: number;
+  }
+): PurchaseAbilityPackResult {
+  if (options?.isAdminTest) {
+    return {
+      ok: false,
+      code: 'ADMIN_TEST_BLOCKED',
+      error: 'Admin Test Modunda gerçek satın alma yapılamaz.',
+      abilityId,
+      packCount,
+      addedCount: 0,
+      spentGold: 0,
+      wallet,
+    };
+  }
+  const safeCount = Math.floor(packCount);
+  const safePrice = Math.floor(unitOrPackPrice);
+  if (!isAbilityId(abilityId) || !Number.isInteger(packCount) || safeCount < 1 || safePrice < 0) {
+    return {
+      ok: false,
+      code: 'INVALID_PACK',
+      error: 'Geçersiz eşya paketi.',
+      abilityId,
+      packCount: safeCount,
+      addedCount: 0,
+      spentGold: 0,
+      wallet,
+    };
+  }
+  if (safeCount > SHOP_MULTI_BUY_CONFIG.maxQuantity) {
+    return {
+      ok: false,
+      code: 'MAX_QUANTITY_EXCEEDED',
+      error: `Tek işlemde en fazla ${SHOP_MULTI_BUY_CONFIG.maxQuantity} adet satın alınabilir.`,
+      abilityId,
+      packCount: safeCount,
+      addedCount: 0,
+      spentGold: 0,
+      wallet,
+    };
+  }
+  const current = wallet.abilityCharges[abilityId] ?? 0;
+  if (current + safeCount > ABILITY_MAX_CHARGES) {
+    return {
+      ok: false,
+      code: 'MAX_CHARGES_REACHED',
+      error: `Envanter kapasitesi yetersiz (Mevcut: ${current}/${ABILITY_MAX_CHARGES}, Paket: +${safeCount}).`,
+      abilityId,
+      packCount: safeCount,
+      addedCount: 0,
+      spentGold: 0,
+      wallet,
+    };
+  }
+  if (safePrice > 0 && wallet.balance < safePrice) {
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_GOLD',
+      error: `Yetersiz altın! ${safePrice.toLocaleString('tr-TR')} altın gerekiyor.`,
+      abilityId,
+      packCount: safeCount,
+      addedCount: 0,
+      spentGold: 0,
+      wallet,
+    };
+  }
+
+  const def = getAbilityDefinition(abilityId);
+  const ts = options?.timestampMs ?? Date.now();
+  const label = options?.label?.trim() || `${def.name} (${safeCount}x Paket)`;
+  let workingWallet = wallet;
+  if (safePrice > 0) {
+    const spendRes = spendGoldFromWallet(workingWallet, {
+      amount: safePrice,
+      label,
+      itemId: abilityId,
+      idempotencyKey: options?.idempotencyKey,
+      isAdminTest: false,
+      timestampMs: ts,
+    });
+    if (!spendRes.ok) {
+      return {
+        ok: false,
+        code:
+          spendRes.code === 'INSUFFICIENT_GOLD'
+            ? 'INSUFFICIENT_GOLD'
+            : spendRes.code === 'DUPLICATE_KEY'
+            ? 'DUPLICATE_KEY'
+            : 'INVALID_PACK',
+        error: spendRes.error,
+        abilityId,
+        packCount: safeCount,
+        addedCount: 0,
+        spentGold: 0,
+        wallet,
+      };
+    }
+    workingWallet = spendRes.wallet;
+  }
+
+  const nextCharges = Math.min(ABILITY_MAX_CHARGES, current + safeCount);
+  const nextWallet: GoldWalletState = {
+    ...workingWallet,
+    abilityCharges: {
+      ...workingWallet.abilityCharges,
+      [abilityId]: nextCharges,
+    },
+  };
+
+  if (options?.storage !== undefined) {
+    const saved = saveGoldWallet(nextWallet, options.storage);
+    if (!saved) {
+      return {
+        ok: false,
+        code: 'PERSISTENCE_FAILED',
+        error: 'Kayıt sırasında bir sorun oluştu. Altının kesilmedi.',
+        abilityId,
+        packCount: safeCount,
+        addedCount: 0,
+        spentGold: 0,
+        wallet,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    abilityId,
+    packCount: safeCount,
+    addedCount: nextCharges - current,
+    spentGold: safePrice,
+    wallet: nextWallet,
+  };
+}
+
 export type HelperUpgradeErrorCode =
   | 'ADMIN_TEST_BLOCKED'
   | 'ITEM_NOT_FOUND'
@@ -1351,6 +1812,19 @@ export function upgradeOwnedHelper(
       code: 'ADMIN_TEST_BLOCKED',
       error: 'Admin test modunda yardımcı geliştirilemez.',
       newLevel: wallet.helperLevels[helperId] ?? 0,
+      spentGold: 0,
+      wallet,
+    };
+  }
+
+  if (helperId === DRAGON_HELPER_ID) {
+    return {
+      ok: false,
+      code: 'ITEM_NOT_FOUND',
+      error: 'Efsanevi Ejderha altın veya kristalle geliştirilemez; yalnızca Google Play geliştirme paketleriyle yükseltilebilir.',
+      newLevel: wallet.ownedItemIds.includes(DRAGON_HELPER_ID)
+        ? clampDragonEvolutionLevel(wallet.helperLevels[DRAGON_HELPER_ID] ?? 1)
+        : 0,
       spentGold: 0,
       wallet,
     };
@@ -1533,6 +2007,36 @@ export function toggleEquipShopItem(
     };
   }
 
+  if (isPhoenixHelperId(itemId) || isCatalogHelperId(itemId)) {
+    const helperLabel = isPhoenixHelperId(itemId)
+      ? 'Efsanevi Anka Hayaleti'
+      : getCatalogHelperDefinition(itemId)?.name ?? 'Yardımcı Hayalet';
+    if (!wallet.ownedItemIds.includes(itemId)) {
+      return {
+        ok: false,
+        equipped: false,
+        error: `${helperLabel} seçmek için önce satın almalısın.`,
+        wallet,
+      };
+    }
+    const already = wallet.equippedHelperId === itemId;
+    const replacedItemIds =
+      !already && wallet.equippedHelperId ? [wallet.equippedHelperId] : [];
+    const nextWallet: GoldWalletState = {
+      ...wallet,
+      equippedHelperId: already ? null : itemId,
+    };
+    if (options?.persist !== false) {
+      saveGoldWallet(nextWallet, options?.storage);
+    }
+    return {
+      ok: true,
+      equipped: !already,
+      replacedItemIds,
+      wallet: nextWallet,
+    };
+  }
+
   const item = getShopCatalogItem(itemId);
   if (!item) {
     return { ok: false, equipped: false, error: 'Ürün bulunamadı.', wallet };
@@ -1594,6 +2098,827 @@ export function toggleEquipShopItem(
   };
 }
 
+export const PHOENIX_BONUS_GOLD_CLAIM_KEY = 'phoenix_helper_bonus_gold_once';
+
+export function isPhoenixHelperOwned(wallet: GoldWalletState): boolean {
+  return wallet.ownedItemIds.includes(PHOENIX_HELPER_ID);
+}
+
+export function isWalletHelperEnabled(wallet: GoldWalletState): boolean {
+  return wallet.helperEnabled !== false;
+}
+
+export function getOwnedHelperIds(wallet: GoldWalletState): HelperId[] {
+  const ownedSet = new Set(wallet.ownedItemIds);
+  const result: HelperId[] = [];
+  if (ownedSet.has(PHOENIX_HELPER_ID)) {
+    result.push(PHOENIX_HELPER_ID);
+  }
+  // Keep owned catalog helpers in consistent price-ascending order matching shop & catalog
+  for (const def of [
+    ...getSortedCatalogHelpers('basic'),
+    ...getSortedCatalogHelpers('advanced', undefined, { includePremiumPacks: true }),
+  ]) {
+    if (ownedSet.has(def.id) && !result.includes(def.id)) {
+      result.push(def.id);
+    }
+  }
+  for (const id of wallet.ownedItemIds) {
+    if (id !== PHOENIX_HELPER_ID && isHelperId(id) && !result.includes(id)) {
+      result.push(id);
+    }
+  }
+  return result;
+}
+
+/**
+ * Selects strictly ONE owned helper ghost as the active helper (or clears to null).
+ * Persists atomically without ever allowing multiple helpers to be active at once.
+ */
+export function selectActiveHelper(
+  wallet: GoldWalletState,
+  helperId: HelperId | null,
+  options?: {
+    readonly isAdminTest?: boolean;
+    readonly storage?: WalletStorageLike | null;
+    readonly persist?: boolean;
+  }
+): { readonly ok: boolean; readonly error?: string; readonly wallet: GoldWalletState } {
+  if (options?.isAdminTest) {
+    return {
+      ok: false,
+      error: 'Admin test modunda aktif yardımcı hayalet değiştirilemez.',
+      wallet,
+    };
+  }
+  if (helperId !== null) {
+    if (!isHelperId(helperId) || !wallet.ownedItemIds.includes(helperId)) {
+      return {
+        ok: false,
+        error: 'Bu yardımcı hayaleti seçmek için önce sahip olmalısın.',
+        wallet,
+      };
+    }
+  }
+  const nextWallet: GoldWalletState = {
+    ...wallet,
+    equippedHelperId: helperId,
+  };
+  if (options?.persist !== false) {
+    saveGoldWallet(nextWallet, options?.storage);
+  }
+  return { ok: true, wallet: nextWallet };
+}
+
+/**
+ * Persists the player's helper ON/OFF toggle cleanly without resetting any progress or ownership.
+ */
+export function setWalletHelperEnabled(
+  wallet: GoldWalletState,
+  enabled: boolean,
+  options?: {
+    readonly isAdminTest?: boolean;
+    readonly storage?: WalletStorageLike | null;
+    readonly persist?: boolean;
+  }
+): { readonly ok: boolean; readonly enabled: boolean; readonly wallet: GoldWalletState } {
+  const safeEnabled = Boolean(enabled);
+  const nextWallet: GoldWalletState = {
+    ...wallet,
+    helperEnabled: safeEnabled,
+  };
+  if (!options?.isAdminTest && options?.persist !== false) {
+    saveGoldWallet(nextWallet, options?.storage);
+  }
+  return { ok: true, enabled: safeEnabled, wallet: nextWallet };
+}
+
+export interface GrantPhoenixHelperOutcome {
+  readonly ok: boolean;
+  readonly newlyUnlocked: boolean;
+  readonly bonusGoldAdded: number;
+  readonly bonusAbilitiesAdded: Readonly<Partial<Record<AbilityId, number>>>;
+  readonly duplicateBonusBlocked: boolean;
+  readonly wallet: GoldWalletState;
+}
+
+/**
+ * Atomically grants permanent ownership of Efsanevi Anka Hayaleti (`helper_phoenix`)
+ * after authoritative server-side Google Play verification, plus its strictly one-time
+ * +250 Altın bonus gift and x2 of all 5 active abilities.
+ * (The +50 Elmas bonus is granted atomically alongside this inside verifyAndSettleNativePurchase.)
+ *
+ * Security & Idempotency Guarantees:
+ * - Permanent ownership is restored idempotently on reinstall / Google Play restore.
+ * - One-time bonus rewards use a dedicated permanent claim key (`phoenix_helper_bonus_gold_once`)
+ *   so replays, retries, or restores NEVER grant bonuses a second time.
+ * - Blocked strictly in Admin Test Mode.
+ */
+export function grantVerifiedPhoenixHelper(
+  wallet: GoldWalletState,
+  params: {
+    readonly transactionKey: string;
+    readonly bonusGoldAmount?: number;
+    readonly bonusAbilityGrants?: Readonly<Partial<Record<AbilityId, number>>>;
+    readonly autoEquip?: boolean;
+    readonly isAdminTest?: boolean;
+    readonly timestampMs?: number;
+    readonly storage?: WalletStorageLike | null;
+    readonly persist?: boolean;
+  }
+): GrantPhoenixHelperOutcome {
+  if (params.isAdminTest) {
+    return {
+      ok: false,
+      newlyUnlocked: false,
+      bonusGoldAdded: 0,
+      bonusAbilitiesAdded: {},
+      duplicateBonusBlocked: false,
+      wallet,
+    };
+  }
+
+  const ts = params.timestampMs ?? Date.now();
+  const safeBonus = Math.max(
+    0,
+    Math.floor(
+      typeof params.bonusGoldAmount === 'number'
+        ? params.bonusGoldAmount
+        : PHOENIX_BONUS_GOLD_AMOUNT
+    )
+  );
+  const alreadyOwned = wallet.ownedItemIds.includes(PHOENIX_HELPER_ID);
+  const txBonusKey = `${PHOENIX_BONUS_GOLD_CLAIM_KEY}:${params.transactionKey}`;
+  const bonusAlreadyClaimed =
+    wallet.claimedRewardKeys.includes(PHOENIX_BONUS_GOLD_CLAIM_KEY) ||
+    wallet.claimedRewardKeys.includes(txBonusKey);
+
+  const bonusGoldAdded = !bonusAlreadyClaimed && safeBonus > 0 ? safeBonus : 0;
+  const nextBalance = wallet.balance + bonusGoldAdded;
+  const nextTotalEarned = wallet.totalEarned + bonusGoldAdded;
+
+  // Grant x2 of all 5 active abilities strictly once on first verified purchase (never on restore!)
+  const nextAbilityCharges: Record<AbilityId, number> = { ...wallet.abilityCharges };
+  const bonusAbilitiesAdded: Partial<Record<AbilityId, number>> = {};
+  if (!bonusAlreadyClaimed && safeBonus > 0) {
+    const requestedGrants = params.bonusAbilityGrants;
+    for (const abilityId of ABILITY_IDS) {
+      const qty = requestedGrants
+        ? Math.max(0, Math.floor(requestedGrants[abilityId] ?? 0))
+        : PHOENIX_BONUS_EACH_ABILITY_COUNT;
+      if (qty > 0) {
+        const prev = nextAbilityCharges[abilityId] ?? 0;
+        const nextVal = Math.min(ABILITY_MAX_CHARGES, prev + qty);
+        const added = Math.max(0, nextVal - prev);
+        nextAbilityCharges[abilityId] = nextVal;
+        if (added > 0) {
+          bonusAbilitiesAdded[abilityId] = added;
+        }
+      }
+    }
+  }
+
+  const nextOwnedIds = alreadyOwned
+    ? wallet.ownedItemIds
+    : [...wallet.ownedItemIds, PHOENIX_HELPER_ID];
+  const nextHelperLevels = {
+    ...wallet.helperLevels,
+    [PHOENIX_HELPER_ID]: 1,
+  };
+  const shouldEquip =
+    params.autoEquip !== false && (!alreadyOwned || !wallet.equippedHelperId);
+  const nextEquippedHelperId = shouldEquip ? PHOENIX_HELPER_ID : wallet.equippedHelperId;
+
+  const newKeys: string[] = [];
+  if (!wallet.claimedRewardKeys.includes(PHOENIX_BONUS_GOLD_CLAIM_KEY)) {
+    newKeys.push(PHOENIX_BONUS_GOLD_CLAIM_KEY);
+  }
+  if (params.transactionKey && !wallet.claimedRewardKeys.includes(txBonusKey)) {
+    newKeys.push(txBonusKey);
+  }
+  const nextClaimedKeys = [...newKeys, ...wallet.claimedRewardKeys].slice(
+    0,
+    MAX_CLAIMED_REWARD_KEYS
+  );
+
+  const nextHistory =
+    bonusGoldAdded > 0
+      ? [
+          {
+            id: `tx_phoenix_${params.transactionKey}_${ts}`.slice(0, 80),
+            timestampMs: ts,
+            type: 'earn' as const,
+            source: 'google_play_purchase' as const,
+            amount: bonusGoldAdded,
+            balanceAfter: nextBalance,
+            label: `Efsanevi Anka Paketi (+${bonusGoldAdded} Altın · 5 Eşya ×${PHOENIX_BONUS_EACH_ABILITY_COUNT})`,
+            itemId: PHOENIX_HELPER_ID,
+          },
+          ...wallet.history,
+        ].slice(0, MAX_GOLD_HISTORY_ENTRIES)
+      : wallet.history;
+
+  const nextWallet: GoldWalletState = {
+    ...wallet,
+    balance: nextBalance,
+    totalEarned: nextTotalEarned,
+    ownedItemIds: nextOwnedIds,
+    abilityCharges: nextAbilityCharges,
+    helperLevels: nextHelperLevels,
+    equippedHelperId: nextEquippedHelperId,
+    helperEnabled: alreadyOwned ? isWalletHelperEnabled(wallet) : true,
+    history: nextHistory,
+    claimedRewardKeys: nextClaimedKeys,
+  };
+
+  if (params.persist !== false) {
+    saveGoldWallet(nextWallet, params.storage);
+  }
+
+  return {
+    ok: true,
+    newlyUnlocked: !alreadyOwned,
+    bonusGoldAdded,
+    bonusAbilitiesAdded,
+    duplicateBonusBlocked: bonusAlreadyClaimed && safeBonus > 0,
+    wallet: nextWallet,
+  };
+}
+
+// ============================================================================
+// Stage 7: Efsanevi Ejderha Premium Pack & 5-Stage Evolution Persistence
+// ============================================================================
+
+export const DRAGON_STARTER_PACK_CLAIM_KEY = 'dragon_starter_pack_once';
+export const DRAGON_STARTER_CRYSTALS_CLAIM_KEY = 'dragon_starter_crystals_once';
+
+export function getDragonStageGoldClaimKey(stage: DragonUpgradeStage): string {
+  return `dragon_evo_stage_${stage}_gold_once`;
+}
+
+export function getDragonStageCrystalClaimKey(stage: DragonUpgradeStage): string {
+  return `dragon_evo_stage_${stage}_crystals_once`;
+}
+
+export function isDragonHelperOwned(wallet: GoldWalletState): boolean {
+  return wallet.ownedItemIds.includes(DRAGON_HELPER_ID);
+}
+
+export function getDragonEvolutionLevel(wallet: GoldWalletState): 0 | DragonEvolutionLevel {
+  if (!isDragonHelperOwned(wallet)) return 0;
+  return clampDragonEvolutionLevel(wallet.helperLevels[DRAGON_HELPER_ID] ?? 1);
+}
+
+export interface GrantDragonStarterOutcome {
+  readonly ok: boolean;
+  readonly newlyUnlocked: boolean;
+  readonly dragonLevel: DragonEvolutionLevel;
+  readonly bonusGoldAdded: number;
+  readonly bonusAbilitiesAdded: Readonly<Partial<Record<AbilityId, number>>>;
+  readonly duplicateBonusBlocked: boolean;
+  readonly wallet: GoldWalletState;
+}
+
+/**
+ * Atomically grants permanent ownership of Efsanevi Ejderha (`helper_dragon`) at Level 1
+ * after authoritative server-side Google Play verification, plus strictly one-time
+ * +5.000 Altın and 5 active magic items ×2. (+250 Elmas is granted atomically alongside
+ * in verifyAndSettleNativePurchase with its own permanent claim key.)
+ */
+export function grantVerifiedDragonStarterPack(
+  wallet: GoldWalletState,
+  params: {
+    readonly transactionKey: string;
+    readonly bonusGoldAmount?: number;
+    readonly bonusAbilityGrants?: Readonly<Partial<Record<AbilityId, number>>>;
+    readonly autoEquip?: boolean;
+    readonly isAdminTest?: boolean;
+    readonly timestampMs?: number;
+    readonly storage?: WalletStorageLike | null;
+    readonly persist?: boolean;
+  }
+): GrantDragonStarterOutcome {
+  if (params.isAdminTest) {
+    return {
+      ok: false,
+      newlyUnlocked: false,
+      dragonLevel: isDragonHelperOwned(wallet) ? clampDragonEvolutionLevel(wallet.helperLevels[DRAGON_HELPER_ID] ?? 1) : 1,
+      bonusGoldAdded: 0,
+      bonusAbilitiesAdded: {},
+      duplicateBonusBlocked: false,
+      wallet,
+    };
+  }
+
+  const ts = params.timestampMs ?? Date.now();
+  const safeBonus = Math.max(
+    0,
+    Math.floor(
+      typeof params.bonusGoldAmount === 'number'
+        ? params.bonusGoldAmount
+        : DRAGON_STARTER_PACK_CONFIG.bonusGold
+    )
+  );
+  const alreadyOwned = isDragonHelperOwned(wallet);
+  const txClaimKey = `${DRAGON_STARTER_PACK_CLAIM_KEY}:${params.transactionKey}`;
+  const bonusAlreadyClaimed =
+    wallet.claimedRewardKeys.includes(DRAGON_STARTER_PACK_CLAIM_KEY) ||
+    wallet.claimedRewardKeys.includes(txClaimKey);
+
+  const bonusGoldAdded = !bonusAlreadyClaimed && safeBonus > 0 ? safeBonus : 0;
+  const nextBalance = wallet.balance + bonusGoldAdded;
+  const nextTotalEarned = wallet.totalEarned + bonusGoldAdded;
+
+  const nextAbilityCharges: Record<AbilityId, number> = { ...wallet.abilityCharges };
+  const bonusAbilitiesAdded: Partial<Record<AbilityId, number>> = {};
+  if (!bonusAlreadyClaimed && safeBonus > 0) {
+    const requestedGrants = params.bonusAbilityGrants;
+    for (const abilityId of ABILITY_IDS) {
+      const qty = requestedGrants
+        ? Math.max(0, Math.floor(requestedGrants[abilityId] ?? 0))
+        : DRAGON_STARTER_PACK_CONFIG.bonusEachAbilityQty;
+      if (qty > 0) {
+        const prev = nextAbilityCharges[abilityId] ?? 0;
+        const nextVal = Math.min(ABILITY_MAX_CHARGES, prev + qty);
+        const added = Math.max(0, nextVal - prev);
+        nextAbilityCharges[abilityId] = nextVal;
+        if (added > 0) {
+          bonusAbilitiesAdded[abilityId] = added;
+        }
+      }
+    }
+  }
+
+  const existingLevel = alreadyOwned
+    ? clampDragonEvolutionLevel(wallet.helperLevels[DRAGON_HELPER_ID] ?? 1)
+    : 1;
+  const nextOwnedIds = alreadyOwned
+    ? wallet.ownedItemIds
+    : [...wallet.ownedItemIds, DRAGON_HELPER_ID];
+  const nextUnlocked = syncPermanentCatalogHelperUnlocks(
+    wallet.unlockedCatalogHelperIds ?? [],
+    1,
+    nextOwnedIds
+  );
+  const nextHelperLevels = {
+    ...wallet.helperLevels,
+    [DRAGON_HELPER_ID]: existingLevel,
+  };
+  const shouldEquip =
+    params.autoEquip !== false && (!alreadyOwned || !wallet.equippedHelperId);
+  const nextEquippedHelperId = shouldEquip ? DRAGON_HELPER_ID : wallet.equippedHelperId;
+
+  const newKeys: string[] = [];
+  if (!wallet.claimedRewardKeys.includes(DRAGON_STARTER_PACK_CLAIM_KEY)) {
+    newKeys.push(DRAGON_STARTER_PACK_CLAIM_KEY);
+  }
+  if (params.transactionKey && !wallet.claimedRewardKeys.includes(txClaimKey)) {
+    newKeys.push(txClaimKey);
+  }
+  const nextClaimedKeys = [...newKeys, ...wallet.claimedRewardKeys].slice(
+    0,
+    MAX_CLAIMED_REWARD_KEYS
+  );
+
+  const nextHistory =
+    bonusGoldAdded > 0
+      ? [
+          {
+            id: `tx_dragon_pack_${params.transactionKey}_${ts}`.slice(0, 80),
+            timestampMs: ts,
+            type: 'earn' as const,
+            source: 'google_play_purchase' as const,
+            amount: bonusGoldAdded,
+            balanceAfter: nextBalance,
+            label: `Efsanevi Ejderha Paketi (+${bonusGoldAdded.toLocaleString('tr-TR')} Altın · 5 Eşya ×${DRAGON_STARTER_PACK_CONFIG.bonusEachAbilityQty})`,
+            itemId: DRAGON_HELPER_ID,
+          },
+          ...wallet.history,
+        ].slice(0, MAX_GOLD_HISTORY_ENTRIES)
+      : wallet.history;
+
+  const nextWallet: GoldWalletState = {
+    ...wallet,
+    balance: nextBalance,
+    totalEarned: nextTotalEarned,
+    ownedItemIds: nextOwnedIds,
+    unlockedCatalogHelperIds: nextUnlocked,
+    abilityCharges: nextAbilityCharges,
+    helperLevels: nextHelperLevels,
+    equippedHelperId: nextEquippedHelperId,
+    helperEnabled: alreadyOwned ? isWalletHelperEnabled(wallet) : true,
+    history: nextHistory,
+    claimedRewardKeys: nextClaimedKeys,
+  };
+
+  if (params.persist !== false) {
+    saveGoldWallet(nextWallet, params.storage);
+  }
+
+  return {
+    ok: true,
+    newlyUnlocked: !alreadyOwned,
+    dragonLevel: existingLevel,
+    bonusGoldAdded,
+    bonusAbilitiesAdded,
+    duplicateBonusBlocked: bonusAlreadyClaimed && safeBonus > 0,
+    wallet: nextWallet,
+  };
+}
+
+export interface GrantDragonEvolutionOutcome {
+  readonly ok: boolean;
+  readonly previousLevel: number;
+  readonly newLevel: DragonEvolutionLevel;
+  readonly stagesApplied: readonly DragonUpgradeStage[];
+  readonly bonusGoldAdded: number;
+  readonly duplicateBlocked: boolean;
+  readonly wallet: GoldWalletState;
+}
+
+/**
+ * Atomically advances Efsanevi Ejderha's verified evolution level (1..5) and grants
+ * per-stage gold bonuses strictly ONCE per stage (`dragon_evo_stage_${stage}_gold_once`).
+ * Never downgrades an existing higher Dragon level and never double-credits any stage
+ * even across mixed single-upgrade + full-evolution restore flows.
+ */
+export function grantVerifiedDragonEvolution(
+  wallet: GoldWalletState,
+  params: {
+    readonly transactionKey: string;
+    readonly targetLevel: DragonUpgradeStage;
+    readonly stages: readonly DragonUpgradeStage[];
+    readonly allowGoldBonuses: boolean;
+    readonly isAdminTest?: boolean;
+    readonly timestampMs?: number;
+    readonly storage?: WalletStorageLike | null;
+    readonly persist?: boolean;
+  }
+): GrantDragonEvolutionOutcome {
+  const prevLevel = getDragonEvolutionLevel(wallet);
+  if (params.isAdminTest) {
+    return {
+      ok: false,
+      previousLevel: prevLevel,
+      newLevel: clampDragonEvolutionLevel(Math.max(1, prevLevel)),
+      stagesApplied: [],
+      bonusGoldAdded: 0,
+      duplicateBlocked: false,
+      wallet,
+    };
+  }
+
+  const ts = params.timestampMs ?? Date.now();
+  const safeTarget = clampDragonEvolutionLevel(
+    Math.max(2, Math.min(DRAGON_MAX_EVOLUTION_LEVEL, params.targetLevel))
+  );
+  const nextLevel = clampDragonEvolutionLevel(Math.max(prevLevel || 1, safeTarget));
+
+  const alreadyOwned = isDragonHelperOwned(wallet);
+  const nextOwnedIds = alreadyOwned
+    ? wallet.ownedItemIds
+    : [...wallet.ownedItemIds, DRAGON_HELPER_ID];
+  const nextUnlocked = syncPermanentCatalogHelperUnlocks(
+    wallet.unlockedCatalogHelperIds ?? [],
+    1,
+    nextOwnedIds
+  );
+
+  let bonusGoldAdded = 0;
+  const stagesApplied: DragonUpgradeStage[] = [];
+  const newKeys: string[] = [];
+  const existingKeys = new Set(wallet.claimedRewardKeys);
+  const txKey = `dragon_evo_tx:${params.transactionKey}`;
+  const txAlreadyClaimed = existingKeys.has(txKey);
+
+  if (params.allowGoldBonuses && !txAlreadyClaimed) {
+    for (const stage of params.stages) {
+      const stageSpec = DRAGON_EVOLUTION_STAGES[stage]?.upgradeFromPrevious;
+      if (!stageSpec) continue;
+      const stageKey = getDragonStageGoldClaimKey(stage);
+      if (existingKeys.has(stageKey)) continue;
+      existingKeys.add(stageKey);
+      newKeys.push(stageKey);
+      stagesApplied.push(stage);
+      bonusGoldAdded += stageSpec.bonusGold;
+    }
+  }
+  if (params.transactionKey && !existingKeys.has(txKey)) {
+    newKeys.push(txKey);
+  }
+
+  const nextBalance = wallet.balance + bonusGoldAdded;
+  const nextTotalEarned = wallet.totalEarned + bonusGoldAdded;
+  const nextClaimedKeys = [...newKeys, ...wallet.claimedRewardKeys].slice(
+    0,
+    MAX_CLAIMED_REWARD_KEYS
+  );
+
+  const nextHistory =
+    bonusGoldAdded > 0
+      ? [
+          {
+            id: `tx_dragon_evo_${nextLevel}_${ts}`.slice(0, 80),
+            timestampMs: ts,
+            type: 'earn' as const,
+            source: 'google_play_purchase' as const,
+            amount: bonusGoldAdded,
+            balanceAfter: nextBalance,
+            label:
+              stagesApplied.length > 1
+                ? `Ejderha Tam Gelişim → Sv. ${nextLevel} (+${bonusGoldAdded.toLocaleString('tr-TR')} Altın)`
+                : `Ejderha Gelişimi → Sv. ${nextLevel} (+${bonusGoldAdded.toLocaleString('tr-TR')} Altın)`,
+            itemId: DRAGON_HELPER_ID,
+          },
+          ...wallet.history,
+        ].slice(0, MAX_GOLD_HISTORY_ENTRIES)
+      : wallet.history;
+
+  const nextWallet: GoldWalletState = {
+    ...wallet,
+    balance: nextBalance,
+    totalEarned: nextTotalEarned,
+    ownedItemIds: nextOwnedIds,
+    unlockedCatalogHelperIds: nextUnlocked,
+    helperLevels: {
+      ...wallet.helperLevels,
+      [DRAGON_HELPER_ID]: nextLevel,
+    },
+    history: nextHistory,
+    claimedRewardKeys: nextClaimedKeys,
+  };
+
+  if (params.persist !== false) {
+    saveGoldWallet(nextWallet, params.storage);
+  }
+
+  return {
+    ok: true,
+    previousLevel: prevLevel,
+    newLevel: nextLevel,
+    stagesApplied,
+    bonusGoldAdded,
+    duplicateBlocked: params.allowGoldBonuses && bonusGoldAdded === 0,
+    wallet: nextWallet,
+  };
+}
+
+/**
+ * Syncs permanent catalog helper silhouette unlocks whenever the player reaches higher levels.
+ * Once a helper silhouette is unlocked, it stays unlocked permanently across reloads.
+ */
+export function syncWalletCatalogHelperUnlocks(
+  wallet: GoldWalletState,
+  playerMaxLevel: number,
+  options?: {
+    readonly isAdminTest?: boolean;
+    readonly storage?: WalletStorageLike | null;
+    readonly persist?: boolean;
+  }
+): GoldWalletState {
+  const prev = wallet.unlockedCatalogHelperIds ?? [];
+  const next = syncPermanentCatalogHelperUnlocks(prev, playerMaxLevel, wallet.ownedItemIds);
+  if (
+    next.length === prev.length &&
+    next.every((id, idx) => prev[idx] === id)
+  ) {
+    return wallet;
+  }
+  const nextWallet: GoldWalletState = {
+    ...wallet,
+    unlockedCatalogHelperIds: next,
+  };
+  if (!options?.isAdminTest && options?.persist !== false) {
+    saveGoldWallet(nextWallet, options?.storage);
+  }
+  return nextWallet;
+}
+
+export interface PurchaseCatalogHelperResult {
+  readonly ok: boolean;
+  readonly code?:
+    | 'ADMIN_TEST_BLOCKED'
+    | 'ITEM_NOT_FOUND'
+    | 'ALREADY_OWNED'
+    | 'LOCKED'
+    | 'WRONG_CURRENCY'
+    | 'INSUFFICIENT_GOLD'
+    | 'PERSISTENCE_FAILED';
+  readonly error?: string;
+  readonly helper?: CatalogHelperDefinition;
+  readonly spentGold: number;
+  readonly wallet: GoldWalletState;
+}
+
+/**
+ * Atomically purchases one of the 12 Catalog Helper Ghosts with Gold, enforcing:
+ * - Dual-condition lock (Player Level + Required Difficulty unlock)
+ * - Ownership idempotency (never buy twice)
+ * - Atomic gold deduction & rollback safety
+ */
+export function purchaseCatalogHelperWithGold(
+  wallet: GoldWalletState,
+  helperId: CatalogHelperId,
+  lockContext: {
+    readonly playerMaxLevel: number;
+    readonly unlockedDifficulties: readonly DifficultyId[];
+    readonly allowOptionalGoldPrice?: boolean;
+  },
+  options?: {
+    readonly isAdminTest?: boolean;
+    readonly storage?: WalletStorageLike | null;
+    readonly persist?: boolean;
+    readonly timestampMs?: number;
+  }
+): PurchaseCatalogHelperResult {
+  if (options?.isAdminTest) {
+    return {
+      ok: false,
+      code: 'ADMIN_TEST_BLOCKED',
+      error: 'Admin test modunda yardımcı hayalet satın alınamaz.',
+      spentGold: 0,
+      wallet,
+    };
+  }
+  const helper = getCatalogHelperDefinition(helperId);
+  if (!helper) {
+    return {
+      ok: false,
+      code: 'ITEM_NOT_FOUND',
+      error: 'Yardımcı hayalet bulunamadı.',
+      spentGold: 0,
+      wallet,
+    };
+  }
+  if (wallet.ownedItemIds.includes(helper.id)) {
+    return {
+      ok: false,
+      code: 'ALREADY_OWNED',
+      error: `${helper.name} zaten sende mevcut.`,
+      helper,
+      spentGold: 0,
+      wallet,
+    };
+  }
+  if (isCatalogHelperPremiumPackOnly(helper.id)) {
+    return {
+      ok: false,
+      code: 'WRONG_CURRENCY',
+      error: `${helper.name} ayrı Efsanevi Premium Paket olarak sunulacaktır.`,
+      helper,
+      spentGold: 0,
+      wallet,
+    };
+  }
+  const goldPrice =
+    helper.currency === 'gold'
+      ? helper.price
+      : lockContext.allowOptionalGoldPrice && helper.optionalGoldPrice
+        ? helper.optionalGoldPrice
+        : null;
+  if (goldPrice === null) {
+    return {
+      ok: false,
+      code: 'WRONG_CURRENCY',
+      error: `${helper.name} Kristal ile satın alınabilir.`,
+      helper,
+      spentGold: 0,
+      wallet,
+    };
+  }
+
+  const permanentlyUnlocked = (wallet.unlockedCatalogHelperIds ?? []).includes(helper.id);
+  const lockCheck = evaluateShopPurchaseLock({
+    paymentCurrency: 'gold',
+    requiredLevel: helper.unlockLevel,
+    requiredDifficulty: helper.requiredDifficulty,
+    playerMaxLevel: lockContext.playerMaxLevel,
+    unlockedDifficulties: lockContext.unlockedDifficulties,
+    permanentlyUnlocked,
+  });
+  if (!lockCheck.allowed) {
+    return {
+      ok: false,
+      code: 'LOCKED',
+      error: lockCheck.reason ?? 'Bu yardımcı hayalet henüz kilitli.',
+      helper,
+      spentGold: 0,
+      wallet,
+    };
+  }
+
+  if (wallet.balance < goldPrice) {
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_GOLD',
+      error: `Yetersiz altın! Gerekli: ${goldPrice.toLocaleString('tr-TR')}, Mevcut: ${wallet.balance.toLocaleString('tr-TR')}.`,
+      helper,
+      spentGold: 0,
+      wallet,
+    };
+  }
+
+  const ts = options?.timestampMs ?? Date.now();
+  const purchaseKey = `owned_buy:${helper.id}`;
+  const spendRes = spendGoldFromWallet(wallet, {
+    amount: goldPrice,
+    label: `Yardımcı Hayalet: ${helper.name}`,
+    itemId: helper.id,
+    idempotencyKey: purchaseKey,
+    isAdminTest: false,
+    timestampMs: ts,
+  });
+  if (!spendRes.ok) {
+    return {
+      ok: false,
+      code: spendRes.code === 'INSUFFICIENT_GOLD' ? 'INSUFFICIENT_GOLD' : 'ALREADY_OWNED',
+      error: spendRes.error,
+      helper,
+      spentGold: 0,
+      wallet,
+    };
+  }
+
+  const nextUnlocked = syncPermanentCatalogHelperUnlocks(
+    spendRes.wallet.unlockedCatalogHelperIds ?? [],
+    lockContext.playerMaxLevel,
+    [...spendRes.wallet.ownedItemIds, helper.id]
+  );
+  const nextWallet: GoldWalletState = {
+    ...spendRes.wallet,
+    ownedItemIds: [...spendRes.wallet.ownedItemIds, helper.id],
+    helperLevels: {
+      ...spendRes.wallet.helperLevels,
+      [helper.id]: 1,
+    },
+    equippedHelperId: spendRes.wallet.equippedHelperId ?? helper.id,
+    unlockedCatalogHelperIds: nextUnlocked,
+  };
+
+  if (options?.persist !== false) {
+    const saved = saveGoldWallet(nextWallet, options?.storage);
+    if (!saved && (options?.storage || typeof window !== 'undefined')) {
+      return {
+        ok: false,
+        code: 'PERSISTENCE_FAILED',
+        error: 'Satın alma kaydedilemediği için işlem güvenle iptal edildi.',
+        helper,
+        spentGold: 0,
+        wallet,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    helper,
+    spentGold: goldPrice,
+    wallet: nextWallet,
+  };
+}
+
+/**
+ * Grants permanent ownership of a Catalog Helper Ghost after an atomic Elmas (Crystal) purchase.
+ */
+export function grantPurchasedCatalogHelperToWallet(
+  wallet: GoldWalletState,
+  helperId: CatalogHelperId,
+  options?: {
+    readonly isAdminTest?: boolean;
+    readonly storage?: WalletStorageLike | null;
+    readonly persist?: boolean;
+  }
+): { readonly ok: boolean; readonly wallet: GoldWalletState } {
+  if (options?.isAdminTest) return { ok: false, wallet };
+  const helper = getCatalogHelperDefinition(helperId);
+  if (!helper) return { ok: false, wallet };
+  if (wallet.ownedItemIds.includes(helper.id)) {
+    return { ok: true, wallet };
+  }
+  const nextUnlocked = syncPermanentCatalogHelperUnlocks(
+    wallet.unlockedCatalogHelperIds ?? [],
+    helper.unlockLevel,
+    [...wallet.ownedItemIds, helper.id]
+  );
+  const nextWallet: GoldWalletState = {
+    ...wallet,
+    ownedItemIds: [...wallet.ownedItemIds, helper.id],
+    helperLevels: {
+      ...wallet.helperLevels,
+      [helper.id]: 1,
+    },
+    equippedHelperId: wallet.equippedHelperId ?? helper.id,
+    unlockedCatalogHelperIds: nextUnlocked,
+  };
+  if (options?.persist !== false) {
+    const saved = saveGoldWallet(nextWallet, options?.storage);
+    if (!saved && (options?.storage || typeof window !== 'undefined')) {
+      return { ok: false, wallet };
+    }
+  }
+  return { ok: true, wallet: nextWallet };
+}
+
 /**
  * Legacy no-op preserved for API compatibility (wearable accessories removed).
  */
@@ -1612,6 +2937,9 @@ export function unequipAllAccessories(
 }
 
 export function isShopItemEquipped(wallet: GoldWalletState, itemId: string): boolean {
+  if (isPhoenixHelperId(itemId) || isCatalogHelperId(itemId)) {
+    return wallet.equippedHelperId === itemId;
+  }
   const item = getShopCatalogItem(itemId);
   if (!item) return false;
   if (item.category === 'helper') return wallet.equippedHelperId === item.id;

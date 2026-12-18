@@ -19,7 +19,11 @@ import {
   startGame,
   stepGame,
 } from './engine';
-import { getLevel1To10SceneryLayout, sampleShoreRidgeY } from './levelScenery';
+import {
+  computeWoodenSignLogoRect,
+  getLevel1To10SceneryLayout,
+  sampleShoreRidgeY,
+} from './levelScenery';
 import { getSwampHorizonRatio } from './spawnLayout';
 
 function makeSeededRng(seed: number): () => number {
@@ -238,3 +242,23 @@ test('5. Changing difficulty before a new run applies the new quota & restores 3
   assert.equal(state.missedCount, 0);
   assert.equal(state.maxEscapedGhosts, 10);
 });
+
+test('6. Level 1–10 wooden sign logo fits centered inside plank bounds with preserved aspect ratio', () => {
+  for (const propScale of [0.72, 0.89, 1.0, 1.16]) {
+    const bw = 46 * propScale;
+    const bh = 21 * propScale;
+    const rect = computeWoodenSignLogoRect(bw, bh);
+
+    // Centered horizontally and vertically inside the wooden signboard
+    assert.ok(Math.abs(rect.x + rect.width * 0.5) < 1e-6);
+    assert.ok(Math.abs(rect.y + rect.height * 0.5) < 1e-6);
+
+    // Fits cleanly inside plank inner bounds without overflowing or clipping
+    assert.ok(rect.width > bw * 1.4 && rect.width <= bw * 1.8);
+    assert.ok(rect.height > bh * 1.3 && rect.height <= bh * 1.75);
+
+    // Preserves exact canonical SwampTitleEmblem aspect ratio (360 / 162)
+    assert.ok(Math.abs(rect.width / rect.height - 360 / 162) < 0.01);
+  }
+});
+

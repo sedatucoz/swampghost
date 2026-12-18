@@ -168,10 +168,10 @@ const ADMIN_TABS: ReadonlyArray<{
   shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'levels', label: 'Seviye & EXP', shortLabel: 'Seviye', icon: Layers },
+  { id: 'levels', label: 'Seviye & Puan', shortLabel: 'Seviye', icon: Layers },
   { id: 'bosses', label: '5 Boss', shortLabel: 'Boss', icon: Skull },
   { id: 'ghosts', label: 'Hayaletler', shortLabel: 'Hayalet', icon: Ghost },
-  { id: 'exp_combo', label: 'EXP & Combo', shortLabel: 'Combo', icon: Flame },
+  { id: 'exp_combo', label: 'Puan & Combo', shortLabel: 'Combo', icon: Flame },
   { id: 'notifications', label: 'Bildirimler', shortLabel: 'Bildirim', icon: Bell },
   { id: 'player_data', label: 'Oyuncu Verisi', shortLabel: 'Veri', icon: Database },
 ];
@@ -399,7 +399,7 @@ export function AdminTestPanel({
               <strong className="text-[var(--color-cream)] uppercase tracking-wider text-[10px] block mb-0.5">
                 İzole Test Modu (Kayıt Dışı)
               </strong>
-              Bu panelden başlatılan hiçbir test gerçek oyuncu skorunu, EXP, coin, ekstra can, Boss kilidi veya sıralamayı değiştirmez.
+              Bu panelden başlatılan hiçbir test gerçek oyuncu skorunu, Puan, coin, ekstra can, Boss kilidi veya sıralamayı değiştirmez.
             </div>
             <label className="sm:hidden inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-cream)] cursor-pointer select-none shrink-0">
               <input
@@ -430,7 +430,7 @@ export function AdminTestPanel({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.14em] font-bold text-[var(--color-cream)]">
                     <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Anlık Seviye &amp; EXP İlerlemesi</span>
+                    <span>Anlık Seviye &amp; Puan İlerlemesi</span>
                   </span>
                   <span
                     data-testid="admin-live-exp-readout"
@@ -439,7 +439,7 @@ export function AdminTestPanel({
                     Lv.{hud.level}/{MAX_GAME_LEVEL} ·{' '}
                     {hud.isMaxLevel
                       ? 'SON SEVİYE'
-                      : `${formatNum(hud.levelXp)} / ${formatNum(hud.levelRequiredXp)} EXP (%${hud.levelXpPercent})`}
+                      : `${formatNum(hud.levelXp)} / ${formatNum(hud.levelRequiredXp)} Puan (%${hud.levelXpPercent})`}
                   </span>
                 </div>
                 <div className="w-full h-3 rounded-full bg-[var(--color-dark)] border border-[var(--color-swamp)] overflow-hidden">
@@ -450,13 +450,13 @@ export function AdminTestPanel({
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 font-mono-num text-[11px] text-[var(--color-muted)]">
                   <span>
-                    Kalan EXP:{' '}
+                    Kalan Puan:{' '}
                     <strong className="text-[var(--color-light)]">
                       {hud.isMaxLevel ? '0 (Max)' : formatNum(hud.levelXpRemaining)}
                     </strong>
                   </span>
                   <span>
-                    Tur EXP:{' '}
+                    Tur Puanı:{' '}
                     <strong className="text-[var(--color-cream)]">{formatNum(hud.runXp)}</strong>
                   </span>
                   <span>
@@ -465,7 +465,7 @@ export function AdminTestPanel({
                       {formatNum(
                         getLevelRequiredXp(Math.min(MAX_GAME_LEVEL, hud.level + 1), activeDifficulty)
                       )}{' '}
-                      EXP
+                      Puan
                     </strong>
                   </span>
                 </div>
@@ -482,7 +482,7 @@ export function AdminTestPanel({
                   </label>
                   <span className="font-mono-num text-xs font-bold text-[var(--color-light)]">
                     Seçili: Lv. {clampedLevel} · Hedef{' '}
-                    {formatNum(getLevelRequiredXp(clampedLevel, activeDifficulty))} EXP
+                    {formatNum(getLevelRequiredXp(clampedLevel, activeDifficulty))} Puan
                   </span>
                 </div>
 
@@ -643,10 +643,10 @@ export function AdminTestPanel({
               <div className="rounded-xl bg-[var(--color-background)] border-2 border-[var(--color-swamp)] p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] uppercase tracking-[0.14em] font-bold text-[var(--color-cream)]">
-                    Test EXP Ekleme &amp; Taşan EXP Seviye Geçişi
+                    Test Puan Ekleme &amp; Taşan Puan Seviye Geçişi
                   </span>
                   <span className="font-mono-num text-[10px] text-[var(--color-muted)]">
-                    Gerçek profil EXP değişmez
+                    Gerçek profil Puanı değişmez
                   </span>
                 </div>
 
@@ -656,33 +656,33 @@ export function AdminTestPanel({
                     data-testid="admin-add-exp-25"
                     onClick={() => {
                       onAddAdminExp(25);
-                      finishAction('+25 test EXP eklendi.', false);
+                      finishAction('+25 test Puanı eklendi.', false);
                     }}
                     className="swamp-btn-secondary h-9 px-2.5 rounded-xl font-mono-num text-xs font-bold cursor-pointer"
                   >
-                    +25 EXP
+                    +25 Puan
                   </button>
                   <button
                     type="button"
                     data-testid="admin-add-exp-100"
                     onClick={() => {
                       onAddAdminExp(100);
-                      finishAction('+100 test EXP eklendi.', false);
+                      finishAction('+100 test Puanı eklendi.', false);
                     }}
                     className="swamp-btn-secondary h-9 px-2.5 rounded-xl font-mono-num text-xs font-bold cursor-pointer"
                   >
-                    +100 EXP
+                    +100 Puan
                   </button>
                   <button
                     type="button"
                     data-testid="admin-add-exp-500"
                     onClick={() => {
                       onAddAdminExp(500);
-                      finishAction('+500 test EXP eklendi.', false);
+                      finishAction('+500 test Puanı eklendi.', false);
                     }}
                     className="swamp-btn-secondary h-9 px-2.5 rounded-xl font-mono-num text-xs font-bold cursor-pointer"
                   >
-                    +500 EXP
+                    +500 Puan
                   </button>
                   <button
                     type="button"
@@ -690,7 +690,7 @@ export function AdminTestPanel({
                     onClick={() => {
                       const nearTarget = Math.max(0, hud.levelRequiredXp - 10);
                       onSetAdminLevelExp(nearTarget);
-                      finishAction(`Seviye EXP hedefe 10 kala (${nearTarget}) ayarlandı.`, false);
+                      finishAction(`Seviye Puanı hedefe 10 kala (${nearTarget}) ayarlandı.`, false);
                     }}
                     className="swamp-btn-secondary h-9 px-2.5 rounded-xl font-mono-num text-xs font-bold cursor-pointer"
                   >
@@ -702,7 +702,7 @@ export function AdminTestPanel({
                     onClick={() => {
                       const overflowAmount = Math.max(25, hud.levelXpRemaining + 35);
                       onAddAdminExp(overflowAmount);
-                      finishAction(`+${overflowAmount} EXP ile taşan seviye geçişi tetiklendi.`, false);
+                      finishAction(`+${overflowAmount} Puan ile taşan seviye geçişi tetiklendi.`, false);
                     }}
                     className="swamp-btn-primary col-span-2 sm:col-span-1 h-9 px-2.5 rounded-xl font-mono-num text-xs font-bold cursor-pointer whitespace-nowrap"
                   >
@@ -721,7 +721,7 @@ export function AdminTestPanel({
                       const v = Number.parseInt(e.target.value, 10);
                       setCustomExpInput(Number.isNaN(v) ? 0 : Math.max(0, Math.min(50000, v)));
                     }}
-                    aria-label="Özel test EXP miktarı"
+                    aria-label="Özel test Puan miktarı"
                     className="w-28 rounded-xl bg-[var(--color-dark)] border-2 border-[var(--color-swamp)] focus:border-[var(--color-cream)] focus:outline-none px-3 py-1.5 font-mono-num text-xs font-extrabold text-[var(--color-light)]"
                   />
                   <button
@@ -730,22 +730,22 @@ export function AdminTestPanel({
                     onClick={() => {
                       const amt = Math.max(1, customExpInput);
                       onAddAdminExp(amt);
-                      finishAction(`+${amt} özel test EXP eklendi.`, false);
+                      finishAction(`+${amt} özel test Puanı eklendi.`, false);
                     }}
                     className="swamp-btn-secondary h-9 px-3 rounded-xl text-xs font-bold cursor-pointer"
                   >
-                    EXP Ekle
+                    Puan Ekle
                   </button>
                   <button
                     type="button"
                     data-testid="admin-set-custom-exp-btn"
                     onClick={() => {
                       onSetAdminLevelExp(customExpInput);
-                      finishAction(`Seviye EXP değeri ${customExpInput} olarak ayarlandı.`, false);
+                      finishAction(`Seviye Puan değeri ${customExpInput} olarak ayarlandı.`, false);
                     }}
                     className="swamp-btn-secondary h-9 px-3 rounded-xl text-xs font-bold cursor-pointer"
                   >
-                    Seviye EXP Ayarla
+                    Seviye Puanı Ayarla
                   </button>
                 </div>
               </div>
@@ -790,7 +790,7 @@ export function AdminTestPanel({
                           Lv.{entry.level} · {cfg.maxHp} HP · {formatNum(cfg.baseRewardPoints)} Puan
                         </div>
                         <div className="font-mono-num text-[10px] text-[var(--color-muted)]">
-                          Taban EXP: +{baseExp} · Süre: {cfg.timeLimitSeconds}s
+                          Taban Puan: +{baseExp} · Süre: {cfg.timeLimitSeconds}s
                         </div>
                       </div>
                       <Play className="w-4 h-4 text-[var(--color-cream)] shrink-0" aria-hidden="true" />
@@ -1041,7 +1041,7 @@ export function AdminTestPanel({
                     Normal Hayaletler (10 Tür · Bireysel Test)
                   </h3>
                   <span className="font-mono-num text-[10px] text-[var(--color-muted)]">
-                    Gerçek dayanıklılık &amp; EXP değerleri
+                    Gerçek dayanıklılık &amp; Puan değerleri
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1064,7 +1064,7 @@ export function AdminTestPanel({
                             {def.name}
                           </div>
                           <div className="font-mono-num text-[11px] font-bold text-[var(--color-cream)] mt-0.5">
-                            {def.requiredHits} Vuruş · {def.points} Puan · +{baseXp} EXP
+                            {def.requiredHits} Vuruş · {def.points} Skor · +{baseXp} Puan
                           </div>
                           <div className="font-mono-num text-[10px] text-[var(--color-muted)]">
                             Kilit: Lv.{def.unlockLevel} · Mod: {def.defaultMovementMode === 'approach' ? 'Yaklaşan' : 'Çıkan'}
@@ -1113,8 +1113,8 @@ export function AdminTestPanel({
                       Özel Nadir Hayalet (Seviye {SPECIAL_RARE_UNLOCK_LEVEL}+)
                     </div>
                     <div className="font-mono-num text-[11px] font-bold text-[var(--color-cream)] mt-0.5">
-                      {SPECIAL_RARE_REQUIRED_HITS} Vuruş · {SPECIAL_RARE_BASE_POINTS} Puan · +
-                      {SPECIAL_RARE_BASE_XP} EXP
+                      {SPECIAL_RARE_REQUIRED_HITS} Vuruş · {SPECIAL_RARE_BASE_POINTS} Skor · +
+                      {SPECIAL_RARE_BASE_XP} Puan
                     </div>
                     <div className="font-mono-num text-[10px] text-[var(--color-muted)]">
                       Boss seviyesi dışı · Art arda çıkmaz · Yüksek altın/can drop şansı
@@ -1156,7 +1156,7 @@ export function AdminTestPanel({
                             {def.name} (Normal)
                           </div>
                           <div className="font-mono-num text-[11px] font-bold text-[var(--color-cream)] mt-0.5">
-                            {cfg.requiredHits} Vuruş · {cfg.basePoints} Puan · +{baseXp} EXP
+                            {cfg.requiredHits} Vuruş · {cfg.basePoints} Skor · +{baseXp} Puan
                           </div>
                           <div className="font-mono-num text-[10px] text-[var(--color-muted)]">
                             Lv.{cfg.unlockLevel}+ · Altın %{Math.round((dropCfg?.goldBaseChance ?? 0.1) * 100)} · Can %
@@ -1262,7 +1262,7 @@ export function AdminTestPanel({
               <div className="rounded-xl bg-[var(--color-background)] border-2 border-[var(--color-swamp)] p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] uppercase tracking-[0.14em] font-bold text-[var(--color-cream)]">
-                    Canlı EXP Çarpan Hesaplayıcı (Taban × Zorluk × Combo)
+                    Canlı Puan Çarpan Hesaplayıcı (Taban × Zorluk × Combo)
                   </span>
                   <span className="font-mono-num text-[11px] font-bold text-[var(--color-light)]">
                     Toplam Çarpan: ×
@@ -1303,7 +1303,7 @@ export function AdminTestPanel({
                           {bossCalc.baseXp}×{bossCalc.difficultyMultiplier}×{bossCalc.comboMultiplier}{' '}
                           ={' '}
                           <strong className="text-[var(--color-cream)]">
-                            +{bossCalc.earnedXp} EXP
+                            +{bossCalc.earnedXp} Puan
                           </strong>
                         </span>
                       </div>
@@ -1335,7 +1335,7 @@ export function AdminTestPanel({
                     YENİ SEVİYE: {clampedLevel}
                   </div>
                   <div className="font-mono-num text-[11px] text-[var(--color-muted)] mt-0.5">
-                    Hedef: {formatNum(getLevelRequiredXp(clampedLevel, activeDifficulty))} EXP
+                    Hedef: {formatNum(getLevelRequiredXp(clampedLevel, activeDifficulty))} Puan
                   </div>
                 </button>
 
@@ -1492,7 +1492,7 @@ export function AdminTestPanel({
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-num text-center">
                   <div className="rounded-lg bg-[var(--color-dark)] border border-[var(--color-swamp)] p-2">
-                    <div className="text-[10px] text-[var(--color-muted)]">Toplam EXP</div>
+                    <div className="text-[10px] text-[var(--color-muted)]">Toplam Puan</div>
                     <div className="text-sm font-extrabold text-[var(--color-light)]">
                       {formatNum(profile.totalXp)}
                     </div>
@@ -1609,7 +1609,7 @@ export function AdminTestPanel({
                     <div className="font-bold text-[var(--color-cream)]">Lv.{hud.level}</div>
                   </div>
                   <div className="rounded-lg bg-[var(--color-dark)] px-2 py-1.5">
-                    <div className="text-[9px] text-[var(--color-muted)]">Test EXP</div>
+                    <div className="text-[9px] text-[var(--color-muted)]">Test Puan</div>
                     <div className="font-bold text-[var(--color-light)]">
                       {formatNum(hud.runXp)}
                     </div>

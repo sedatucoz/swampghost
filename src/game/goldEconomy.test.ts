@@ -63,8 +63,8 @@ test('Stage 5A: Shared gold wallet preserves existing coins across difficulties 
     isBoss: false,
   });
   assert.equal(bebekRes.gameplayCoins, 4);
-  assert.equal(bebekRes.levelClearBonus, 2); // Map1 3★ Bebek (x1.00) = 2
-  assert.equal(bebekRes.wallet.balance, 126);
+  assert.equal(bebekRes.levelClearBonus, 1); // Map1 3★ Bebek (50% rebalanced) = 1
+  assert.equal(bebekRes.wallet.balance, 125);
 
   const ustaRes = applyLevelCompletionGold(bebekRes.wallet, {
     completionId: 'r2:L1:1',
@@ -74,14 +74,14 @@ test('Stage 5A: Shared gold wallet preserves existing coins across difficulties 
     gameplayCoins: 3,
     isBoss: false,
   });
-  assert.equal(ustaRes.levelClearBonus, 5); // Map1 3★ Usta (round(2 * 2.68)) = 5
-  assert.equal(ustaRes.wallet.balance, 134);
+  assert.equal(ustaRes.levelClearBonus, 3); // Map1 3★ Usta (round(2 * 2.68 * 0.5)) = 3
+  assert.equal(ustaRes.wallet.balance, 131);
 
   // Persist and reload -> balance & history intact
   saveGoldWallet(ustaRes.wallet, storage);
   const reloaded = loadGoldWallet(0, storage);
-  assert.equal(reloaded.balance, 134);
-  assert.equal(reloaded.totalEarned, 134);
+  assert.equal(reloaded.balance, 131);
+  assert.equal(reloaded.totalEarned, 131);
 
   // Admin test mode MUST NEVER alter real balance, history, or claims
   const adminEarn = creditGoldToWallet(reloaded, {
@@ -91,7 +91,7 @@ test('Stage 5A: Shared gold wallet preserves existing coins across difficulties 
   });
   assert.equal(adminEarn.ok, false);
   assert.equal(adminEarn.blockedByAdmin, true);
-  assert.equal(adminEarn.wallet.balance, 134);
+  assert.equal(adminEarn.wallet.balance, 131);
 
   const adminLevel = applyLevelCompletionGold(reloaded, {
     completionId: 'admin:L10:1',
@@ -103,7 +103,7 @@ test('Stage 5A: Shared gold wallet preserves existing coins across difficulties 
     isAdminTest: true,
   });
   assert.equal(adminLevel.totalAdded, 0);
-  assert.equal(adminLevel.wallet.balance, 134);
+  assert.equal(adminLevel.wallet.balance, 131);
 
   const adminBuy = purchaseCatalogItem(reloaded, 'helper_basic', {
     isAdminTest: true,
@@ -111,7 +111,7 @@ test('Stage 5A: Shared gold wallet preserves existing coins across difficulties 
   });
   assert.equal(adminBuy.ok, false);
   assert.equal(adminBuy.code, 'ADMIN_TEST_BLOCKED');
-  assert.equal(adminBuy.wallet.balance, 134);
+  assert.equal(adminBuy.wallet.balance, 131);
   assert.equal(adminBuy.wallet.ownedItemIds.length, 0);
 });
 
@@ -129,33 +129,33 @@ test('Stage 5B: All 8 gold sources work cleanly, never stack/inflate, and helper
   assert.equal(helperDrop.spawnGold, false, 'Helper auto-catch must NEVER spawn gold drops');
   assert.equal(helperDrop.goldAmount, 0);
 
-  // Normal player catch still awards Wealthy coins and rare gold drops as expected
-  const playerWealthy = calculateGhostCatchRewards('wealthy', () => 0.1, 'very_easy', 0);
-  assert.ok(playerWealthy.coins >= 1 && playerWealthy.coins <= 4);
+  // Normal player catch still awards rebalanced Wealthy coins (0-2, weighted EV 0.60)
+  const playerWealthy = calculateGhostCatchRewards('wealthy', () => 0.75, 'very_easy', 0);
+  assert.ok(playerWealthy.coins >= 1 && playerWealthy.coins <= 2);
 
-  // 2) Boss level rewards do NOT stack with regular level-clear rewards
+  // 2) Boss level rewards do NOT stack with regular level-clear rewards (50% rebalanced)
   assert.equal(calculateLevelClearGold(10, 3, 'very_easy', 0), 0);
   assert.equal(calculateLevelClearGold(20, 3, 'master', 0), 0);
-  assert.equal(calculateBossDefeatGold(10, 'very_easy', true), 16);
-  assert.equal(calculateBossDefeatGold(20, 'very_easy', true), 28);
+  assert.equal(calculateBossDefeatGold(10, 'very_easy', true), 8);
+  assert.equal(calculateBossDefeatGold(20, 'very_easy', true), 14);
 
   // 3) Replaying an already 3-star regular level grants 0 level-clear gold (anti-farming)
   let wallet = createInitialGoldWallet(0);
-  const firstL1 = applyLevelCompletionGold(wallet, {
+  const firstL11 = applyLevelCompletionGold(wallet, {
     completionId: 'c1',
     difficulty: 'very_easy',
-    level: 1,
+    level: 11,
     starsEarned: 2,
     gameplayCoins: 0,
     isBoss: false,
   });
-  assert.equal(firstL1.levelClearBonus, 1); // 2★ Map1 Bebek = 1
+  assert.equal(firstL11.levelClearBonus, 1); // 2★ Map2 Bebek (round(2 * 0.5)) = 1
 
   // Replay with SAME 2 stars -> 0 bonus
-  const replaySame = applyLevelCompletionGold(firstL1.wallet, {
+  const replaySame = applyLevelCompletionGold(firstL11.wallet, {
     completionId: 'c2',
     difficulty: 'very_easy',
-    level: 1,
+    level: 11,
     starsEarned: 2,
     gameplayCoins: 0,
     isBoss: false,
@@ -166,7 +166,7 @@ test('Stage 5B: All 8 gold sources work cleanly, never stack/inflate, and helper
   const replayUpgrade = applyLevelCompletionGold(replaySame.wallet, {
     completionId: 'c3',
     difficulty: 'very_easy',
-    level: 1,
+    level: 11,
     starsEarned: 3,
     gameplayCoins: 0,
     isBoss: false,
@@ -177,54 +177,54 @@ test('Stage 5B: All 8 gold sources work cleanly, never stack/inflate, and helper
   const dup = applyLevelCompletionGold(replayUpgrade.wallet, {
     completionId: 'c3',
     difficulty: 'very_easy',
-    level: 1,
+    level: 11,
     starsEarned: 3,
     gameplayCoins: 10,
     isBoss: false,
   });
   assert.equal(dup.totalAdded, 0);
 
-  // 4) Daily login, daily quest, achievement, treasure chest, and milestone are all supported & idempotent
+  // 4) Daily login, daily quest, achievement, treasure chest, and milestone are all supported & idempotent (50% rebalanced)
   wallet = replayUpgrade.wallet;
   const dl1 = claimDailyLoginReward(wallet, '2026-12-06');
   assert.equal(dl1.ok, true);
-  assert.equal(dl1.rewardGold, 5);
+  assert.equal(dl1.rewardGold, 3);
   const dlDup = claimDailyLoginReward(dl1.wallet, '2026-12-06');
   assert.equal(dlDup.ok, false);
   assert.equal(dlDup.alreadyClaimed, true);
 
-  // Consecutive day 2 advances streak to 2 (+6 gold)
+  // Consecutive day 2 advances streak to 2 (+3 gold)
   const dl2 = claimDailyLoginReward(dl1.wallet, '2026-12-07');
   assert.equal(dl2.ok, true);
   assert.equal(dl2.streakDay, 2);
-  assert.equal(dl2.rewardGold, 6);
+  assert.equal(dl2.rewardGold, 3);
 
   // Daily quest, achievement, and treasure chest credit cleanly with idempotency
   const dq = creditGoldToWallet(dl2.wallet, {
-    amount: 8,
+    amount: 4,
     source: 'daily_quest',
     idempotencyKey: 'dq:2026-12-07:catch_50',
   });
   assert.equal(dq.ok, true);
   const ach = creditGoldToWallet(dq.wallet, {
-    amount: 20,
+    amount: 10,
     source: 'achievement',
     idempotencyKey: 'ach:first_boss',
   });
   assert.equal(ach.ok, true);
   const chest = creditGoldToWallet(ach.wallet, {
-    amount: 5,
+    amount: 3,
     source: 'treasure_chest',
     idempotencyKey: 'chest:map1_normal',
   });
   assert.equal(chest.ok, true);
   assert.equal(
     chest.wallet.balance,
-    2 + 5 + 6 + 8 + 20 + 5
+    2 + 3 + 3 + 4 + 10 + 3
   );
-  // Milestone L5 Bebek = 6, L20 Usta = round(22 * 2.68) = 59
-  assert.equal(calculateLevelMilestoneGold(5, 'very_easy'), 6);
-  assert.equal(calculateLevelMilestoneGold(20, 'master'), 59);
+  // Milestone L5 Bebek = 3, L20 Usta = round(11 * 2.68) = 29
+  assert.equal(calculateLevelMilestoneGold(5, 'very_easy'), 3);
+  assert.equal(calculateLevelMilestoneGold(20, 'master'), 29);
 });
 
 test('Stage 5C: 5-Difficulty Level 1–20 rebalanced gold economy rises smoothly without extreme cliff', () => {
@@ -377,19 +377,19 @@ test('Stage 5F & 5G: Purchase security blocks insufficient gold, double-buy, fai
 
 test('Stage 6: Helper upgrade ladder (Lv 1–5), per-slot equip/unequip, reload persistence & Admin isolation', () => {
   const storage = createMemoryStorage();
-  let wallet = createInitialGoldWallet(1000);
+  let wallet = createInitialGoldWallet(1500);
 
   // 1) Buy Basit Hayalet (100 gold) -> starts at Level 1 and auto-equips
   const boughtBasic = purchaseCatalogItem(wallet, 'helper_basic', { storage });
   assert.equal(boughtBasic.ok, true);
   wallet = boughtBasic.wallet;
-  assert.equal(wallet.balance, 900);
+  assert.equal(wallet.balance, 1400);
   assert.equal(wallet.helperLevels.helper_basic, 1);
   assert.equal(wallet.equippedHelperId, 'helper_basic');
   assert.equal(isShopItemEquipped(wallet, 'helper_basic'), true);
 
-  // 2) Upgrade Basit Hayalet Lv 1 -> 2 (cost 75) through Lv 5 (costs 75, 120, 175, 250 = 620 total)
-  const expectedCosts = [75, 120, 175, 250];
+  // 2) Upgrade Basit Hayalet Lv 1 -> 2 through Lv 5 (1.5x gold costs: 113, 180, 263, 375 = 931 total)
+  const expectedCosts = [113, 180, 263, 375];
   for (let lv = 1; lv < HELPER_MAX_LEVEL; lv++) {
     const cost = getHelperUpgradeCost('helper_basic', lv);
     assert.equal(cost, expectedCosts[lv - 1]);
@@ -400,7 +400,7 @@ test('Stage 6: Helper upgrade ladder (Lv 1–5), per-slot equip/unequip, reload 
     wallet = up.wallet;
   }
   assert.equal(wallet.helperLevels.helper_basic, HELPER_MAX_LEVEL);
-  assert.equal(wallet.balance, 900 - 620);
+  assert.equal(wallet.balance, 1400 - 931);
   assert.equal(getHelperUpgradeCost('helper_basic', HELPER_MAX_LEVEL), null);
   assert.equal(getHelperLevelSpec('helper_basic', 5)?.maxTaps, 2);
 

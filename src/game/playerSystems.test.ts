@@ -247,11 +247,11 @@ test('B. Enhanced Daily Login blocks double-claim same day, rolls over accuratel
     ...allOwnedWallet,
     ownedItemIds: [...DAILY_LOGIN_DAY7_COSMETIC_POOL],
     abilityCharges: {
-      ability_magic_lantern: 9,
-      ability_hourglass: 9,
-      ability_magic_net: 9,
-      ability_swamp_shield: 9,
-      ability_gold_magnet: 9,
+      ability_magic_lantern: 25,
+      ability_hourglass: 25,
+      ability_magic_net: 25,
+      ability_swamp_shield: 25,
+      ability_gold_magnet: 25,
     },
     dailyLogin: {
       lastClaimDate: '2026-06-06',

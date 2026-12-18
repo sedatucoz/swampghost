@@ -8,10 +8,15 @@ import {
   Crown,
   Gift,
   Lock,
+  LogIn,
+  LogOut,
+  Pencil,
   ScrollText,
   ShieldCheck,
   Sparkles,
   Trophy,
+  UploadCloud,
+  X,
 } from 'lucide-react';
 import {
   DIFFICULTY_ORDER,
@@ -19,6 +24,8 @@ import {
   type DifficultyId,
 } from '../game/difficulty';
 import {
+  BULK_CHEST_MIN_COUNT,
+  type BulkChestOpenOutcome,
   CHEST_DEFINITIONS,
   CHEST_TYPE_ORDER,
   COLLECTION_CATALOG,
@@ -27,27 +34,61 @@ import {
   type CollectionGroupId,
   countClaimableProgressionBadges,
   getAchievementsView,
+  getCompletedAchievementHistory,
+  getCompletedDailyQuestHistory,
   getDailyQuestsView,
   getLevelMilestonesView,
-  getReachedLevelForDifficulty,
+  getTotalOwnedChests,
   getUnlockedCollectionCount,
+  type GhostCollectionEntryDefinition,
   isCollectionEntryDiscovered,
   type MilestoneLevel,
   type ProgressionState,
   type TreasureChestType,
 } from '../game/progressionSystem';
-import { ShopGoldCoinIcon, ShopItemArt } from './ShopItemArt';
+import {
+  PREMIUM_CHEST_DROP_TABLES,
+  SHOP_CHEST_OFFERS,
+  type PremiumShopChestType,
+  type SwampCrystalWalletState,
+} from '../game/crystalAndShopSystem';
+import {
+  DEFAULT_PROFILE_AVATAR_ID,
+  listHelperProfileAvatarOptions,
+  makeCollectionAvatarId,
+  resolveEffectiveProfileAvatar,
+  type ProfileAvatarId,
+  type SelectProfileAvatarResult,
+} from '../game/profileAvatar';
+import { validateUsername } from '../game/username';
+import type { PlayerProfileData } from '../services/leaderboardService';
+import { ProfileAvatarRenderer } from './ProfileAvatarRenderer';
+import { ShopChestArt, ShopGoldCoinIcon, ShopItemArt, SwampCrystalIcon } from './ShopItemArt';
 import { SwampGhostSprite } from './SwampGhostSprite';
 
 export type ProgressionHubTab = 'collection' | 'quests' | 'achievements' | 'chests';
 
+export interface ProgressionPremiumChestOutcome {
+  readonly ok: boolean;
+  readonly message: string;
+  readonly reveal?: {
+    readonly chestLabel: string;
+    readonly summary: string;
+    readonly goldWon: number;
+    readonly crystalsWon: number;
+    readonly itemsWon: readonly { readonly name: string; readonly count: number }[];
+  } | null;
+}
+
 interface ProgressionHubModalProps {
   open: boolean;
   initialTab?: ProgressionHubTab;
+  singleSectionMode?: ProgressionHubTab | null;
   progression: ProgressionState;
   goldBalance: number;
   selectedDifficulty: DifficultyId;
   isAdminTest?: boolean;
+  crystalWallet?: SwampCrystalWalletState;
   onClaimDailyQuest: (questId: string) => { ok: boolean; error?: string };
   onClaimAchievement: (achievementId: string) => { ok: boolean; error?: string };
   onClaimMilestone: (
@@ -55,6 +96,31 @@ interface ProgressionHubModalProps {
     level: MilestoneLevel
   ) => { ok: boolean; error?: string };
   onOpenChest: (chestType: TreasureChestType) => ChestOpenOutcome;
+  onOpenAllChests?: (chestType?: TreasureChestType) => BulkChestOpenOutcome;
+  onOpenPremiumChest?: (chestType: PremiumShopChestType) => ProgressionPremiumChestOutcome;
+  onOpenAllPremiumChestsOfType?: (
+    chestType: PremiumShopChestType
+  ) => ProgressionPremiumChestOutcome;
+  selectedProfileAvatarId?: ProfileAvatarId;
+  ownedHelperIds?: readonly string[];
+  helperLevels?: Readonly<Record<string, number>>;
+  dragonEvolutionLevel?: number;
+  avatarSelectionMode?: boolean;
+  onSelectProfileAvatar?: (avatarId: ProfileAvatarId) => SelectProfileAvatarResult;
+  onChestScreenAudioChange?: (state: { active: boolean; triggerKey: string | null }) => void;
+  /** Unified Profile account info props (single source of truth when opened from avatar OR username) */
+  playerProfile?: PlayerProfileData;
+  playerLevel?: number;
+  isSignedIn?: boolean;
+  pendingScoreCount?: number;
+  canAccessAdmin?: boolean;
+  adminPasscodeConfigured?: boolean;
+  onSaveUsername?: (newName: string) => Promise<{ ok: boolean; error?: string }>;
+  onSignIn?: () => Promise<void>;
+  onSignOut?: () => Promise<void>;
+  onFlushPendingScores?: () => Promise<void>;
+  onOpenAdminPanel?: () => void;
+  onVerifyAdminPasscode?: (passcode: string) => Promise<{ ok: boolean; error?: string }>;
   onClose: () => void;
 }
 
@@ -190,44 +256,125 @@ function TreasureChestArt({
 export function ProgressionHubModal({
   open,
   initialTab = 'collection',
+  singleSectionMode = null,
   progression,
   goldBalance,
   selectedDifficulty,
   isAdminTest = false,
+  crystalWallet,
   onClaimDailyQuest,
   onClaimAchievement,
   onClaimMilestone,
   onOpenChest,
+  onOpenAllChests,
+  onOpenPremiumChest,
+  onOpenAllPremiumChestsOfType,
+  selectedProfileAvatarId,
+  ownedHelperIds = [],
+  helperLevels,
+  dragonEvolutionLevel = 1,
+  avatarSelectionMode = false,
+  onSelectProfileAvatar,
+  onChestScreenAudioChange,
+  playerProfile,
+  playerLevel = 1,
+  isSignedIn = false,
+  pendingScoreCount = 0,
+  canAccessAdmin = false,
+  adminPasscodeConfigured = false,
+  onSaveUsername,
+  onSignIn,
+  onSignOut,
+  onFlushPendingScores,
+  onOpenAdminPanel,
+  onVerifyAdminPasscode,
   onClose,
 }: ProgressionHubModalProps) {
-  const [activeTab, setActiveTab] = useState<ProgressionHubTab>(initialTab);
+  const effectiveSingleSection: ProgressionHubTab | null =
+    singleSectionMode ?? (avatarSelectionMode ? 'collection' : null);
+  const [activeTab, setActiveTab] = useState<ProgressionHubTab>(
+    effectiveSingleSection ?? initialTab
+  );
   const [milestoneDiff, setMilestoneDiff] = useState<DifficultyId>(selectedDifficulty);
-  const [collectionDiffFilter, setCollectionDiffFilter] = useState<DifficultyId | 'all'>('all');
+  const [selectedCollectionEntry, setSelectedCollectionEntry] =
+    useState<GhostCollectionEntryDefinition | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [chestAnimStage, setChestAnimStage] = useState<'idle' | 'shaking' | 'revealed'>('idle');
-  const [openingChestType, setOpeningChestType] = useState<TreasureChestType | null>(null);
+  const [openingChestType, setOpeningChestType] = useState<
+    TreasureChestType | PremiumShopChestType | 'all' | null
+  >(null);
   const [lastOutcome, setLastOutcome] = useState<ChestOpenOutcome | null>(null);
+  const [lastBulkOutcome, setLastBulkOutcome] = useState<BulkChestOpenOutcome | null>(null);
+  const [lastPremiumReveal, setLastPremiumReveal] = useState<
+    NonNullable<ProgressionPremiumChestOutcome['reveal']> | null
+  >(null);
   const [countdownText, setCountdownText] = useState<string>(() => getCountdownToLocalMidnight());
+  const [chestAudioKey, setChestAudioKey] = useState<string | null>(null);
+  const [editingUsername, setEditingUsername] = useState(false);
+  const [usernameInput, setUsernameInput] = useState(playerProfile?.username ?? '');
+  const [usernameSaving, setUsernameSaving] = useState(false);
+  const [usernameFeedback, setUsernameFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [showPasscodeForm, setShowPasscodeForm] = useState(false);
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [passcodeBusy, setPasscodeBusy] = useState(false);
+  const [passcodeError, setPasscodeError] = useState<string | null>(null);
 
   const noticeTimerRef = useRef<number | null>(null);
   const chestTimerRef = useRef<number | null>(null);
   const chestOpenLockRef = useRef<boolean>(false);
+  const prevChestScreenActiveRef = useRef<boolean>(false);
+  const chestScreenVisitSeqRef = useRef<number>(0);
+  const chestOpenAnimSeqRef = useRef<number>(0);
 
   useEffect(() => {
     if (open) {
-      setActiveTab(initialTab);
+      setActiveTab(effectiveSingleSection ?? initialTab);
       setMilestoneDiff(selectedDifficulty);
-      setCollectionDiffFilter('all');
+      setSelectedCollectionEntry(null);
       setNotice(null);
       setCountdownText(getCountdownToLocalMidnight());
+      setEditingUsername(false);
+      setUsernameInput(playerProfile?.username ?? '');
+      setUsernameFeedback(null);
+      setShowPasscodeForm(false);
+      setPasscodeInput('');
+      setPasscodeError(null);
       chestOpenLockRef.current = false;
     } else {
+      setSelectedCollectionEntry(null);
       setChestAnimStage('idle');
       setOpeningChestType(null);
       setLastOutcome(null);
+      setLastBulkOutcome(null);
+      setLastPremiumReveal(null);
       chestOpenLockRef.current = false;
     }
-  }, [open, initialTab, selectedDifficulty]);
+  }, [open, initialTab, effectiveSingleSection, selectedDifficulty, playerProfile?.username]);
+
+  const chestScreenActive = open && (activeTab === 'chests' || chestAnimStage !== 'idle');
+
+  useEffect(() => {
+    const wasActive = prevChestScreenActiveRef.current;
+    prevChestScreenActiveRef.current = chestScreenActive;
+    if (chestScreenActive && !wasActive) {
+      chestScreenVisitSeqRef.current += 1;
+      setChestAudioKey(`chest-screen:${chestScreenVisitSeqRef.current}`);
+    } else if (!chestScreenActive && wasActive) {
+      setChestAudioKey(null);
+    }
+  }, [chestScreenActive]);
+
+  useEffect(() => {
+    if (chestScreenActive && !chestAudioKey) {
+      return;
+    }
+    onChestScreenAudioChange?.({
+      active: chestScreenActive,
+      triggerKey: chestScreenActive ? chestAudioKey : null,
+    });
+  }, [chestScreenActive, chestAudioKey, onChestScreenAudioChange]);
 
   useEffect(() => {
     if (!open) return;
@@ -241,8 +388,9 @@ export function ProgressionHubModal({
     return () => {
       if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
       if (chestTimerRef.current !== null) window.clearTimeout(chestTimerRef.current);
+      onChestScreenAudioChange?.({ active: false, triggerKey: null });
     };
-  }, []);
+  }, [onChestScreenAudioChange]);
 
   const flashNotice = (msg: string) => {
     setNotice(msg);
@@ -250,11 +398,46 @@ export function ProgressionHubModal({
     noticeTimerRef.current = window.setTimeout(() => setNotice(null), 2600);
   };
 
+  const activeProfileAvatar = useMemo(
+    () =>
+      resolveEffectiveProfileAvatar(
+        selectedProfileAvatarId,
+        progression,
+        ownedHelperIds,
+        helperLevels,
+        dragonEvolutionLevel
+      ),
+    [selectedProfileAvatarId, progression, ownedHelperIds, helperLevels, dragonEvolutionLevel]
+  );
+
+  const helperAvatarOptions = useMemo(
+    () => listHelperProfileAvatarOptions(ownedHelperIds, helperLevels, dragonEvolutionLevel),
+    [ownedHelperIds, helperLevels, dragonEvolutionLevel]
+  );
+
+  const handleChooseProfileAvatar = (avatarId: ProfileAvatarId, label: string) => {
+    if (!onSelectProfileAvatar) return;
+    const res = onSelectProfileAvatar(avatarId);
+    if (res.ok) {
+      flashNotice(`Profil hayaleti güncellendi: ${label}`);
+    } else if (res.error) {
+      flashNotice(res.error);
+    }
+  };
+
   const dailyQuests = useMemo(
     () => getDailyQuestsView(progression, selectedDifficulty),
     [progression, selectedDifficulty]
   );
+  const completedDailyHistory = useMemo(
+    () => getCompletedDailyQuestHistory(progression),
+    [progression]
+  );
   const achievements = useMemo(() => getAchievementsView(progression), [progression]);
+  const completedAchievementHistory = useMemo(
+    () => getCompletedAchievementHistory(progression),
+    [progression]
+  );
   const milestones = useMemo(
     () => getLevelMilestonesView(progression, milestoneDiff),
     [progression, milestoneDiff]
@@ -264,13 +447,18 @@ export function ProgressionHubModal({
     [progression, selectedDifficulty]
   );
   const unlockedCollectionCount = useMemo(
-    () => getUnlockedCollectionCount(progression, collectionDiffFilter),
-    [progression, collectionDiffFilter]
+    () => getUnlockedCollectionCount(progression, 'all'),
+    [progression]
   );
 
   if (!open) return null;
 
   const activeDiffProfile = DIFFICULTY_PROFILES[selectedDifficulty];
+
+  const totalOwnedChests = getTotalOwnedChests(progression);
+  const chestTypesWithInventory = CHEST_TYPE_ORDER.filter(
+    (t) => (progression.chests[t] ?? 0) > 0
+  ).length;
 
   const handleTriggerOpenChest = (chestType: TreasureChestType) => {
     if (chestOpenLockRef.current || chestAnimStage !== 'idle') return;
@@ -281,9 +469,61 @@ export function ProgressionHubModal({
       flashNotice(outcome.error ?? 'Sandık açılamadı.');
       return;
     }
+    setLastBulkOutcome(null);
+    setLastPremiumReveal(null);
     setOpeningChestType(chestType);
     setLastOutcome(outcome);
     setChestAnimStage('shaking');
+    chestOpenAnimSeqRef.current += 1;
+    setChestAudioKey(`chest-open:${chestOpenAnimSeqRef.current}`);
+    if (chestTimerRef.current !== null) window.clearTimeout(chestTimerRef.current);
+    chestTimerRef.current = window.setTimeout(() => {
+      setChestAnimStage('revealed');
+    }, 640);
+  };
+
+  const handleTriggerOpenAllChests = (chestType?: TreasureChestType) => {
+    if (!onOpenAllChests || chestOpenLockRef.current || chestAnimStage !== 'idle') return;
+    chestOpenLockRef.current = true;
+    const bulkOutcome = onOpenAllChests(chestType);
+    if (!bulkOutcome.ok) {
+      chestOpenLockRef.current = false;
+      flashNotice(bulkOutcome.error ?? 'Sandıklar açılamadı.');
+      return;
+    }
+    setLastOutcome(null);
+    setLastPremiumReveal(null);
+    setLastBulkOutcome(bulkOutcome);
+    setOpeningChestType(chestType ?? 'all');
+    setChestAnimStage('shaking');
+    chestOpenAnimSeqRef.current += 1;
+    setChestAudioKey(`chest-open-bulk:${chestOpenAnimSeqRef.current}`);
+    if (chestTimerRef.current !== null) window.clearTimeout(chestTimerRef.current);
+    chestTimerRef.current = window.setTimeout(() => {
+      setChestAnimStage('revealed');
+    }, 640);
+  };
+
+  const handleTriggerOpenPremiumChest = (
+    chestType: PremiumShopChestType,
+    openAll: boolean
+  ) => {
+    const handler = openAll ? onOpenAllPremiumChestsOfType : onOpenPremiumChest;
+    if (!handler || chestOpenLockRef.current || chestAnimStage !== 'idle') return;
+    chestOpenLockRef.current = true;
+    const outcome = handler(chestType);
+    if (!outcome.ok || !outcome.reveal) {
+      chestOpenLockRef.current = false;
+      flashNotice(outcome.message || 'Sandık açılamadı.');
+      return;
+    }
+    setLastOutcome(null);
+    setLastBulkOutcome(null);
+    setLastPremiumReveal(outcome.reveal);
+    setOpeningChestType(chestType);
+    setChestAnimStage('shaking');
+    chestOpenAnimSeqRef.current += 1;
+    setChestAudioKey(`chest-open-premium:${chestOpenAnimSeqRef.current}`);
     if (chestTimerRef.current !== null) window.clearTimeout(chestTimerRef.current);
     chestTimerRef.current = window.setTimeout(() => {
       setChestAnimStage('revealed');
@@ -296,6 +536,8 @@ export function ProgressionHubModal({
     setChestAnimStage('idle');
     setOpeningChestType(null);
     setLastOutcome(null);
+    setLastBulkOutcome(null);
+    setLastPremiumReveal(null);
   };
 
   return (
@@ -304,101 +546,119 @@ export function ProgressionHubModal({
       role="dialog"
       aria-modal="true"
       aria-label="Koleksiyon, Görevler, Başarımlar ve Hazine Sandıkları"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-2 sm:p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-1.5 sm:p-4 backdrop-blur-[2px]"
     >
-      <div className="relative flex h-[min(94dvh,820px)] w-full max-w-[540px] flex-col overflow-hidden rounded-[26px] border-[3px] border-[#26160C] bg-[#3B2618] shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
+      <div className="relative flex h-[min(96dvh,840px)] w-full max-w-[min(100vw-0.75rem,560px)] flex-col overflow-hidden rounded-[22px] sm:rounded-[26px] border-[3px] border-[#26160C] bg-[#3B2618] shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
         {/* Top Wood Header Bar */}
         <header className="shrink-0 border-b-[3px] border-[#26160C] bg-gradient-to-b from-[#6F4829] to-[#52331C] px-3 py-2.5 sm:px-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
             <button
               type="button"
               data-testid="progression-close-btn"
               onClick={onClose}
-              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border-2 border-[#26160C] bg-[#8B5D36] px-2.5 py-1 text-xs font-extrabold text-[#FDF5E2] shadow-[0_2px_0_#26160C] transition hover:bg-[#9D6C41] active:translate-y-[1px] cursor-pointer"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border-2 border-[#26160C] bg-[#8B5D36] px-2 sm:px-2.5 py-1 text-xs font-extrabold text-[#FDF5E2] shadow-[0_2px_0_#26160C] transition hover:bg-[#9D6C41] active:translate-y-[1px] cursor-pointer"
             >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
               <span>Geri</span>
             </button>
 
-            <div className="text-center min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-extrabold tracking-wide text-[#FDE68A] drop-shadow-[0_2px_0_#26160C] truncate">
-                KOLEKSİYON & ÖDÜLLER
+            <div className="text-center min-w-0 flex-1">
+              <h2 className="font-display text-[13.5px] sm:text-lg font-extrabold tracking-normal sm:tracking-wide text-[#FDE68A] drop-shadow-[0_2px_0_#26160C] whitespace-nowrap">
+                {effectiveSingleSection === 'collection'
+                  ? 'PROFİL HAYALET KOLEKSİYONU'
+                  : effectiveSingleSection === 'quests'
+                  ? 'GÖREVLER'
+                  : effectiveSingleSection === 'chests'
+                  ? 'SANDIKLAR'
+                  : effectiveSingleSection === 'achievements'
+                  ? 'BAŞARIMLAR'
+                  : 'KOLEKSİYON & ÖDÜLLER'}
               </h2>
               <p className="text-[10px] font-bold text-[#EAD7B7] truncate">
-                Seviye 1–20 İlk Sürüm Kapsamı
+                {effectiveSingleSection === 'collection'
+                  ? 'Açılan hayaletlerin ve profil simgesi seçimi'
+                  : effectiveSingleSection === 'quests'
+                  ? 'Günlük görevler ve seviye hedefleri'
+                  : effectiveSingleSection === 'chests'
+                  ? 'Kazandığın hazine ve kristal sandıkları'
+                  : effectiveSingleSection === 'achievements'
+                  ? 'Kalıcı oyun başarımları ve ödüller'
+                  : 'Seviye 1–20 İlk Sürüm Kapsamı'}
               </p>
             </div>
 
             <div
               data-testid="progression-gold-balance"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border-2 border-[#26160C] bg-[#2D1C11] px-2.5 py-1 font-mono-num text-xs font-extrabold text-[#FDE047] shadow-inner"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border-2 border-[#26160C] bg-[#2D1C11] px-2 sm:px-2.5 py-1 font-mono-num text-xs font-extrabold text-[#FDE047] shadow-inner"
             >
-              <ShopGoldCoinIcon className="h-4 w-4 shrink-0" />
+              <ShopGoldCoinIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
               <span>{formatNumber(goldBalance)}</span>
             </div>
           </div>
 
-          {/* 4 Main Tabs */}
-          <nav
-            role="tablist"
-            aria-label="İlerleme sekmeleri"
-            className="mt-2.5 grid grid-cols-4 gap-1.5"
-          >
-            {(
-              [
-                {
-                  id: 'collection' as const,
-                  label: 'Koleksiyon',
-                  icon: BookOpen,
-                  badge: 0,
-                },
-                {
-                  id: 'quests' as const,
-                  label: 'Görevler',
-                  icon: ScrollText,
-                  badge: badges.quests,
-                },
-                {
-                  id: 'achievements' as const,
-                  label: 'Başarımlar',
-                  icon: Trophy,
-                  badge: badges.achievements,
-                },
-                {
-                  id: 'chests' as const,
-                  label: 'Sandıklar',
-                  icon: Gift,
-                  badge: badges.chests + badges.milestones,
-                },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  data-testid={`progression-tab-${tab.id}`}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative flex min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-[#26160C] px-1.5 py-1 text-[10px] sm:text-xs font-extrabold transition cursor-pointer ${
-                    isActive
-                      ? 'bg-[#F5E5C0] text-[#2C1B10] shadow-[0_2px_0_#26160C]'
-                      : 'bg-[#3C2516] text-[#DFCAA8] hover:bg-[#4B2F1D]'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{tab.label}</span>
-                  {tab.badge > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#26160C] bg-[#EF4444] px-1 font-mono-num text-[9px] font-black text-white">
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
+          {/* 4 Main Tabs (Hidden in Profile Collection & Direct Home Dock Single-Section Views) */}
+          {!effectiveSingleSection && (
+            <nav
+              role="tablist"
+              aria-label="İlerleme sekmeleri"
+              className="mt-2.5 grid grid-cols-4 gap-1.5"
+            >
+              {(
+                [
+                  {
+                    id: 'collection' as const,
+                    label: 'Koleksiyon',
+                    icon: BookOpen,
+                    badge: 0,
+                  },
+                  {
+                    id: 'quests' as const,
+                    label: 'Görevler',
+                    icon: ScrollText,
+                    badge: badges.quests,
+                  },
+                  {
+                    id: 'achievements' as const,
+                    label: 'Başarımlar',
+                    icon: Trophy,
+                    badge: badges.achievements,
+                  },
+                  {
+                    id: 'chests' as const,
+                    label: 'Sandıklar',
+                    icon: Gift,
+                    badge: badges.chests + badges.milestones,
+                  },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    data-testid={`progression-tab-${tab.id}`}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative flex min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-[#26160C] px-1.5 py-1 text-[10px] sm:text-xs font-extrabold transition cursor-pointer ${
+                      isActive
+                        ? 'bg-[#F5E5C0] text-[#2C1B10] shadow-[0_2px_0_#26160C]'
+                        : 'bg-[#3C2516] text-[#DFCAA8] hover:bg-[#4B2F1D]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{tab.label}</span>
+                    {tab.badge > 0 && (
+                      <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#26160C] bg-[#EF4444] px-1 font-mono-num text-[9px] font-black text-white">
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
         </header>
 
         {/* Admin Test Isolation Banner (only when Admin Test Mode is active) */}
@@ -422,29 +682,337 @@ export function ProgressionHubModal({
         {/* Scrollable Parchment Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain bg-[#F3E2BC] px-3 py-3 text-[#2B1B10] sm:px-4">
           {/* =============================================================== */}
-          {/* TAB 1: HAYALET KOLEKSİYON KİTABI (LEVEL 1–20)                   */}
+          {/* TAB 1: HAYALET KOLEKSİYON KİTABI (COMPACT & EXPANDABLE GRID)    */}
           {/* =============================================================== */}
           {activeTab === 'collection' && (
-            <div data-testid="progression-panel-collection" className="space-y-4">
-              <div className="rounded-2xl border-2 border-[#6B4423] bg-[#E8D09E] p-3 shadow-inner space-y-2.5">
+            <div data-testid="progression-panel-collection" className="space-y-2.5">
+              {/* Unified Player Account Info (Shown in Profile screen — single source of truth for Avatar & Username clicks) */}
+              {effectiveSingleSection === 'collection' && playerProfile && (
+                <div
+                  data-testid="unified-profile-player-card"
+                  className="rounded-xl border-2 border-[#6D28D9] bg-gradient-to-br from-[#2B1746] via-[#221238] to-[#190D2B] p-3 text-[#FAF0D7] shadow-inner space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[#E7BC5C] bg-[#162734] p-1 shadow-[0_2px_10px_rgba(0,0,0,0.5)]">
+                        <ProfileAvatarRenderer avatar={activeProfileAvatar} className="h-10 w-10" />
+                        <span
+                          data-testid="unified-profile-level-badge"
+                          className="font-mono-num absolute -bottom-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full border border-[#26160C] bg-gradient-to-b from-[#FDE68A] to-[#D97706] px-1 text-[10px] font-black text-[#26160C] shadow"
+                        >
+                          {Math.max(1, Math.floor(playerLevel))}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            data-testid="unified-profile-username"
+                            className="truncate font-display text-sm sm:text-base font-extrabold text-[#FFF7E2]"
+                          >
+                            {playerProfile.username}
+                          </span>
+                          {onSaveUsername && !editingUsername && (
+                            <button
+                              type="button"
+                              data-testid="unified-profile-edit-name-btn"
+                              onClick={() => {
+                                setUsernameInput(playerProfile.username);
+                                setUsernameFeedback(null);
+                                setEditingUsername(true);
+                              }}
+                              aria-label="Kullanıcı adını düzenle"
+                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[#E7BC5C]/50 bg-[#3B1E5E] text-[#FDE68A] hover:bg-[#4C267A] cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold text-[#D8B4FE]">
+                          <span className="font-mono-num text-[#FDE68A]">
+                            Seviye {Math.max(1, Math.floor(playerLevel))}
+                          </span>
+                          <span>·</span>
+                          <span>{isSignedIn ? 'Online Hesap' : 'Yerel Hesap'}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isSignedIn && onSignOut ? (
+                        <button
+                          type="button"
+                          disabled={authBusy}
+                          onClick={async () => {
+                            setAuthBusy(true);
+                            try {
+                              await onSignOut();
+                            } finally {
+                              setAuthBusy(false);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#A855F7]/60 bg-[#3B1E5E] px-2.5 py-1.5 text-[10.5px] font-bold text-[#F3E8FF] hover:bg-[#4C267A] cursor-pointer disabled:opacity-50"
+                        >
+                          <LogOut className="h-3 w-3" aria-hidden="true" />
+                          <span>Çıkış</span>
+                        </button>
+                      ) : onSignIn ? (
+                        <button
+                          type="button"
+                          disabled={authBusy}
+                          onClick={async () => {
+                            setAuthBusy(true);
+                            try {
+                              await onSignIn();
+                            } finally {
+                              setAuthBusy(false);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#F59E0B] bg-gradient-to-b from-[#FDE68A] to-[#D97706] px-2.5 py-1.5 text-[10.5px] font-black text-[#26160C] cursor-pointer disabled:opacity-50"
+                        >
+                          <LogIn className="h-3 w-3" aria-hidden="true" />
+                          <span>{authBusy ? '...' : 'Google Giriş'}</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {/* Inline Username Editor */}
+                  {editingUsername && onSaveUsername && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const check = validateUsername(usernameInput);
+                        if (!check.valid) {
+                          setUsernameFeedback({ kind: 'error', text: check.error || 'Geçersiz kullanıcı adı.' });
+                          return;
+                        }
+                        setUsernameSaving(true);
+                        setUsernameFeedback(null);
+                        try {
+                          const res = await onSaveUsername(check.displayName);
+                          if (res.ok) {
+                            setUsernameFeedback({ kind: 'ok', text: 'Kullanıcı adın güncellendi.' });
+                            setEditingUsername(false);
+                            flashNotice('Kullanıcı adın güncellendi.');
+                          } else {
+                            setUsernameFeedback({ kind: 'error', text: res.error || 'Güncellenemedi.' });
+                          }
+                        } finally {
+                          setUsernameSaving(false);
+                        }
+                      }}
+                      className="space-y-1.5 pt-1 border-t border-[#6D28D9]/50"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          data-testid="unified-profile-username-input"
+                          value={usernameInput}
+                          onChange={(e) => {
+                            setUsernameInput(e.target.value);
+                            setUsernameFeedback(null);
+                          }}
+                          maxLength={20}
+                          placeholder="Kullanıcı adı (3-20 karakter)"
+                          className="min-w-0 flex-1 rounded-lg border border-[#A855F7]/70 bg-[#150A24] px-2.5 py-1.5 text-xs font-semibold text-[#FFF7E2] focus:border-[#FDE047] focus:outline-none select-text"
+                        />
+                        <button
+                          type="submit"
+                          disabled={usernameSaving || !validateUsername(usernameInput).valid}
+                          className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-b from-[#FDE68A] to-[#D97706] px-2.5 py-1.5 text-[11px] font-black text-[#26160C] cursor-pointer disabled:opacity-50"
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Kaydet</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingUsername(false)}
+                          className="rounded-lg border border-[#A855F7]/50 bg-[#2E1648] px-2 py-1.5 text-[11px] font-bold text-[#E9D5FF] cursor-pointer"
+                        >
+                          İptal
+                        </button>
+                      </div>
+                      {usernameFeedback && (
+                        <p className="text-[10.5px] font-semibold text-[#FDE68A]" role="status">
+                          {usernameFeedback.text}
+                        </p>
+                      )}
+                    </form>
+                  )}
+
+                  {/* Pending Offline Score Sync */}
+                  {pendingScoreCount > 0 && isSignedIn && onFlushPendingScores && (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E7BC5C]/45 bg-[#1C0E30] px-2.5 py-1.5 text-[11px]">
+                      <span className="text-[#E9D5FF]">
+                        Gönderilmeyi bekleyen <strong className="font-mono-num text-[#FDE68A]">{pendingScoreCount}</strong> skor
+                      </span>
+                      <button
+                        type="button"
+                        disabled={syncBusy}
+                        onClick={async () => {
+                          setSyncBusy(true);
+                          try {
+                            await onFlushPendingScores();
+                          } finally {
+                            setSyncBusy(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E7BC5C]/60 bg-[#3B1E5E] px-2 py-1 text-[10px] font-bold text-[#FDE68A] cursor-pointer"
+                      >
+                        <UploadCloud className="h-3 w-3" aria-hidden="true" />
+                        <span>{syncBusy ? '...' : 'Gönder'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Admin Access (preserved cleanly when authorized) */}
+                  {canAccessAdmin && onOpenAdminPanel && (
+                    <button
+                      type="button"
+                      data-testid="profile-open-admin-btn"
+                      onClick={() => {
+                        onClose();
+                        onOpenAdminPanel();
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E7BC5C]/55 bg-[#361A54] px-3 py-1.5 text-[11px] font-bold text-[#FDE68A] hover:bg-[#44226A] cursor-pointer"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Admin Test Panelini Aç</span>
+                    </button>
+                  )}
+
+                  {!canAccessAdmin && adminPasscodeConfigured && onVerifyAdminPasscode && (
+                    <div className="pt-1 border-t border-[#6D28D9]/40">
+                      {!showPasscodeForm ? (
+                        <button
+                          type="button"
+                          data-testid="profile-admin-passcode-toggle"
+                          onClick={() => setShowPasscodeForm(true)}
+                          className="text-[10px] font-semibold text-[#C4B5FD] hover:text-[#FDE68A] cursor-pointer"
+                        >
+                          Yönetici Erişimi Doğrula
+                        </button>
+                      ) : (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            if (!passcodeInput.trim() || passcodeBusy) return;
+                            setPasscodeBusy(true);
+                            setPasscodeError(null);
+                            try {
+                              const res = await onVerifyAdminPasscode(passcodeInput.trim());
+                              if (res.ok) {
+                                setPasscodeInput('');
+                                setShowPasscodeForm(false);
+                                onClose();
+                                onOpenAdminPanel?.();
+                              } else {
+                                setPasscodeError(res.error || 'Yönetici kodu doğrulanamadı.');
+                              }
+                            } finally {
+                              setPasscodeBusy(false);
+                            }
+                          }}
+                          className="flex items-center gap-1.5"
+                        >
+                          <input
+                            type="password"
+                            data-testid="profile-admin-passcode-input"
+                            value={passcodeInput}
+                            onChange={(e) => {
+                              setPasscodeInput(e.target.value);
+                              setPasscodeError(null);
+                            }}
+                            placeholder="Yönetici kodu"
+                            autoComplete="off"
+                            className="min-w-0 flex-1 rounded-lg border border-[#A855F7]/60 bg-[#150A24] px-2.5 py-1 text-[11px] text-[#FFF7E2]"
+                          />
+                          <button
+                            type="submit"
+                            disabled={passcodeBusy || passcodeInput.trim().length < 6}
+                            className="rounded-lg bg-[#4C267A] px-2.5 py-1 text-[10.5px] font-bold text-[#FDE68A] cursor-pointer disabled:opacity-50"
+                          >
+                            {passcodeBusy ? '...' : 'Doğrula'}
+                          </button>
+                          {passcodeError && (
+                            <span className="text-[10px] text-[#FCA5A5]">{passcodeError}</span>
+                          )}
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {onSelectProfileAvatar && (
+                <div
+                  data-testid="collection-profile-avatar-banner"
+                  className={`flex items-center justify-between gap-2.5 rounded-xl border-2 p-2.5 shadow-inner ${
+                    avatarSelectionMode
+                      ? 'border-[#6D28D9] bg-gradient-to-r from-[#3B1E5E] via-[#2C1547] to-[#23113A] text-[#FAF0D7]'
+                      : 'border-[#6B4423] bg-[#DFC592] text-[#2B1B10]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-[#E7BC5C] bg-[#1A2D38] p-1 shadow-[0_2px_8px_rgba(0,0,0,0.45)]">
+                      <ProfileAvatarRenderer avatar={activeProfileAvatar} className="h-9 w-9" />
+                    </div>
+                    <div className="min-w-0">
+                      <div
+                        className={`text-[10px] font-black uppercase tracking-wider ${
+                          avatarSelectionMode ? 'text-[#FDE047]' : 'text-[#6B4423]'
+                        }`}
+                      >
+                        Aktif Profil Hayaleti
+                      </div>
+                      <div
+                        data-testid="collection-active-avatar-name"
+                        className="truncate text-xs sm:text-sm font-extrabold leading-tight"
+                      >
+                        {activeProfileAvatar.name}
+                      </div>
+                      <p
+                        className={`text-[10px] font-semibold leading-snug ${
+                          avatarSelectionMode ? 'text-[#E9D5FF]' : 'text-[#5C3D24]'
+                        }`}
+                      >
+                        Sahip olduğun herhangi bir hayaleti profil simgesi olarak seçebilirsin.
+                      </p>
+                    </div>
+                  </div>
+                  {activeProfileAvatar.id !== DEFAULT_PROFILE_AVATAR_ID && (
+                    <button
+                      type="button"
+                      data-testid="reset-default-avatar-btn"
+                      onClick={() =>
+                        handleChooseProfileAvatar(DEFAULT_PROFILE_AVATAR_ID, 'Normal Hayalet')
+                      }
+                      className="shrink-0 rounded-lg border-2 border-[#26160C] bg-[#F5B928] px-2 py-1 text-[10px] font-black text-[#26160C] shadow-[0_2px_0_#26160C] hover:bg-[#FACC15] active:translate-y-[1px] cursor-pointer"
+                    >
+                      Varsayılan
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="rounded-xl border-2 border-[#6B4423] bg-[#E8D09E] p-2.5 shadow-inner space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-extrabold text-[#2B1B10]">
-                      Hayalet Koleksiyon Kitabı
+                  <div className="min-w-0">
+                    <h3 className="text-xs sm:text-sm font-extrabold text-[#2B1B10] leading-tight">
+                      Hayalet Koleksiyonu
                     </h3>
-                    <p className="text-[11px] font-semibold text-[#5C3D24]">
-                      Ulaştığın seviyelerin hayaletleri otomatik açılır; henüz ulaşılmamış seviyeler
-                      siluet olarak kalır.
+                    <p className="text-[10px] font-semibold text-[#5C3D24] leading-snug">
+                      Açılan hayaletlere dokunarak detayını incele veya profil simgesi seç.
                     </p>
                   </div>
                   <span
                     data-testid="collection-progress-count"
-                    className="rounded-xl border-2 border-[#2B1B10] bg-[#2A4236] px-2.5 py-1 font-mono-num text-xs font-extrabold text-[#FDE68A] whitespace-nowrap"
+                    className="rounded-lg border-2 border-[#2B1B10] bg-[#2A4236] px-2 py-0.5 font-mono-num text-[11px] font-extrabold text-[#FDE68A] whitespace-nowrap shrink-0"
                   >
                     {unlockedCollectionCount} / {COLLECTION_CATALOG.length}
                   </span>
                 </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full border border-[#5C3D24] bg-[#D6BA82]">
+                <div className="h-2 w-full overflow-hidden rounded-full border border-[#5C3D24] bg-[#D6BA82]">
                   <div
                     className="h-full bg-gradient-to-r from-[#4D8B68] to-[#2F6A4A] transition-[width] duration-300"
                     style={{
@@ -454,182 +1022,254 @@ export function ProgressionHubModal({
                     }}
                   />
                 </div>
-                {/* Account-wide + 5-Difficulty Progress Filter */}
-                <div
-                  role="tablist"
-                  aria-label="Koleksiyon zorluk filtresi"
-                  className="grid grid-cols-3 sm:grid-cols-6 gap-1.5"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={collectionDiffFilter === 'all'}
-                    data-testid="collection-filter-all"
-                    onClick={() => setCollectionDiffFilter('all')}
-                    className={`min-h-[34px] rounded-lg border-2 border-[#26160C] px-2 text-[10.5px] font-extrabold transition cursor-pointer ${
-                      collectionDiffFilter === 'all'
-                        ? 'bg-[#2B4639] text-[#FDE68A]'
-                        : 'bg-[#FAF0D7] text-[#4E3520] hover:bg-[#FFF8E6]'
-                    }`}
-                  >
-                    Tümü
-                  </button>
-                  {DIFFICULTY_ORDER.map((diffId) => {
-                    const prof = DIFFICULTY_PROFILES[diffId];
-                    const selected = collectionDiffFilter === diffId;
-                    return (
-                      <button
-                        key={diffId}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        data-testid={`collection-filter-${diffId}`}
-                        onClick={() => setCollectionDiffFilter(diffId)}
-                        className={`min-h-[34px] rounded-lg border-2 border-[#26160C] px-2 text-[10.5px] font-extrabold transition cursor-pointer ${
-                          selected
-                            ? 'bg-[#2B4639] text-[#FDE68A]'
-                            : 'bg-[#FAF0D7] text-[#4E3520] hover:bg-[#FFF8E6]'
-                        }`}
-                      >
-                        {prof.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                {collectionDiffFilter !== 'all' && (
-                  <p className="text-[10.5px] font-bold text-[#53381E]">
-                    {DIFFICULTY_PROFILES[collectionDiffFilter].label} zorluğunda ulaşılan en yüksek
-                    seviye:{' '}
-                    <span className="font-mono-num font-black text-[#24593E]">
-                      {getReachedLevelForDifficulty(progression, collectionDiffFilter) > 0
-                        ? `Seviye ${getReachedLevelForDifficulty(progression, collectionDiffFilter)}`
-                        : 'Henüz başlanmadı'}
-                    </span>
-                  </p>
-                )}
               </div>
 
               {COLLECTION_GROUPS.map((groupId) => {
                 const entries = COLLECTION_CATALOG.filter((e) => e.group === groupId);
                 return (
-                  <section key={groupId} className="space-y-2">
-                    <div className="inline-flex items-center gap-1.5 rounded-lg border-2 border-[#26160C] bg-[#6B4423] px-2.5 py-1 text-[11px] font-extrabold tracking-wide text-[#FDF2D6]">
-                      {groupId === 'boss' && (
-                        <Crown className="h-3.5 w-3.5 text-[#FDE047]" aria-hidden="true" />
-                      )}
-                      <span>{COLLECTION_GROUP_LABELS[groupId]}</span>
+                  <section key={groupId} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1 rounded-md border border-[#26160C] bg-[#6B4423] px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-[#FDF2D6]">
+                        {groupId === 'boss' && (
+                          <Crown className="h-3 w-3 text-[#FDE047]" aria-hidden="true" />
+                        )}
+                        <span>{COLLECTION_GROUP_LABELS[groupId]}</span>
+                      </div>
+                      <span className="font-mono-num text-[10px] font-bold text-[#6E4D2D]">
+                        {
+                          entries.filter((e) =>
+                            isCollectionEntryDiscovered(progression, e, 'all')
+                          ).length
+                        }
+                        /{entries.length}
+                      </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
+                    {/* Scalable 3-column mobile / 4-column wider grid */}
+                    <div
+                      data-testid={`collection-grid-${groupId}`}
+                      className="grid grid-cols-3 sm:grid-cols-4 gap-1.5"
+                    >
                       {entries.map((entry) => {
                         const rec = progression.collection[entry.id];
                         const unlocked = isCollectionEntryDiscovered(
                           progression,
                           entry,
-                          collectionDiffFilter
+                          'all'
                         );
-                        const caught = rec?.caughtCount ?? 0;
-                        const seen = rec?.encounteredCount ?? 0;
                         const hasGoldCrest = Boolean(rec?.goldCrestUnlocked);
+                        const isSelected = unlocked && selectedCollectionEntry?.id === entry.id;
+
+                        if (!unlocked) {
+                          return (
+                            <article
+                              key={entry.id}
+                              data-testid={`collection-card-${entry.id}`}
+                              data-unlocked="0"
+                              aria-label={`Kilitli hayalet · Seviye ${entry.unlockLevel}`}
+                              className="relative flex flex-col justify-between rounded-xl border-[1.5px] border-[#8A6D48] bg-[#E2CFAA]/90 p-1.5 text-center select-none"
+                            >
+                              <div className="flex items-center justify-between gap-0.5">
+                                <span className="rounded px-1 py-[1px] font-mono-num text-[8.5px] font-extrabold bg-[#6E5639] text-[#F5E7C8] leading-tight">
+                                  {entry.isBoss ? `Sv.${entry.unlockLevel} Boss` : `Sv.${entry.unlockLevel}`}
+                                </span>
+                                <Lock
+                                  className="h-3 w-3 text-[#6B5032] shrink-0"
+                                  aria-hidden="true"
+                                />
+                              </div>
+
+                              {/* Strictly hidden locked artwork — NEVER renders real ghost sprite */}
+                              <div className="my-1.5 flex h-12 items-center justify-center rounded-lg border border-dashed border-[#A68B60] bg-[#CDB68B]/65">
+                                <div className="flex flex-col items-center justify-center text-[#5E4528]">
+                                  <Lock className="h-4 w-4 opacity-80" aria-hidden="true" />
+                                  <span className="font-mono-num text-[9px] font-black leading-none mt-0.5">
+                                    ?
+                                  </span>
+                                </div>
+                              </div>
+
+                              <h4 className="text-[10.5px] font-extrabold text-[#533A20] leading-tight truncate">
+                                ???
+                              </h4>
+                              <p className="mt-0.5 text-[8.5px] font-semibold leading-tight text-[#705536] line-clamp-2">
+                                {entry.bossOnly
+                                  ? 'Seviye 20 Boss’ta açılır.'
+                                  : `Seviye ${entry.unlockLevel}${
+                                      [3, 4, 5, 13, 14, 15].includes(entry.unlockLevel)
+                                        ? '’te'
+                                        : [6, 9, 10, 16, 19].includes(entry.unlockLevel)
+                                        ? '’da'
+                                        : '’de'
+                                    } açılır.`}
+                              </p>
+                            </article>
+                          );
+                        }
+
+                        const collectionAvatarId = makeCollectionAvatarId(entry.id);
+                        const isActiveProfileAvatar = activeProfileAvatar.id === collectionAvatarId;
 
                         return (
-                          <article
+                          <button
                             key={entry.id}
+                            type="button"
                             data-testid={`collection-card-${entry.id}`}
-                            data-unlocked={unlocked ? '1' : '0'}
-                            className={`relative flex flex-col rounded-2xl border-2 p-2.5 transition ${
-                              unlocked
-                                ? entry.isBoss
-                                  ? 'border-[#8C5B15] bg-gradient-to-b from-[#FFF4D6] to-[#F3DC9E] shadow-[0_3px_0_#7A4D12]'
-                                  : 'border-[#754D28] bg-[#FAF0D7] shadow-[0_3px_0_#754D28]'
-                                : 'border-[#8A6D48] bg-[#E5D3AC]/90'
+                            data-unlocked="1"
+                            onClick={() => setSelectedCollectionEntry(entry)}
+                            className={`relative flex flex-col justify-between rounded-xl border-[1.5px] p-1.5 text-left transition cursor-pointer active:scale-[0.98] ${
+                              isActiveProfileAvatar
+                                ? 'ring-2 ring-[#7C3AED] border-[#7C3AED] bg-[#F5EEFF]'
+                                : isSelected
+                                ? 'ring-2 ring-[#24593E] border-[#24593E] bg-[#FFF8E2]'
+                                : entry.isBoss
+                                ? 'border-[#8C5B15] bg-gradient-to-b from-[#FFF4D6] to-[#F3DC9E] shadow-[0_2px_0_#7A4D12] hover:brightness-[1.02]'
+                                : 'border-[#754D28] bg-[#FAF0D7] shadow-[0_2px_0_#754D28] hover:bg-[#FFF7E4]'
                             }`}
                           >
-                            {/* Top level / boss badge */}
-                            <div className="flex items-center justify-between gap-1">
+                            <div className="flex items-center justify-between gap-0.5 w-full">
                               <span
-                                className={`rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold ${
+                                data-testid={`collection-level-${entry.id}`}
+                                className={`rounded px-1 py-[1px] font-mono-num text-[8.5px] font-extrabold leading-tight ${
                                   entry.isBoss
                                     ? 'bg-[#6F2D19] text-[#FDE68A]'
                                     : 'bg-[#364F43] text-[#ECFDF5]'
                                 }`}
                               >
-                                {entry.bossOnly
-                                  ? 'SV. 20 BOSS'
-                                  : entry.isBoss
-                                  ? `SV. ${entry.unlockLevel} BOSS`
-                                  : `SV. ${entry.unlockLevel}`}
+                                {entry.isBoss ? `Sv.${entry.unlockLevel} Boss` : `Seviye ${entry.unlockLevel}`}
                               </span>
-                              {hasGoldCrest ? (
-                                <span
-                                  title="Sandıktan kazanılan Altın Koleksiyon Rozeti"
-                                  className="inline-flex items-center gap-0.5 rounded-md border border-[#925E0A] bg-[#FDE047] px-1.5 py-0.5 text-[9px] font-black text-[#452605]"
-                                >
-                                  <Award className="h-2.5 w-2.5" aria-hidden="true" />
-                                  Rozet
-                                </span>
-                              ) : !unlocked ? (
-                                <Lock className="h-3.5 w-3.5 text-[#6F5537]" aria-hidden="true" />
-                              ) : null}
-                            </div>
-
-                            {/* Original Untouched Ghost Artwork — Silhouette Shadow ONLY when locked */}
-                            <div className="my-2 flex h-24 items-center justify-center rounded-xl border border-[#C7AD7B] bg-[#DFC797]/65 p-1.5">
-                              <div
-                                className={`h-20 w-20 flex items-center justify-center transition ${
-                                  unlocked
-                                    ? ''
-                                    : 'brightness-0 contrast-200 opacity-70 drop-shadow-[0_3px_4px_rgba(0,0,0,0.45)]'
-                                }`}
-                              >
-                                <SwampGhostSprite
-                                  kind={entry.kind}
-                                  className="h-full w-full"
-                                  ariaLabel={unlocked ? entry.name : 'Kilitli hayalet silueti'}
-                                />
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {isActiveProfileAvatar && (
+                                  <span
+                                    data-testid={`collection-active-badge-${entry.id}`}
+                                    className="rounded bg-[#6D28D9] px-1 py-[1px] text-[8px] font-black text-[#FEF08A]"
+                                  >
+                                    Profil
+                                  </span>
+                                )}
+                                {hasGoldCrest && (
+                                  <Award
+                                    className="h-3 w-3 text-[#B45309] shrink-0"
+                                    aria-label="Altın Koleksiyon Rozeti"
+                                  />
+                                )}
                               </div>
                             </div>
 
-                            {/* Name & Description */}
-                            <h4 className="text-xs font-extrabold text-[#2B1B10] leading-tight">
-                              {unlocked ? entry.name : '???'}
-                            </h4>
+                            {/* Crisp compact real ghost sprite */}
+                            <div className="my-1 flex h-12 w-full items-center justify-center rounded-lg border border-[#C7AD7B] bg-[#DFC797]/60 p-0.5">
+                              <SwampGhostSprite
+                                kind={entry.kind}
+                                className="h-11 w-11"
+                                ariaLabel={entry.name}
+                              />
+                            </div>
 
-                            {unlocked ? (
-                              <>
-                                <p className="mt-1 flex-1 text-[10.5px] leading-snug text-[#4E3520]">
-                                  {entry.description}
-                                </p>
-                                <div className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-[#D3BA8A] pt-1.5 text-[10px] font-bold">
-                                  <span className="text-[#5E4226]">{entry.tapHint}</span>
-                                  <span className="font-mono-num text-[#24593E]">
-                                    {entry.isBoss
-                                      ? caught > 0
-                                        ? `Zafer: ${caught}`
-                                        : 'Karşılaşıldı'
-                                      : `Görüldü: ${seen} · Yakalandı: ${caught}`}
-                                  </span>
-                                </div>
-                              </>
-                            ) : (
-                              <>
-                                <p className="mt-1 flex-1 text-[10.5px] leading-snug text-[#6F5436]">
-                                  {entry.bossOnly
-                                    ? 'Seviye 20 Boss bölümüne ulaştığında açılır.'
-                                    : `Seviye ${entry.unlockLevel} bölümüne ulaştığında açılır.`}
-                                </p>
-                                <div className="mt-2 border-t border-[#C9B183] pt-1.5 text-[10px] font-bold text-[#7A5D3B]">
-                                  Kilitli · Seviye {entry.unlockLevel} henüz açılmadı
-                                </div>
-                              </>
-                            )}
-                          </article>
+                            <h4 className="w-full text-[10.5px] font-extrabold text-[#2B1B10] leading-tight truncate">
+                              {entry.name}
+                            </h4>
+                            <p className="mt-0.5 w-full text-[9px] font-medium leading-snug text-[#4E3520] line-clamp-2">
+                              {entry.description}
+                            </p>
+                          </button>
                         );
                       })}
                     </div>
                   </section>
                 );
               })}
+
+              {/* Owned & Locked Helper Ghosts Section for Profile Ghost Avatar Selection */}
+              {onSelectProfileAvatar && (
+                <section data-testid="collection-helper-avatars-section" className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1 rounded-md border border-[#26160C] bg-[#4C2574] px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-[#FEF08A]">
+                      <Sparkles className="h-3 w-3 text-[#FDE047]" aria-hidden="true" />
+                      <span>Yardımcı Hayaletler (Profil Simgesi)</span>
+                    </div>
+                    <span className="font-mono-num text-[10px] font-bold text-[#6E4D2D]">
+                      {helperAvatarOptions.filter((h) => h.unlocked).length}/{helperAvatarOptions.length}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                    {helperAvatarOptions.map((option) => {
+                      const isActive = activeProfileAvatar.id === option.id;
+                      if (!option.unlocked) {
+                        return (
+                          <article
+                            key={option.id}
+                            data-testid={`helper-avatar-card-${option.helperId}`}
+                            data-unlocked="0"
+                            aria-label={`Kilitli yardımcı hayalet: ${option.name}`}
+                            className="relative flex flex-col justify-between rounded-xl border-[1.5px] border-[#8A6D48] bg-[#E2CFAA]/90 p-1.5 text-center select-none opacity-85"
+                          >
+                            <div className="flex items-center justify-between gap-0.5">
+                              <span className="rounded bg-[#6E5639] px-1 py-[1px] text-[8px] font-extrabold text-[#F5E7C8]">
+                                Kilitli
+                              </span>
+                              <Lock className="h-3 w-3 text-[#6B5032] shrink-0" aria-hidden="true" />
+                            </div>
+                            <div className="my-1.5 flex h-12 items-center justify-center rounded-lg border border-dashed border-[#A68B60] bg-[#CDB68B]/65">
+                              <Lock className="h-4 w-4 text-[#5E4528] opacity-80" aria-hidden="true" />
+                            </div>
+                            <h4 className="text-[10px] font-extrabold text-[#533A20] leading-tight truncate">
+                              {option.name}
+                            </h4>
+                            <p className="mt-0.5 text-[8.5px] font-semibold text-[#705536] truncate">
+                              Mağazadan açılır
+                            </p>
+                          </article>
+                        );
+                      }
+
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          data-testid={`helper-avatar-card-${option.helperId}`}
+                          data-unlocked="1"
+                          onClick={() => handleChooseProfileAvatar(option.id, option.name)}
+                          className={`relative flex flex-col justify-between rounded-xl border-[1.5px] p-1.5 text-left transition cursor-pointer active:scale-[0.98] ${
+                            isActive
+                              ? 'ring-2 ring-[#7C3AED] border-[#7C3AED] bg-[#F5EEFF]'
+                              : 'border-[#754D28] bg-[#FAF0D7] shadow-[0_2px_0_#754D28] hover:bg-[#FFF7E4]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-0.5 w-full">
+                            <span className="rounded bg-[#4C2574] px-1 py-[1px] text-[8px] font-extrabold text-[#FEF08A]">
+                              Sv.{option.helperLevel ?? 1}
+                            </span>
+                            {isActive && (
+                              <span
+                                data-testid={`helper-avatar-active-badge-${option.helperId}`}
+                                className="rounded bg-[#6D28D9] px-1 py-[1px] text-[8px] font-black text-[#FEF08A]"
+                              >
+                                Profil
+                              </span>
+                            )}
+                          </div>
+                          <div className="my-1 flex h-12 w-full items-center justify-center rounded-lg border border-[#C7AD7B] bg-[#DFC797]/60 p-0.5">
+                            <ProfileAvatarRenderer avatar={option} className="h-11 w-11" />
+                          </div>
+                          <h4 className="w-full text-[10px] font-extrabold text-[#2B1B10] leading-tight truncate">
+                            {option.name}
+                          </h4>
+                          <span
+                            className={`mt-1 inline-flex w-full items-center justify-center rounded-md px-1 py-0.5 text-[8.5px] font-black ${
+                              isActive
+                                ? 'bg-[#3B7A54] text-white'
+                                : 'bg-[#6D28D9] text-[#FEF08A]'
+                            }`}
+                          >
+                            {isActive ? 'Aktif Simge' : 'Profil Yap'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
             </div>
           )}
 
@@ -756,6 +1396,46 @@ export function ProgressionHubModal({
                   );
                 })}
               </div>
+
+              {completedDailyHistory.length > 0 && (
+                <section
+                  data-testid="daily-quest-history-section"
+                  className="rounded-2xl border-2 border-[#6B4423]/80 bg-[#EAD6AC] p-2.5 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-extrabold text-[#2B1B10]">
+                      Tamamlanan Görev Geçmişi
+                    </h4>
+                    <span className="rounded-lg bg-[#2A4236] px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-[#FDE68A]">
+                      {completedDailyHistory.length}
+                    </span>
+                  </div>
+                  <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+                    {completedDailyHistory.slice(0, 12).map((entry) => (
+                      <div
+                        key={`${entry.instanceId}_${entry.completedAtMs}`}
+                        data-testid={`daily-quest-history-item-${entry.instanceId}`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[#8B6842]/55 bg-[#F6E9C8] px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <Check className="h-3 w-3 shrink-0 text-[#2E6B47]" aria-hidden="true" />
+                            <span className="text-[11px] font-extrabold text-[#2B1B10] truncate">
+                              {entry.title}
+                            </span>
+                          </div>
+                          <p className="text-[10px] font-semibold text-[#5C3D24] truncate">
+                            {entry.description}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-mono-num text-[10.5px] font-black text-[#7B4B06]">
+                          +{entry.rewardGold} Altın
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
           )}
 
@@ -768,11 +1448,11 @@ export function ProgressionHubModal({
                 <div>
                   <h3 className="text-sm font-extrabold text-[#2B1B10]">Kalıcı Başarımlar</h3>
                   <p className="text-[11px] font-semibold text-[#5C3D24]">
-                    Hesabında kalıcı saklanır · Her başarım ödülü tek seferliktir.
+                    Ödül alınca yeni başarım otomatik eklenir · Geçmişin kalıcı saklanır.
                   </p>
                 </div>
                 <span className="rounded-xl border-2 border-[#2B1B10] bg-[#2A4236] px-2.5 py-1 font-mono-num text-xs font-extrabold text-[#FDE68A] whitespace-nowrap">
-                  {achievements.filter((a) => a.completed).length} / {achievements.length}
+                  {completedAchievementHistory.length} Tamamlandı
                 </span>
               </div>
 
@@ -874,6 +1554,46 @@ export function ProgressionHubModal({
                   );
                 })}
               </div>
+
+              {completedAchievementHistory.length > 0 && (
+                <section
+                  data-testid="achievement-history-section"
+                  className="rounded-2xl border-2 border-[#6B4423]/80 bg-[#EAD6AC] p-2.5 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-extrabold text-[#2B1B10]">
+                      Tamamlanan Başarım Geçmişi
+                    </h4>
+                    <span className="rounded-lg bg-[#2A4236] px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-[#FDE68A]">
+                      {completedAchievementHistory.length}
+                    </span>
+                  </div>
+                  <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+                    {completedAchievementHistory.slice(0, 15).map((entry) => (
+                      <div
+                        key={`${entry.id}_${entry.completedAtMs}`}
+                        data-testid={`achievement-history-item-${entry.id}`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[#8B6842]/55 bg-[#F6E9C8] px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <Trophy className="h-3 w-3 shrink-0 text-[#9E680D]" aria-hidden="true" />
+                            <span className="text-[11px] font-extrabold text-[#2B1B10] truncate">
+                              {entry.title}
+                            </span>
+                          </div>
+                          <p className="text-[10px] font-semibold text-[#5C3D24] truncate">
+                            {entry.description}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-mono-num text-[10.5px] font-black text-[#7B4B06]">
+                          +{entry.rewardGold} Altın
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
           )}
 
@@ -921,24 +1641,42 @@ export function ProgressionHubModal({
                           <p className="mt-0.5 text-[11px] font-semibold text-[#5C3D24]">
                             {def.subtitle}
                           </p>
-                          <div className="mt-2 flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-bold text-[#6F5334]">
+                          <div className="mt-2 flex items-start justify-between gap-2">
+                            <span className="text-[10px] font-bold text-[#6F5334] pt-1">
                               {def.earnSourcesText}
                             </span>
-                            <button
-                              type="button"
-                              data-testid={`open-chest-btn-${chestType}`}
-                              disabled={owned <= 0 || isAdminTest}
-                              onClick={() => handleTriggerOpenChest(chestType)}
-                              className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border-2 border-[#26160C] px-3.5 text-xs font-black transition whitespace-nowrap ${
-                                owned > 0 && !isAdminTest
-                                  ? 'bg-[#F5B928] text-[#26160C] shadow-[0_2px_0_#26160C] hover:bg-[#FACC15] active:translate-y-[1px] cursor-pointer'
-                                  : 'bg-[#D5C29B] text-[#7A6345] opacity-70 cursor-not-allowed'
-                              }`}
-                            >
-                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Sandığı Aç</span>
-                            </button>
+                            <div className="flex flex-col items-end gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                data-testid={`open-chest-btn-${chestType}`}
+                                disabled={owned <= 0 || isAdminTest || chestAnimStage !== 'idle'}
+                                onClick={() => handleTriggerOpenChest(chestType)}
+                                className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3.5 text-xs font-black transition whitespace-nowrap ${
+                                  owned > 0 && !isAdminTest && chestAnimStage === 'idle'
+                                    ? 'bg-[#F5B928] text-[#26160C] shadow-[0_2px_0_#26160C] hover:bg-[#FACC15] active:translate-y-[1px] cursor-pointer'
+                                    : 'bg-[#D5C29B] text-[#7A6345] opacity-70 cursor-not-allowed'
+                                }`}
+                              >
+                                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Sandığı Aç</span>
+                              </button>
+                              {owned >= BULK_CHEST_MIN_COUNT && onOpenAllChests && (
+                                <button
+                                  type="button"
+                                  data-testid={`open-all-chest-btn-${chestType}`}
+                                  disabled={isAdminTest || chestAnimStage !== 'idle'}
+                                  onClick={() => handleTriggerOpenAllChests(chestType)}
+                                  className={`inline-flex min-h-[32px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3 text-[11px] font-black transition whitespace-nowrap ${
+                                    !isAdminTest && chestAnimStage === 'idle'
+                                      ? 'bg-[#2F6A4A] text-[#FEF3C7] shadow-[0_2px_0_#1A3D2A] hover:bg-[#3A7D58] active:translate-y-[1px] cursor-pointer'
+                                      : 'bg-[#B5C4BA] text-[#5B6B61] opacity-70 cursor-not-allowed'
+                                  }`}
+                                >
+                                  <Gift className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                  <span>Tümünü Aç ({owned})</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -967,6 +1705,129 @@ export function ProgressionHubModal({
                     </article>
                   );
                 })}
+
+                {/* Owned Premium Shop Chest Cards (Nadir Eşya & Haftalık Özel Sandık) */}
+                {crystalWallet &&
+                  (['rare_item', 'weekly_special'] as const).map((premiumType) => {
+                    const owned = crystalWallet.premiumChests[premiumType] ?? 0;
+                    if (owned <= 0) return null;
+                    const offer = SHOP_CHEST_OFFERS.find((o) => o.chestType === premiumType);
+                    const dropTable = PREMIUM_CHEST_DROP_TABLES[premiumType];
+                    return (
+                      <article
+                        key={premiumType}
+                        data-testid={`chest-card-${premiumType}`}
+                        className="rounded-2xl border-2 border-[#265D3F] bg-[#FAF0D7] p-3 shadow-[0_3px_0_#265D3F]"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 border-[#34D399]/60 bg-[#0F2924] p-1">
+                            <ShopChestArt chestType={premiumType} className="h-14 w-14" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <h4 className="text-sm font-extrabold text-[#2B1B10]">
+                                {offer?.name ?? (premiumType === 'rare_item' ? 'Nadir Eşya Sandığı' : 'Haftalık Özel Sandık')}
+                              </h4>
+                              <span
+                                data-testid={`chest-count-${premiumType}`}
+                                className="rounded-lg border border-[#26160C] bg-[#24593E] px-2 py-0.5 font-mono-num text-[11px] font-extrabold text-[#FDE68A]"
+                              >
+                                Eldeki: {owned}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] font-semibold text-[#5C3D24]">
+                              {offer?.subtitle ?? 'Yüksek değerli sihirli eşya ve ödüller içerir.'}
+                            </p>
+                            <div className="mt-2 flex items-start justify-end gap-2">
+                              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                                {onOpenPremiumChest && (
+                                  <button
+                                    type="button"
+                                    data-testid={`open-chest-btn-${premiumType}`}
+                                    disabled={owned <= 0 || isAdminTest || chestAnimStage !== 'idle'}
+                                    onClick={() => handleTriggerOpenPremiumChest(premiumType, false)}
+                                    className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3.5 text-xs font-black transition whitespace-nowrap ${
+                                      owned > 0 && !isAdminTest && chestAnimStage === 'idle'
+                                        ? 'bg-[#F5B928] text-[#26160C] shadow-[0_2px_0_#26160C] hover:bg-[#FACC15] active:translate-y-[1px] cursor-pointer'
+                                        : 'bg-[#D5C29B] text-[#7A6345] opacity-70 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Sandığı Aç</span>
+                                  </button>
+                                )}
+                                {owned >= BULK_CHEST_MIN_COUNT && onOpenAllPremiumChestsOfType && (
+                                  <button
+                                    type="button"
+                                    data-testid={`open-all-chest-btn-${premiumType}`}
+                                    disabled={isAdminTest || chestAnimStage !== 'idle'}
+                                    onClick={() => handleTriggerOpenPremiumChest(premiumType, true)}
+                                    className={`inline-flex min-h-[32px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3 text-[11px] font-black transition whitespace-nowrap ${
+                                      !isAdminTest && chestAnimStage === 'idle'
+                                        ? 'bg-[#2F6A4A] text-[#FEF3C7] shadow-[0_2px_0_#1A3D2A] hover:bg-[#3A7D58] active:translate-y-[1px] cursor-pointer'
+                                        : 'bg-[#B5C4BA] text-[#5B6B61] opacity-70 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    <Gift className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                    <span>Tümünü Aç ({owned})</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-2.5 rounded-xl border border-[#D4BC8B] bg-[#EFE0BC] px-2.5 py-2">
+                          <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#624324]">
+                            Şeffaf Ödül Olasılıkları (%100)
+                          </div>
+                          <div className="mt-1 space-y-1 text-[10.5px]">
+                            {dropTable.map((row) => (
+                              <div
+                                key={row.label}
+                                className="flex items-baseline justify-between gap-2 border-b border-[#DCC598]/70 pb-0.5"
+                              >
+                                <span className="font-bold text-[#3D2816]">{row.label}</span>
+                                <span className="font-mono-num font-black text-[#265D3F] shrink-0">
+                                  %{row.chancePercent}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+
+                {/* Global "Tüm Sandıkları Aç" when > 3 total chests span multiple chest types */}
+                {totalOwnedChests >= BULK_CHEST_MIN_COUNT &&
+                  chestTypesWithInventory > 1 &&
+                  onOpenAllChests && (
+                    <div className="rounded-2xl border-2 border-[#265D3F] bg-[#DFEFE2] p-2.5 flex items-center justify-between gap-2 shadow-[0_2px_0_#265D3F]">
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#193F2B]">
+                          Toplam {totalOwnedChests} Açılabilir Sandık
+                        </p>
+                        <p className="text-[10px] font-semibold text-[#2E5E44]">
+                          Her sandık kendi ödül oranıyla tek tek açılır.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="open-all-chests-global-btn"
+                        disabled={isAdminTest || chestAnimStage !== 'idle'}
+                        onClick={() => handleTriggerOpenAllChests(undefined)}
+                        className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#26160C] px-3.5 text-xs font-black transition whitespace-nowrap ${
+                          !isAdminTest && chestAnimStage === 'idle'
+                            ? 'bg-[#2F6A4A] text-[#FEF3C7] shadow-[0_2px_0_#1A3D2A] hover:bg-[#3A7D58] active:translate-y-[1px] cursor-pointer'
+                            : 'bg-[#B5C4BA] text-[#5B6B61] opacity-70 cursor-not-allowed'
+                        }`}
+                      >
+                        <Gift className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Tüm Sandıkları Aç</span>
+                      </button>
+                    </div>
+                  )}
               </div>
 
               {/* Per-Difficulty Level 5 / 10 / 15 / 20 Milestones */}
@@ -1089,71 +1950,386 @@ export function ProgressionHubModal({
         </div>
 
         {/* =============================================================== */}
-        {/* INTERACTIVE CHEST OPENING ANIMATION & REWARD REVEAL OVERLAY     */}
+        {/* UNLOCKED GHOST FULL DETAIL OVERLAY (REAL IN-GAME LEVEL INFO)    */}
         {/* =============================================================== */}
-        {chestAnimStage !== 'idle' && openingChestType && lastOutcome && (
-          <div
-            data-testid="chest-open-overlay"
-            className="absolute inset-0 z-30 flex items-center justify-center bg-[#140C07]/88 p-5 backdrop-blur-xs"
-          >
-            <div className="w-full max-w-[340px] rounded-3xl border-[3px] border-[#26160C] bg-gradient-to-b from-[#FAF0D7] to-[#E6CE9B] p-5 text-center shadow-[0_20px_50px_rgba(0,0,0,0.75)]">
-              <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#7A4E1E]">
-                {CHEST_DEFINITIONS[openingChestType].name}
-              </p>
-
-              {chestAnimStage === 'shaking' ? (
-                <div className="my-6 flex flex-col items-center">
-                  <div className="swamp-chest-shake">
-                    <TreasureChestArt type={openingChestType} opened={false} className="h-28 w-28" />
-                  </div>
-                  <p className="mt-4 font-display text-lg font-extrabold text-[#2B1B10]">
-                    Sandık Açılıyor...
-                  </p>
-                </div>
-              ) : (
-                <div data-testid="chest-reward-reveal" className="swamp-chest-reveal">
-                  <div className="my-3 flex flex-col items-center">
-                    <TreasureChestArt type={openingChestType} opened className="h-20 w-20" />
-
-                    {/* Revealed Reward Graphic */}
-                    <div className="mt-2 flex h-24 w-24 items-center justify-center rounded-2xl border-2 border-[#A67827] bg-[#FFF8E4] p-2 shadow-inner">
-                      {lastOutcome.itemAwarded ? (
-                        <ShopItemArt itemId={lastOutcome.itemAwarded.id} className="h-20 w-20" />
-                      ) : lastOutcome.collectionEntryAwarded ? (
-                        <SwampGhostSprite
-                          kind={lastOutcome.collectionEntryAwarded.kind}
-                          className="h-20 w-20"
-                          ariaLabel={lastOutcome.collectionEntryAwarded.name}
-                        />
-                      ) : (
-                        <ShopGoldCoinIcon className="h-16 w-16" />
+        {activeTab === 'collection' &&
+          selectedCollectionEntry &&
+          isCollectionEntryDiscovered(
+            progression,
+            selectedCollectionEntry,
+            'all'
+          ) && (() => {
+            const entry = selectedCollectionEntry;
+            const rec = progression.collection[entry.id];
+            const caught = rec?.caughtCount ?? 0;
+            const seen = rec?.encounteredCount ?? 0;
+            const hasGoldCrest = Boolean(rec?.goldCrestUnlocked);
+            return (
+              <div
+                data-testid="collection-detail-overlay"
+                className="absolute inset-0 z-25 flex items-center justify-center bg-[#140C07]/75 p-4 backdrop-blur-[2px]"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setSelectedCollectionEntry(null);
+                }}
+              >
+                <div className="w-full max-w-[330px] rounded-2xl border-[2.5px] border-[#26160C] bg-gradient-to-b from-[#FAF0D7] to-[#E9D19E] p-3.5 text-[#2B1B10] shadow-[0_18px_42px_rgba(0,0,0,0.7)]">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        data-testid="collection-detail-level"
+                        className={`rounded-md px-2 py-0.5 font-mono-num text-[10px] font-extrabold ${
+                          entry.isBoss
+                            ? 'bg-[#6F2D19] text-[#FDE68A]'
+                            : 'bg-[#2B4639] text-[#ECFDF5]'
+                        }`}
+                      >
+                        {entry.isBoss ? `Seviye ${entry.unlockLevel} · BOSS` : `Seviye ${entry.unlockLevel}`}
+                      </span>
+                      {hasGoldCrest && (
+                        <span className="inline-flex items-center gap-0.5 rounded-md border border-[#925E0A] bg-[#FDE047] px-1.5 py-0.5 text-[9.5px] font-black text-[#452605]">
+                          <Award className="h-3 w-3" aria-hidden="true" />
+                          Altın Rozet
+                        </span>
                       )}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="collection-detail-close-btn"
+                      onClick={() => setSelectedCollectionEntry(null)}
+                      aria-label="Hayalet detayını kapat"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#6B4423] bg-[#E5CCA0] text-[#2B1B10] hover:bg-[#F3DFB8] cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center gap-3">
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border-2 border-[#B89B67] bg-[#DFC797]/75 p-1">
+                      <SwampGhostSprite
+                        kind={entry.kind}
+                        className="h-14 w-14"
+                        ariaLabel={entry.name}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h4
+                        data-testid="collection-detail-name"
+                        className="font-display text-base font-extrabold text-[#2B1B10] leading-tight"
+                      >
+                        {entry.name}
+                      </h4>
+                      <p className="mt-0.5 text-[11px] font-bold text-[#5E4226]">{entry.tapHint}</p>
+                      <p className="mt-0.5 font-mono-num text-[10.5px] font-extrabold text-[#24593E]">
+                        {entry.isBoss
+                          ? caught > 0
+                            ? `Zafer: ${caught}`
+                            : 'Karşılaşıldı'
+                          : `Görüldü: ${seen} · Yakalandı: ${caught}`}
+                      </p>
                     </div>
                   </div>
 
-                  <h3
-                    data-testid="chest-reward-headline"
-                    className="font-display text-xl font-extrabold text-[#2B1B10]"
-                  >
-                    {lastOutcome.headline}
-                  </h3>
-                  <p className="mt-1 text-xs font-semibold text-[#5C3D24]">
-                    {lastOutcome.subtext}
-                  </p>
+                  <div className="mt-3 rounded-xl border border-[#C7AD7B] bg-[#FFF8E6]/85 px-3 py-2">
+                    <p
+                      data-testid="collection-detail-description"
+                      className="text-xs font-semibold leading-relaxed text-[#3E2916]"
+                    >
+                      {entry.description}
+                    </p>
+                  </div>
 
-                  <button
-                    type="button"
-                    data-testid="chest-reward-close-btn"
-                    onClick={handleCloseChestReveal}
-                    className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border-2 border-[#26160C] bg-[#F5B928] px-5 text-sm font-black text-[#26160C] shadow-[0_3px_0_#26160C] transition hover:bg-[#FACC15] active:translate-y-[1px] cursor-pointer"
-                  >
-                    Harika!
-                  </button>
+                  {onSelectProfileAvatar && (() => {
+                    const avatarId = makeCollectionAvatarId(entry.id);
+                    const isCurrentAvatar = activeProfileAvatar.id === avatarId;
+                    return (
+                      <button
+                        type="button"
+                        data-testid="collection-detail-select-avatar-btn"
+                        disabled={isCurrentAvatar}
+                        onClick={() => handleChooseProfileAvatar(avatarId, entry.name)}
+                        className={`mt-3 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border-2 px-3 text-xs font-black transition ${
+                          isCurrentAvatar
+                            ? 'border-[#2D5E40] bg-[#3B7A54] text-white cursor-default'
+                            : 'border-[#26160C] bg-[#6D28D9] text-[#FEF08A] shadow-[0_3px_0_#26160C] hover:bg-[#7C3AED] active:translate-y-[1px] cursor-pointer'
+                        }`}
+                      >
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          {isCurrentAvatar
+                            ? 'Aktif Profil Simgesi'
+                            : 'Profil Simgesi Yap'}
+                        </span>
+                      </button>
+                    );
+                  })()}
                 </div>
-              )}
+              </div>
+            );
+          })()}
+
+        {/* =============================================================== */}
+        {/* INTERACTIVE CHEST OPENING ANIMATION & REWARD REVEAL OVERLAY     */}
+        {/* =============================================================== */}
+        {chestAnimStage !== 'idle' &&
+          openingChestType &&
+          (lastOutcome || lastBulkOutcome || lastPremiumReveal) && (
+            <div
+              data-testid="chest-open-overlay"
+              className="absolute inset-0 z-30 flex items-center justify-center bg-[#140C07]/88 p-4 backdrop-blur-xs"
+            >
+              <div className="w-full max-w-[350px] max-h-[82dvh] overflow-y-auto rounded-3xl border-[3px] border-[#26160C] bg-gradient-to-b from-[#FAF0D7] to-[#E6CE9B] p-4 sm:p-5 text-center shadow-[0_20px_50px_rgba(0,0,0,0.75)]">
+                <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#7A4E1E]">
+                  {openingChestType === 'all'
+                    ? 'TÜM SANDIKLAR'
+                    : openingChestType === 'rare_item' || openingChestType === 'weekly_special'
+                    ? lastPremiumReveal?.chestLabel ?? 'ÖZEL SANDIK'
+                    : CHEST_DEFINITIONS[openingChestType].name}
+                </p>
+
+                {chestAnimStage === 'shaking' ? (
+                  <div className="my-6 flex flex-col items-center">
+                    <div className="swamp-chest-shake">
+                      {openingChestType === 'rare_item' || openingChestType === 'weekly_special' ? (
+                        <ShopChestArt chestType={openingChestType} className="h-28 w-28" />
+                      ) : (
+                        <TreasureChestArt
+                          type={openingChestType === 'all' ? 'gold' : openingChestType}
+                          opened={false}
+                          className="h-28 w-28"
+                        />
+                      )}
+                    </div>
+                    <p className="mt-4 font-display text-lg font-extrabold text-[#2B1B10]">
+                      {lastBulkOutcome
+                        ? `${lastBulkOutcome.openedCount} Sandık Açılıyor...`
+                        : 'Sandık Açılıyor...'}
+                    </p>
+                  </div>
+                ) : lastPremiumReveal ? (
+                  <div data-testid="chest-premium-reward-reveal" className="swamp-chest-reveal">
+                    <div className="my-2.5 flex flex-col items-center">
+                      <ShopChestArt
+                        chestType={
+                          openingChestType === 'weekly_special' ? 'weekly_special' : 'rare_item'
+                        }
+                        className="h-16 w-16"
+                      />
+                    </div>
+                    <h3
+                      data-testid="chest-reward-headline"
+                      className="font-display text-lg sm:text-xl font-extrabold text-[#2B1B10]"
+                    >
+                      {lastPremiumReveal.chestLabel} Açıldı!
+                    </h3>
+                    <p className="mt-1 text-[11px] font-semibold text-[#5C3D24]">
+                      {lastPremiumReveal.summary}
+                    </p>
+                    <div className="mt-3 space-y-2 text-left">
+                      {lastPremiumReveal.goldWon > 0 && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#C4A566] bg-[#FFF8E4] px-3 py-2">
+                          <div className="flex items-center gap-2">
+                            <ShopGoldCoinIcon className="h-6 w-6 shrink-0" />
+                            <span className="text-xs font-extrabold text-[#2B1B10]">
+                              Toplam Altın
+                            </span>
+                          </div>
+                          <span className="font-mono-num text-sm font-black text-[#9A5B06]">
+                            +{formatNumber(lastPremiumReveal.goldWon)}
+                          </span>
+                        </div>
+                      )}
+                      {lastPremiumReveal.crystalsWon > 0 && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#34D399]/60 bg-[#E6F8F1] px-3 py-2">
+                          <div className="flex items-center gap-2">
+                            <SwampCrystalIcon className="h-6 w-6 shrink-0" />
+                            <span className="text-xs font-extrabold text-[#064E3B]">
+                              Bataklık Kristali
+                            </span>
+                          </div>
+                          <span className="font-mono-num text-sm font-black text-[#047857]">
+                            +{formatNumber(lastPremiumReveal.crystalsWon)}
+                          </span>
+                        </div>
+                      )}
+                      {lastPremiumReveal.itemsWon.length > 0 && (
+                        <div className="rounded-xl border border-[#C4A566] bg-[#FFF8E4] p-2 space-y-1">
+                          {lastPremiumReveal.itemsWon.map((it) => (
+                            <div
+                              key={it.name}
+                              className="flex items-center justify-between gap-2 rounded-lg bg-[#F5E6C3]/80 px-2 py-1"
+                            >
+                              <span className="text-xs font-extrabold text-[#2B1B10] truncate">
+                                {it.name}
+                              </span>
+                              <span className="font-mono-num text-xs font-black text-[#24593E] shrink-0">
+                                x{it.count}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="chest-reward-close-btn"
+                      onClick={handleCloseChestReveal}
+                      className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border-2 border-[#26160C] bg-[#F5B928] px-5 text-sm font-black text-[#26160C] shadow-[0_3px_0_#26160C] transition hover:bg-[#FACC15] active:translate-y-[1px] cursor-pointer"
+                    >
+                      Harika!
+                    </button>
+                  </div>
+                ) : lastBulkOutcome ? (
+                  <div data-testid="chest-bulk-reward-reveal" className="swamp-chest-reveal">
+                    <div className="my-2.5 flex flex-col items-center">
+                      <TreasureChestArt
+                        type={
+                          openingChestType === 'all' ||
+                          openingChestType === 'rare_item' ||
+                          openingChestType === 'weekly_special'
+                            ? 'gold'
+                            : openingChestType
+                        }
+                        opened
+                        className="h-16 w-16"
+                      />
+                    </div>
+
+                    <h3
+                      data-testid="chest-reward-headline"
+                      className="font-display text-lg sm:text-xl font-extrabold text-[#2B1B10]"
+                    >
+                      {lastBulkOutcome.headline}
+                    </h3>
+                    <p className="mt-1 text-[11px] font-semibold text-[#5C3D24]">
+                      {lastBulkOutcome.subtext}
+                    </p>
+
+                    {/* Aggregated Bulk Rewards Breakdown */}
+                    <div className="mt-3 space-y-2 text-left">
+                      {lastBulkOutcome.totalGoldAwarded > 0 && (
+                        <div
+                          data-testid="bulk-reward-gold"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#C4A566] bg-[#FFF8E4] px-3 py-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            <ShopGoldCoinIcon className="h-6 w-6 shrink-0" />
+                            <span className="text-xs font-extrabold text-[#2B1B10]">
+                              Toplam Altın
+                            </span>
+                          </div>
+                          <span className="font-mono-num text-sm font-black text-[#9A5B06]">
+                            +{formatNumber(lastBulkOutcome.totalGoldAwarded)}
+                          </span>
+                        </div>
+                      )}
+
+                      {lastBulkOutcome.itemsAwarded.length > 0 && (
+                        <div
+                          data-testid="bulk-reward-items"
+                          className="rounded-xl border border-[#C4A566] bg-[#FFF8E4] p-2 space-y-1.5"
+                        >
+                          <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#7A4E1E] px-1">
+                            Kazanılan Eşyalar
+                          </div>
+                          {lastBulkOutcome.itemsAwarded.map(({ item, count }) => (
+                            <div
+                              key={item.id}
+                              className="flex items-center justify-between gap-2 rounded-lg bg-[#F5E6C3]/80 px-2 py-1"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <ShopItemArt itemId={item.id} className="h-7 w-7 shrink-0" />
+                                <span className="text-xs font-extrabold text-[#2B1B10] truncate">
+                                  {item.name}
+                                </span>
+                              </div>
+                              <span className="font-mono-num text-xs font-black text-[#24593E] shrink-0">
+                                x{count}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {lastBulkOutcome.collectionCrestsAwarded.length > 0 && (
+                        <div className="rounded-xl border border-[#C4A566] bg-[#FFF8E4] p-2 space-y-1">
+                          <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#7A4E1E] px-1">
+                            Altın Koleksiyon Rozetleri
+                          </div>
+                          {lastBulkOutcome.collectionCrestsAwarded.map((entry) => (
+                            <div
+                              key={entry.id}
+                              className="flex items-center gap-2 rounded-lg bg-[#F5E6C3]/80 px-2 py-1"
+                            >
+                              <SwampGhostSprite
+                                kind={entry.kind}
+                                className="h-7 w-7 shrink-0"
+                                ariaLabel={entry.name}
+                              />
+                              <span className="text-xs font-extrabold text-[#2B1B10] truncate">
+                                {entry.name}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid="chest-reward-close-btn"
+                      onClick={handleCloseChestReveal}
+                      className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border-2 border-[#26160C] bg-[#F5B928] px-5 text-sm font-black text-[#26160C] shadow-[0_3px_0_#26160C] transition hover:bg-[#FACC15] active:translate-y-[1px] cursor-pointer"
+                    >
+                      Harika!
+                    </button>
+                  </div>
+                ) : lastOutcome &&
+                  (openingChestType === 'normal' ||
+                    openingChestType === 'gold' ||
+                    openingChestType === 'special') ? (
+                  <div data-testid="chest-reward-reveal" className="swamp-chest-reveal">
+                    <div className="my-3 flex flex-col items-center">
+                      <TreasureChestArt type={openingChestType} opened className="h-20 w-20" />
+
+                      {/* Revealed Reward Graphic */}
+                      <div className="mt-2 flex h-24 w-24 items-center justify-center rounded-2xl border-2 border-[#A67827] bg-[#FFF8E4] p-2 shadow-inner">
+                        {lastOutcome.itemAwarded ? (
+                          <ShopItemArt itemId={lastOutcome.itemAwarded.id} className="h-20 w-20" />
+                        ) : lastOutcome.collectionEntryAwarded ? (
+                          <SwampGhostSprite
+                            kind={lastOutcome.collectionEntryAwarded.kind}
+                            className="h-20 w-20"
+                            ariaLabel={lastOutcome.collectionEntryAwarded.name}
+                          />
+                        ) : (
+                          <ShopGoldCoinIcon className="h-16 w-16" />
+                        )}
+                      </div>
+                    </div>
+
+                    <h3
+                      data-testid="chest-reward-headline"
+                      className="font-display text-xl font-extrabold text-[#2B1B10]"
+                    >
+                      {lastOutcome.headline}
+                    </h3>
+                    <p className="mt-1 text-xs font-semibold text-[#5C3D24]">
+                      {lastOutcome.subtext}
+                    </p>
+
+                    <button
+                      type="button"
+                      data-testid="chest-reward-close-btn"
+                      onClick={handleCloseChestReveal}
+                      className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border-2 border-[#26160C] bg-[#F5B928] px-5 text-sm font-black text-[#26160C] shadow-[0_3px_0_#26160C] transition hover:bg-[#FACC15] active:translate-y-[1px] cursor-pointer"
+                    >
+                      Harika!
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </div>
-          </div>
-        )}
+          )}
       </div>
     </div>
   );

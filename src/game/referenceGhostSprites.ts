@@ -1,3 +1,4 @@
+import { resolvePublicAssetUrl } from './difficultyIntroCinematic';
 import type { GhostKind } from './types';
 
 export type CoreReferenceGhostKind =
@@ -300,34 +301,45 @@ export function computeReferenceSpriteDrawRect(
 
 interface CachedSpriteEntry {
   image: HTMLImageElement;
-  /** Lazily generated once-per-species offscreen horizontally mirrored bitmap (zero per-frame allocations) */
-  mirroredCanvas: HTMLCanvasElement | null;
   loaded: boolean;
   failed: boolean;
+  candidateIndex: number;
   retries: number;
+  lastAttemptMs: number;
 }
 
+const SPRITE_RETRY_COOLDOWN_MS = 3000;
 const spriteCache = new Map<CoreReferenceGhostKind, CachedSpriteEntry>();
 
-function buildMirroredSpriteCanvas(image: HTMLImageElement): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  const w = image.naturalWidth;
-  const h = image.naturalHeight;
-  if (w <= 0 || h <= 0) return null;
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.imageSmoothingEnabled = true;
-    ctx.translate(w, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(image, 0, 0, w, h);
-    return canvas;
-  } catch {
-    return null;
+/**
+ * Resolves the primary runtime URL for a core reference ghost sprite, honoring Vite's
+ * BASE_URL for Google AI Studio previews, production subpath builds, and Capacitor Android APKs.
+ */
+export function getGhostSpriteUrl(kind: GhostKind, baseUrl?: string): string | null {
+  const spec = getReferenceGhostSpriteSpec(kind);
+  if (!spec) return null;
+  return resolvePublicAssetUrl(spec.url, baseUrl);
+}
+
+/**
+ * Returns deduplicated candidate URLs to load a core ghost PNG across root, subpath, and relative WebViews.
+ */
+export function getGhostSpriteCandidateUrls(
+  kind: CoreReferenceGhostKind,
+  baseUrl?: string
+): readonly string[] {
+  const spec = REFERENCE_GHOST_SPRITES[kind];
+  const cleanRel = spec.url.replace(/^\/+/, '');
+  const primary = resolvePublicAssetUrl(spec.url, baseUrl);
+  const candidates = [primary, `./${cleanRel}`, spec.url];
+  const unique: string[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const u = candidates[i];
+    if (u && !unique.includes(u)) {
+      unique.push(u);
+    }
   }
+  return unique;
 }
 
 function loadImageIntoEntry(
@@ -335,21 +347,34 @@ function loadImageIntoEntry(
   entry: CachedSpriteEntry,
   bustCache = false
 ): void {
+  const candidates = getGhostSpriteCandidateUrls(spec.kind);
+  const urlIndex = Math.max(0, Math.min(candidates.length - 1, entry.candidateIndex));
+  const targetUrl = candidates[urlIndex] ?? spec.url;
+
   const img = new Image();
   img.decoding = 'async';
   entry.image = img;
-  entry.mirroredCanvas = null;
   entry.loaded = false;
   entry.failed = false;
+  entry.lastAttemptMs = Date.now();
+
   img.onload = () => {
+    if (entry.image !== img) return;
     entry.loaded = img.naturalWidth > 0 && img.naturalHeight > 0;
     entry.failed = !entry.loaded;
-    entry.mirroredCanvas = null;
   };
   img.onerror = () => {
+    if (entry.image !== img) return;
+    // Automatically try the next candidate URL (e.g. relative ./assets/... fallback) before marking failed
+    if (entry.candidateIndex + 1 < candidates.length) {
+      entry.candidateIndex += 1;
+      loadImageIntoEntry(spec, entry, false);
+      return;
+    }
     entry.failed = true;
   };
-  img.src = bustCache ? `${spec.url}?retry=${entry.retries}` : spec.url;
+
+  img.src = bustCache ? `${targetUrl}?retry=${entry.retries}` : targetUrl;
   if (img.complete && img.naturalWidth > 0) {
     entry.loaded = true;
     entry.failed = false;
@@ -362,9 +387,15 @@ function ensureCachedSprite(kind: CoreReferenceGhostKind): CachedSpriteEntry | n
   }
   const existing = spriteCache.get(kind);
   if (existing) {
-    if (existing.failed && existing.retries < 2) {
-      existing.retries += 1;
-      loadImageIntoEntry(REFERENCE_GHOST_SPRITES[kind], existing, true);
+    if (existing.failed) {
+      const now = Date.now();
+      const canQuickRetry = existing.retries < 2;
+      const canCooldownRetry = now - existing.lastAttemptMs >= SPRITE_RETRY_COOLDOWN_MS;
+      if (canQuickRetry || canCooldownRetry) {
+        existing.retries += 1;
+        existing.candidateIndex = 0;
+        loadImageIntoEntry(REFERENCE_GHOST_SPRITES[kind], existing, true);
+      }
     }
     return existing;
   }
@@ -372,10 +403,11 @@ function ensureCachedSprite(kind: CoreReferenceGhostKind): CachedSpriteEntry | n
   const spec = REFERENCE_GHOST_SPRITES[kind];
   const entry: CachedSpriteEntry = {
     image: new Image(),
-    mirroredCanvas: null,
     loaded: false,
     failed: false,
+    candidateIndex: 0,
     retries: 0,
+    lastAttemptMs: 0,
   };
   loadImageIntoEntry(spec, entry, false);
   spriteCache.set(kind, entry);
@@ -395,20 +427,22 @@ export function preloadReferenceGhostSprites(): void {
 
 export interface LoadedReferenceGhostSprite {
   image: HTMLImageElement;
-  /** Exact source to pass to ctx.drawImage (pre-cached mirrored offscreen canvas when mirrored=true) */
+  /** Exact source to pass to ctx.drawImage */
   drawSource: CanvasImageSource;
-  /** True when drawSource is already horizontally flipped (no runtime ctx.scale(-1, 1) needed) */
+  /** True when drawSource is already horizontally flipped (false = draw directly with ctx.scale(-1, 1)) */
   isPreMirrored: boolean;
   spec: ReferenceGhostSpriteSpec;
 }
 
 /**
- * Returns the loaded sprite source for a core reference ghost species (normal or cached horizontal mirror),
+ * Returns the loaded sprite source for a core reference ghost species,
  * or null if the species is still loading.
+ * Uses direct HTMLImageElement rendering (with live ctx.scale(-1, 1) for mirrored ghosts)
+ * so Android WebView / mobile Chrome async image decode can never cache a blank offscreen canvas.
  */
 export function getLoadedReferenceGhostImage(
   kind: GhostKind,
-  mirrored = false
+  _mirrored = false
 ): LoadedReferenceGhostSprite | null {
   if (!isCoreReferenceGhostKind(kind)) return null;
   const entry = ensureCachedSprite(kind);
@@ -416,20 +450,8 @@ export function getLoadedReferenceGhostImage(
   if (!entry.loaded && entry.image.complete && entry.image.naturalWidth > 0) {
     entry.loaded = true;
   }
-  if (!entry.loaded) return null;
-
-  if (mirrored) {
-    if (!entry.mirroredCanvas) {
-      entry.mirroredCanvas = buildMirroredSpriteCanvas(entry.image);
-    }
-    if (entry.mirroredCanvas) {
-      return {
-        image: entry.image,
-        drawSource: entry.mirroredCanvas,
-        isPreMirrored: true,
-        spec: REFERENCE_GHOST_SPRITES[kind],
-      };
-    }
+  if (!entry.loaded || entry.image.naturalWidth <= 0 || entry.image.naturalHeight <= 0) {
+    return null;
   }
 
   return {
@@ -438,4 +460,26 @@ export function getLoadedReferenceGhostImage(
     isPreMirrored: false,
     spec: REFERENCE_GHOST_SPRITES[kind],
   };
+}
+
+export function getReferenceGhostSpriteLoadSummary(): Record<
+  CoreReferenceGhostKind,
+  { loaded: boolean; failed: boolean; naturalWidth: number; naturalHeight: number; src: string }
+> {
+  const out = {} as Record<
+    CoreReferenceGhostKind,
+    { loaded: boolean; failed: boolean; naturalWidth: number; naturalHeight: number; src: string }
+  >;
+  for (let i = 0; i < CORE_REFERENCE_GHOST_KINDS.length; i++) {
+    const k = CORE_REFERENCE_GHOST_KINDS[i];
+    const entry = spriteCache.get(k);
+    out[k] = {
+      loaded: Boolean(entry?.loaded),
+      failed: Boolean(entry?.failed),
+      naturalWidth: entry?.image?.naturalWidth ?? 0,
+      naturalHeight: entry?.image?.naturalHeight ?? 0,
+      src: entry?.image?.currentSrc || entry?.image?.src || '',
+    };
+  }
+  return out;
 }

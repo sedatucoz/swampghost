@@ -62,6 +62,11 @@ import {
   resolveDifficultyId,
 } from './difficulty';
 import {
+  getCatalogHelperStage,
+  getDragonEvolutionStage,
+  isCatalogHelperId,
+} from './economyConfig';
+import {
   createGhostFacingBalancer,
   pickBalancedGhostMirrored,
   resetGhostFacingBalancer,
@@ -73,12 +78,22 @@ import {
   type RearSpawnZone,
   resetSpawnZoneBalancer,
 } from './spawnZones';
+import { getLevelItemGiftForLevel } from './levelItemGifts';
 import {
   advanceHelperValidTapCounter,
+  advanceMachinistTapSupport,
   buildHelperCompanionHudInfo,
   consumeHelperAutoCatch,
+  consumeMachinistTapSupport,
+  consumeTimedHelperAttack,
   createHelperCompanionState,
+  getHelperCatalogSpec,
+  HELPER_VISUAL_THEMES,
+  PHOENIX_HELPER_ID,
+  pushHelperAttackBeamFx,
   resetHelperCompanionForLevel,
+  stepHelperAttackFx,
+  stepTimedHelperCooldown,
   syncHelperCompanionConfig,
 } from './helperCompanion';
 import {
@@ -105,6 +120,7 @@ import {
   SPECIAL_RARE_UNLOCK_LEVEL,
 } from './rewards';
 import { PALETTE } from './palette';
+import { getConsolidatedTipForNotice } from './playerSystems';
 import {
   createSwampDeformationMesh,
   emitSwampDispersionPulse,
@@ -287,8 +303,9 @@ function applyEscapedGhostAndQuota(
     return { lifeLost: false, triggeredGameOver: false };
   }
 
-  // Quota completed: deduct exact 1 life
+  // Quota completed: deduct exact 1 life and trigger subtle HUD heart pulse once
   state.lives = Math.max(0, state.lives - 1);
+  state.lifeLossTick += 1;
 
   if (state.lives <= 0) {
     // 3rd life lost: trigger Game Over once (summary records the completed quota before resetting live counter)
@@ -332,14 +349,9 @@ function registerGhostMiss(
     return { missed: false, triggeredGameOver: false };
   }
 
-  // Bataklık Kalkanı: blocks at most 1 ghost escape during its 5s window, then immediately deactivates
-  if (
-    state.abilities.shieldRemaining > 0 &&
-    state.abilities.shieldBlocksRemaining > 0
-  ) {
+  // Bataklık Kalkanı: while active (5s), blocks ALL escaped ghosts from incrementing escape quota
+  if (state.abilities.shieldRemaining > 0) {
     ghost.missHandled = true;
-    state.abilities.shieldBlocksRemaining = 0;
-    state.abilities.shieldRemaining = 0;
     state.abilities.shieldBlockFlashTimer = 0.6;
     const sp = state.spawnPoints.find((s) => s.id === ghost.spawnId);
     const fxX = sp ? sp.x + (ghost.dodgeOffsetX ?? 0) : state.width * 0.5;
@@ -380,6 +392,18 @@ function registerBossAttack(
     inLevelTransition ||
     state.abilities.lanternRemaining > 0
   ) {
+    return { attacked: false, triggeredGameOver: false };
+  }
+
+  // Bataklık Kalkanı: while active, blocks Boss lunge attacks from incrementing escape quota or deducting lives
+  if (state.abilities.shieldRemaining > 0) {
+    state.abilities.shieldBlockFlashTimer = 0.6;
+    if (spawn) {
+      const fxX = spawn.x;
+      const fxY = Math.max(96, spawn.y - 48 * spawn.scale);
+      emitRipple(state, fxX, fxY, 16 * spawn.scale, 96 * spawn.scale, 0.48, '#4ADE80', 'pop');
+      emitFloatingText(state, fxX, Math.max(82, fxY - 22), 'KALKAN ENGELLEDİ!', '#86EFAC');
+    }
     return { attacked: false, triggeredGameOver: false };
   }
 
@@ -500,7 +524,7 @@ function buildGhostUnlockMessage(level: UnlockIntroLevel, kind: UnlockIntroGhost
     return `Şişman Hayalet sahnede! ${hits} dokunuşla yok olur. Biraz dayanıklı, belli ki hayalet mutfağını seviyor!`;
   }
   if (level === 11) {
-    return 'Bilgin Hayalet sahnede! Normal hayaletlerden daha fazla EXP kazandırır. Onu yakalamak sadece puan değil, biraz da bilgi kazandırır!';
+    return 'Bilgin Hayalet sahnede! Normal hayaletlerden daha fazla Puan kazandırır. Onu yakalamak sadece puan değil, biraz da bilgi kazandırır!';
   }
   if (level === 12) {
     return 'Korkunç Hayalet ortaya çıktı! İki dokunuşta yok olur. İlk dokunuşta size saldırmaya çalışır, ikinci dokunuşta onu yakalayabilirsiniz. Korkutucu görünse de kontrol sizde!';
@@ -568,7 +592,7 @@ export const EARLY_GHOST_INTROS: Readonly<
     kind: 'scholar',
     badge: 'SEVİYE 11 · YENİ HAYALET',
     title: 'Seviye 11 – Bilgin Hayalet',
-    flavor: 'Bilgin Hayalet sahnede! Normal hayaletlerden daha fazla EXP kazandırır. Onu yakalamak sadece puan değil, biraz da bilgi kazandırır!',
+    flavor: 'Bilgin Hayalet sahnede! Normal hayaletlerden daha fazla Puan kazandırır. Onu yakalamak sadece puan değil, biraz da bilgi kazandırır!',
     poolNote: '2. Hayalet Grubu başladı! Seviye 11’de yalnızca Bilgin Hayalet ortaya çıkar.',
   },
   12: {
@@ -774,7 +798,7 @@ function isCharacterSpawnEligibleAtLevel(
 
 const LEVEL_START_FLAVOR_MESSAGES: Readonly<Record<number, string>> = {
   6: 'Bataklık hızlanıyor! İlk 5 hayalet birlikte geliyor, temponu koru.',
-  7: 'Sular kabarıyor! Combonu yükselt ve EXP barını hızla doldur.',
+  7: 'Sular kabarıyor! Combonu yükselt ve Puan barını hızla doldur.',
   8: 'Derin akıntı başladı! Çoklu hayaletlere karşı reflekslerini keskin tut.',
   9: 'Seviye 10 Boss kapıda! Rare Ghost Boss öncesi son hazırlık seviyesi.',
   16: 'Tüm 2. grup hayaletler aktif! Hızlı ol, altın ve can düşüşlerini kaçırma.',
@@ -835,8 +859,8 @@ function buildLevelStartNotice(
       : 'SEVİYE BAŞLADI',
     title: `SEVİYE ${level}`,
     message: customFlavor
-      ? `${customFlavor} · Hedef: ${cfg.requiredXp.toLocaleString('tr-TR')} EXP`
-      : `${cfg.tierTitle} · Hedef: ${cfg.requiredXp.toLocaleString('tr-TR')} EXP`,
+      ? `${customFlavor} · Hedef: ${cfg.requiredXp.toLocaleString('tr-TR')} Puan`
+      : `${cfg.tierTitle} · Hedef: ${cfg.requiredXp.toLocaleString('tr-TR')} Puan`,
     requiredXp: cfg.requiredXp,
     durationSec: LEVEL_START_NOTICE_DURATION,
   };
@@ -867,6 +891,12 @@ function buildGhostUnlockNotice(
     ghostKind: introMeta.kind,
     requiredHits: def.requiredHits,
     poolNote: introMeta.poolNote,
+    tipText:
+      getConsolidatedTipForNotice({
+        level,
+        ghostKind: introMeta.kind,
+        isBoss: false,
+      }) ?? undefined,
     requiredXp: getLevelRequiredXp(level, state.difficulty),
     durationSec,
   };
@@ -905,6 +935,7 @@ function buildLevel6AllGhostsNotice(
     message:
       'Artık bütün hayaletler sahnede! Küçüğünden hızlısına, uzunundan şişmanına… Hepsi bir arada! Parmaklarınızı ısıtın, işler karışıyor!',
     poolNote: 'İlk 5 hayaletin tamamı mevcut kurallara göre birlikte ortaya çıkabilir.',
+    tipText: getConsolidatedTipForNotice({ level: 6, isBoss: false }) ?? undefined,
     groupGhosts,
     requiredXp: getLevelRequiredXp(6, state.difficulty),
     durationSec: LEVEL_6_ALL_GHOSTS_DURATION,
@@ -949,6 +980,13 @@ function buildBossIntroNotice(
     bossHp: bossCfg.maxHp,
     requiredHits: bossCfg.maxHp,
     bossAttackWarning: 'Her saldırı kaçan hayalet sayacını +1 artırır!',
+    tipText:
+      getConsolidatedTipForNotice({
+        level,
+        ghostKind: bossCfg.kind,
+        isBoss: true,
+        bossMaxHp: bossCfg.maxHp,
+      }) ?? undefined,
     durationSec: BOSS_INTRO_DURATION,
   };
 }
@@ -1304,6 +1342,7 @@ export function createInitialState(
     height: safeH,
     swampHorizonRatio: getSwampHorizonRatio(safeW, safeH),
     elapsedTime: 0,
+    levelPlayElapsedSec: 0,
     level: 1,
     levelCaught: 0,
     levelXp: 0,
@@ -1320,6 +1359,7 @@ export function createInitialState(
     levelDuration: level1.timeLimitSeconds,
     timeRemaining: level1.timeLimitSeconds,
     levelTransitionTimer: 0,
+    levelCompleteRetreatTimer: 0,
     levelTransitionInfo: null,
     newGhostUnlockTimer: 0,
     newGhostUnlockInfo: null,
@@ -1343,6 +1383,7 @@ export function createInitialState(
     coinGainTick: 0,
     lastCoinGain: 0,
     lifeGainTick: 0,
+    lifeLossTick: 0,
     lives: STARTING_RUN_LIVES,
     maxLives: STARTING_RUN_LIVES,
     maxEscapedGhosts: getMaxEscapedGhosts(difficulty),
@@ -1412,6 +1453,8 @@ export function createInitialState(
     equippedEffectId: null,
     effectsEnabled: true,
     cosmeticEffects: createCosmeticEffectsRuntime(),
+    itemIntroSurgeActive: false,
+    activeItemDemo: null,
     summary: null,
   };
 
@@ -1581,13 +1624,20 @@ export function setGameDifficulty(state: GameState, difficulty: DifficultyId): b
 export function setActiveHelperCompanion(
   state: GameState,
   helperId: string | null,
-  level = 1
+  level = 1,
+  enabled?: boolean,
+  quotaStatus?: {
+    readonly phoenixQuotaExhausted?: boolean;
+    readonly phoenixQuotaRemainingSec?: number;
+  }
 ): boolean {
   return syncHelperCompanionConfig(
     state.helperCompanion,
     helperId,
     level,
-    state.difficulty
+    state.difficulty,
+    enabled,
+    quotaStatus
   );
 }
 
@@ -1631,7 +1681,8 @@ export function startGame(
   rng: () => number = Math.random,
   startLevel = 1,
   difficultyOverride?: DifficultyId,
-  isAdminTest = false
+  isAdminTest = false,
+  initialLivesOverride?: number
 ): void {
   if (difficultyOverride !== undefined) {
     state.difficulty = resolveDifficultyId(difficultyOverride);
@@ -1661,6 +1712,7 @@ export function startGame(
   state.reviveUsedInSession = false;
   state.reviveCount = 0;
   state.elapsedTime = 0;
+  state.levelPlayElapsedSec = 0;
   state.level = cfg.level;
   state.levelCaught = 0;
   state.levelXp = 0;
@@ -1676,6 +1728,7 @@ export function startGame(
   state.levelDuration = levelDuration;
   state.timeRemaining = levelDuration;
   state.levelTransitionTimer = 0;
+  state.levelCompleteRetreatTimer = 0;
   state.levelTransitionInfo = null;
   state.newGhostUnlockTimer = 0;
   state.newGhostUnlockInfo = null;
@@ -1697,8 +1750,14 @@ export function startGame(
   state.coinGainTick = 0;
   state.lastCoinGain = 0;
   state.lifeGainTick = 0;
-  state.lives = STARTING_RUN_LIVES;
-  state.maxLives = STARTING_RUN_LIVES;
+  state.lifeLossTick = 0;
+  const preservedMaxLives = Math.max(STARTING_RUN_LIVES, state.maxLives);
+  const resolvedStartLives =
+    initialLivesOverride !== undefined && Number.isFinite(initialLivesOverride)
+      ? Math.max(1, Math.min(preservedMaxLives, Math.floor(initialLivesOverride)))
+      : preservedMaxLives;
+  state.lives = resolvedStartLives;
+  state.maxLives = preservedMaxLives;
   state.newGhostCounts = createEmptyNewGhostCounts();
   state.caughtCount = 0;
   state.missedCount = 0;
@@ -1724,6 +1783,8 @@ export function startGame(
   state.comboPulseTier = 0;
   resetHelperCompanionForLevel(state.helperCompanion, state.difficulty);
   state.abilities = createInitialAbilityRuntimeState();
+  state.itemIntroSurgeActive = false;
+  state.activeItemDemo = null;
   state.summary = null;
   clearPools(state);
   resetSwampDeformationMesh(
@@ -1762,6 +1823,7 @@ export function returnToTitle(state: GameState): void {
   state.phase = 'title';
   state.isAdminTest = false;
   state.adminSpeedMultiplier = 1;
+  state.levelPlayElapsedSec = 0;
   state.level = 1;
   state.levelCaught = 0;
   state.levelXp = 0;
@@ -1777,6 +1839,7 @@ export function returnToTitle(state: GameState): void {
   state.levelDuration = level1.timeLimitSeconds;
   state.timeRemaining = level1.timeLimitSeconds;
   state.levelTransitionTimer = 0;
+  state.levelCompleteRetreatTimer = 0;
   state.levelTransitionInfo = null;
   state.newGhostUnlockTimer = 0;
   state.newGhostUnlockInfo = null;
@@ -1797,12 +1860,14 @@ export function returnToTitle(state: GameState): void {
   state.coinGainTick = 0;
   state.lastCoinGain = 0;
   state.lifeGainTick = 0;
+  state.lifeLossTick = 0;
   state.drops = [];
   state.gameOverReason = null;
   state.reviveUsedInSession = false;
   state.reviveCount = 0;
-  state.lives = STARTING_RUN_LIVES;
-  state.maxLives = STARTING_RUN_LIVES;
+  const titleMaxLives = Math.max(STARTING_RUN_LIVES, state.maxLives);
+  state.lives = titleMaxLives;
+  state.maxLives = titleMaxLives;
   state.missedCount = 0;
   state.maxEscapedGhosts = getMaxEscapedGhosts(state.difficulty);
   state.newGhostCounts = createEmptyNewGhostCounts();
@@ -1818,6 +1883,8 @@ export function returnToTitle(state: GameState): void {
   state.comboPulse = 0;
   state.comboPulseTier = 0;
   resetHelperCompanionForLevel(state.helperCompanion, state.difficulty);
+  state.itemIntroSurgeActive = false;
+  state.activeItemDemo = null;
   state.summary = null;
   state.spawnCooldown = 0.25;
   clearPools(state);
@@ -2154,12 +2221,125 @@ export function adminForceGhostEscape(
 }
 
 /**
- * Admin-only life state helper: sets active lives to 1, 2, or 3 so the strict
- * 3-heart life pickup rule (1/3 -> 2/3, 2/3 -> 3/3, 3/3 -> silent no-op) can be tested live.
+ * Applies the player's authoritative permanent max-life capacity (3 + purchased +1 Can packs).
+ * NEVER auto-refills or resets current lives during an active run unless `syncCurrentLives` is explicitly true.
+ */
+export function setPermanentMaxLives(
+  state: GameState,
+  targetMaxLives: number,
+  options?: { readonly syncCurrentLives?: boolean }
+): number {
+  const clampedMax = Math.max(
+    STARTING_RUN_LIVES,
+    Math.min(12, Math.floor(Number(targetMaxLives) || STARTING_RUN_LIVES))
+  );
+  state.maxLives = clampedMax;
+  if (options?.syncCurrentLives || state.phase === 'title') {
+    state.lives = clampedMax;
+  } else if (state.lives > clampedMax) {
+    state.lives = clampedMax;
+  }
+  return clampedMax;
+}
+
+/**
+ * Grants current life points strictly from allowed sources (chest, ghost life drop,
+ * or direct shop/revive life purchase). Respects `state.maxLives` and never overflows.
+ */
+export function grantCurrentLives(
+  state: GameState,
+  amount: number,
+  _source: 'chest' | 'ghost_drop' | 'shop_purchase'
+): number {
+  const safeAdd = Math.max(0, Math.floor(Number(amount) || 0));
+  if (safeAdd <= 0) return 0;
+  const maxLivesCap = Math.max(STARTING_RUN_LIVES, state.maxLives);
+  const before = Math.max(0, Math.min(maxLivesCap, Math.floor(state.lives)));
+  const after = Math.min(maxLivesCap, before + safeAdd);
+  const added = after - before;
+  if (added > 0) {
+    state.lives = after;
+    state.lifeGainTick += 1;
+  }
+  return added;
+}
+
+export interface AutoCollectDropsSummary {
+  readonly collectedGoldCoins: number;
+  readonly collectedGoldDrops: number;
+  readonly restoredLives: number;
+  readonly clearedDrops: number;
+}
+
+/**
+ * Automatically and idempotently collects all remaining active (uncollected & non-expired)
+ * floor Gold & Life drops when a level (or Boss level) completes, then clears all floor drops
+ * and cancels their timers cleanly. Strictly prevents duplicate grants via `state.collectedDropIds`.
+ */
+export function autoCollectRemainingDropsOnLevelComplete(
+  state: GameState
+): AutoCollectDropsSummary {
+  if (!state.drops || state.drops.length === 0) {
+    return {
+      collectedGoldCoins: 0,
+      collectedGoldDrops: 0,
+      restoredLives: 0,
+      clearedDrops: 0,
+    };
+  }
+
+  let collectedGoldCoins = 0;
+  let collectedGoldDrops = 0;
+  let restoredLives = 0;
+  const totalDrops = state.drops.length;
+  const maxLivesCap = Math.max(STARTING_RUN_LIVES, state.maxLives);
+
+  for (let i = 0; i < state.drops.length; i++) {
+    const drop = state.drops[i];
+    if (
+      drop.collected ||
+      drop.age >= drop.maxLife ||
+      state.collectedDropIds.has(drop.id)
+    ) {
+      continue;
+    }
+
+    drop.collected = true;
+    drop.collectAnim = 1;
+    state.collectedDropIds.add(drop.id);
+
+    if (drop.kind === 'gold') {
+      collectGoldDropAtomically(state, drop, true);
+      collectedGoldCoins += drop.amount;
+      collectedGoldDrops += 1;
+    } else if (drop.kind === 'life') {
+      if (state.lives < maxLivesCap) {
+        state.lives = Math.min(maxLivesCap, state.lives + 1);
+        state.lifeGainTick += 1;
+        restoredLives += 1;
+        emitRipple(state, drop.x, drop.y, 12, 56, 0.44, '#FB7185', 'pop');
+        emitFloatingText(state, drop.x, Math.max(76, drop.y - 24), '+1 CAN!', '#FDA4AF');
+      }
+    }
+  }
+
+  // Clear all floor drops & retire any remaining drop timers cleanly
+  state.drops = [];
+
+  return {
+    collectedGoldCoins,
+    collectedGoldDrops,
+    restoredLives,
+    clearedDrops: totalDrops,
+  };
+}
+
+/**
+ * Admin-only life state helper: sets active lives cleanly up to current `state.maxLives`.
  */
 export function adminSetLives(state: GameState, targetLives: number): boolean {
   if (!state.isAdminTest) return false;
-  const maxLivesCap = Math.min(STARTING_RUN_LIVES, Math.max(1, state.maxLives));
+  const maxLivesCap = Math.max(STARTING_RUN_LIVES, state.maxLives);
   const clamped = Math.max(1, Math.min(maxLivesCap, Math.floor(targetLives)));
   state.lives = clamped;
   return true;
@@ -2240,6 +2420,8 @@ export function reviveFromGameOver(
  */
 function advanceToNextLevel(state: GameState, carryXp = 0): number {
   const completedLevel = state.level;
+  // Auto-collect all remaining active floor gold & life drops strictly once BEFORE finalizing level stats
+  autoCollectRemainingDropsOnLevelComplete(state);
   if (!isBossLevel(completedLevel)) {
     state.lastCompletedLevelStats = {
       completionId: `${state.runCounter}:L${completedLevel}:${++state.levelCompletionSeq}`,
@@ -2276,6 +2458,7 @@ function advanceToNextLevel(state: GameState, carryXp = 0): number {
     ? getBossConfig(nextCfg.level).timeLimitSeconds
     : nextCfg.timeLimitSeconds;
   state.level = nextCfg.level;
+  state.levelPlayElapsedSec = 0;
   state.levelCaught = 0;
   state.levelXp = remainingCarry;
   state.levelRequiredXp = nextCfg.requiredXp;
@@ -2292,6 +2475,9 @@ function advanceToNextLevel(state: GameState, carryXp = 0): number {
   state.bossDefeatInfo = null;
   resetHelperCompanionForLevel(state.helperCompanion, state.difficulty);
   state.abilities = createInitialAbilityRuntimeState();
+  state.itemIntroSurgeActive = false;
+  state.activeItemDemo = null;
+  state.levelCompleteRetreatTimer = 0;
   state.levelTransitionTimer = LEVEL_TRANSITION_DURATION;
   state.levelTransitionInfo = {
     completedLevel,
@@ -2354,6 +2540,48 @@ function advanceToNextLevel(state: GameState, carryXp = 0): number {
   }
 
   return nextCfg.level;
+}
+
+/**
+ * Initiates the 2-second Level-End Ghost Retreat animation right before LevelCompleteModal opens.
+ * - Locks gameplay inputs & stops all ghost spawns for `durationSec` (default 2.0s).
+ * - Smoothly retreats/sinks every living ghost from its exact current position/emergeProgress.
+ * - Retreating ghosts grant 0 XP/gold/rewards and NEVER increment missedCount.
+ * - Clears any leftover ghosts cleanly when the retreat window completes.
+ */
+export function enterLevelCompleteRetreat(
+  state: GameState,
+  durationSec = 2.0
+): void {
+  const safeDuration = Math.max(0.25, durationSec);
+  state.levelCompleteRetreatTimer = safeDuration;
+  state.levelTransitionTimer = 0;
+  state.levelTransitionInfo = null;
+  state.itemIntroSurgeActive = false;
+  state.activeItemDemo = null;
+
+  for (let i = 0; i < state.ghosts.length; i++) {
+    const g = state.ghosts[i];
+    if (g.lifecycle === 'dying') continue;
+    g.noMissPenalty = true;
+    g.helperFreezeTimer = 0;
+    g.helperSlowTimer = 0;
+    g.helperStunTimer = 0;
+    if (g.movementMode === 'approach' && g.approach && !g.isBoss) {
+      g.approach.approachStage = 'retreating';
+      g.approach.retreatTimer = 0;
+      g.approach.retreatDuration = Math.max(0.65, Math.min(1.45, safeDuration * 0.72));
+      if (g.lifecycle === 'bubbling') {
+        g.emergeProgress = 0.08;
+      }
+      g.lifecycle = 'rising';
+    } else {
+      g.retreatStartEmerge = Math.max(0.05, g.emergeProgress);
+      g.lifecycle = 'sinking';
+      g.phaseTime = 0;
+      g.phaseDuration = Math.max(0.55, Math.min(1.35, safeDuration * 0.68));
+    }
+  }
 }
 
 function computeNextSpawnDelay(
@@ -3534,7 +3762,10 @@ export function getGhostVisualBounds(
 }
 
 export function isGhostTappable(ghost: GhostEntity): boolean {
-  if (ghost.ambient || ghost.caught || ghost.noMissPenalty) return false;
+  if (ghost.ambient || ghost.caught) return false;
+  // Retiring level-transition ghosts carry noMissPenalty without active intro/demo flags;
+  // Level 2–6 intro/demo ghosts MUST always remain 100% tappable!
+  if (ghost.noMissPenalty && !ghost.isIntroDemoGhost && !ghost.isIntroSurgeGhost) return false;
   if (ghost.lifecycle === 'bubbling' || ghost.lifecycle === 'dying') return false;
   if (ghost.kind === 'prankster') {
     if (ghost.prankStage === 'fake_sink' || ghost.prankStage === 'fake_wait') {
@@ -3820,6 +4051,11 @@ function handleBossTap(
     }
   }
 
+  // Roll rare capture drops on Boss defeat, then auto-collect all remaining active floor drops
+  // strictly once BEFORE freezing lastCompletedLevelStats for the Level Complete modal.
+  spawnCaptureDropsIfRolled(state, ghost, bounds.cx, bounds.waterlineY, false, rng);
+  autoCollectRemainingDropsOnLevelComplete(state);
+
   const isFinalGameLevel = state.level >= getActiveMaxLevel(state.isAdminTest);
   state.bossDefeatTimer = BOSS_DEFEAT_BANNER_DURATION;
   state.bossDefeatInfo = {
@@ -3900,13 +4136,10 @@ function handleBossTap(
       state,
       bounds.cx,
       Math.max(82, bounds.hitCy - bounds.ry * 0.55),
-      `+${xpAwarded} EXP`,
+      `+${xpAwarded} Puan`,
       PALETTE.light
     );
   }
-
-  // Roll rare tap-to-collect Life & Gold drops strictly once on Boss final defeat
-  spawnCaptureDropsIfRolled(state, ghost, bounds.cx, bounds.waterlineY, false, rng);
 
   return {
     hit: true,
@@ -3940,15 +4173,79 @@ function handleBossTap(
  */
 function processHelperValidTap(
   state: GameState,
-  excludeGhostId: number
+  excludeGhostId: number,
+  rng: () => number = Math.random
 ): TapResult['helperAutoCaught'] | undefined {
   if (
     state.phase !== 'playing' ||
     state.levelTransitionTimer > 0 ||
+    state.levelCompleteRetreatTimer > 0 ||
     state.bossDefeatTimer > 0 ||
-    !state.helperCompanion.helperId
+    !state.helperCompanion.helperId ||
+    !state.helperCompanion.enabled
   ) {
     return undefined;
+  }
+
+  // Makinist Hayalet: triggers a real bonus auto-attack every 8 valid player taps
+  if (state.helperCompanion.helperId === 'helper_machinist') {
+    const mechCheck = advanceMachinistTapSupport(state.helperCompanion);
+    if (!mechCheck.readyToSupport) {
+      return undefined;
+    }
+    const mechTargets = state.ghosts
+      .filter(
+        (g) =>
+          g.id !== excludeGhostId &&
+          !g.ambient &&
+          !g.caught &&
+          g.lifecycle !== 'dying' &&
+          !state.scoredGhostIds.has(g.id) &&
+          isGhostTappable(g)
+      )
+      .map((ghost) => {
+        const sp = state.spawnPoints.find((s) => s.id === ghost.spawnId);
+        if (!sp) return null;
+        return { ghost, spawn: sp, bounds: getGhostVisualBounds(ghost, sp, state.swampMesh) };
+      })
+      .filter(
+        (e): e is { ghost: GhostEntity; spawn: SpawnPoint; bounds: GhostVisualBounds } => e !== null
+      )
+      .sort((a, b) => b.bounds.waterlineY - a.bounds.waterlineY);
+
+    if (mechTargets.length === 0) {
+      return undefined;
+    }
+
+    const chosenMech = mechTargets[0];
+    const mechResult = handlePointerTap(
+      state,
+      chosenMech.bounds.cx,
+      chosenMech.bounds.hitCy,
+      rng,
+      { source: 'phoenix_helper', targetGhostId: chosenMech.ghost.id }
+    );
+    if (!mechResult.hit) {
+      return undefined;
+    }
+    consumeMachinistTapSupport(state.helperCompanion);
+    const dockOriginX = Math.max(36, Math.min(54, state.width * 0.13));
+    const dockOriginY = Math.max(84, state.height - 56);
+    pushHelperAttackBeamFx(
+      state.helperCompanion,
+      'helper_machinist',
+      dockOriginX,
+      dockOriginY,
+      mechResult.x,
+      mechResult.y,
+      { variant: 'drone' }
+    );
+    emitRipple(state, mechResult.x, mechResult.y, 10, 56, 0.34, '#E09F5A', 'pop');
+    return {
+      ghostId: chosenMech.ghost.id,
+      ghostKind: chosenMech.ghost.kind,
+      helperId: 'helper_machinist',
+    };
   }
 
   const tapCheck = advanceHelperValidTapCounter(state.helperCompanion, state.difficulty);
@@ -4060,6 +4357,17 @@ function processHelperValidTap(
     'pop'
   );
 
+  const dockOriginX = Math.max(36, Math.min(54, state.width * 0.13));
+  const dockOriginY = Math.max(84, state.height - 56);
+  pushHelperAttackBeamFx(
+    state.helperCompanion,
+    helperId,
+    dockOriginX,
+    dockOriginY,
+    targetBounds.cx,
+    targetBounds.hitCy
+  );
+
   consumeHelperAutoCatch(state.helperCompanion);
 
   return {
@@ -4069,25 +4377,156 @@ function processHelperValidTap(
   };
 }
 
+export interface HandlePointerTapOptions {
+  readonly source?: 'player' | 'phoenix_helper';
+  readonly targetGhostId?: number;
+}
+
 export function handlePointerTap(
   state: GameState,
   x: number,
   y: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  options?: HandlePointerTapOptions
 ): TapResult {
+  const isPhoenixAuto = options?.source === 'phoenix_helper';
   if (
     state.phase !== 'playing' ||
     state.levelTransitionTimer > 0 ||
+    state.levelCompleteRetreatTimer > 0 ||
     state.bossDefeatTimer > 0
   ) {
     return { hit: false, basePoints: 0, combo: state.streak, pointsAwarded: 0, x, y };
   }
 
-  state.totalTaps += 1;
+  // Manual target selection for Sihirli Ağ (`ability_magic_net`):
+  // Player taps the exact normal ghost they want to immobilize; empty swamp or Boss taps
+  // NEVER waste a charge, break combo, or exit targeting mode.
+  if (!isPhoenixAuto && state.abilities.netTargetingActive) {
+    const allowDemoNetTarget =
+      state.activeItemDemo?.abilityId === 'ability_magic_net' &&
+      (state.activeItemDemo.phase === 'awaiting_use' || state.activeItemDemo.phase === 'staging');
+    const netCandidates = state.ghosts
+      .filter((ghost) => {
+        if (ghost.caught || ghost.ambient || ghost.lifecycle === 'dying' || ghost.lifecycle === 'bubbling') {
+          return false;
+        }
+        if (ghost.isIntroSurgeGhost && !(allowDemoNetTarget && Boolean(ghost.isIntroDemoGhost))) {
+          return false;
+        }
+        if (!ghost.isBoss && ghost.emergeProgress < 0.12) {
+          return false;
+        }
+        return true;
+      })
+      .map((ghost) => {
+        const spawn = state.spawnPoints.find((sp) => sp.id === ghost.spawnId);
+        if (!spawn) return null;
+        const bounds = getGhostVisualBounds(ghost, spawn, state.swampMesh);
+        return { ghost, spawn, bounds };
+      })
+      .filter(
+        (
+          entry
+        ): entry is { ghost: GhostEntity; spawn: SpawnPoint; bounds: GhostVisualBounds } =>
+          entry !== null
+      )
+      .sort((a, b) => b.bounds.waterlineY - a.bounds.waterlineY);
+
+    let hitBoss = false;
+    for (const { ghost, spawn, bounds } of netCandidates) {
+      if (ghost.movementMode !== 'approach' && y > bounds.waterlineY + 26 * spawn.scale) {
+        continue;
+      }
+      const dx = (x - bounds.cx) / (bounds.hitRx * 1.12);
+      const dy = (y - bounds.hitCy) / (bounds.hitRy * 1.12);
+      if (dx * dx + dy * dy <= 1.0) {
+        if (ghost.isBoss) {
+          hitBoss = true;
+          continue;
+        }
+        const ab = state.abilities;
+        const def = ABILITY_DEFINITIONS.ability_magic_net;
+        ab.netTargetingActive = false;
+        ab.nettedGhostId = ghost.id;
+        ab.netRemaining = def.durationSec;
+        ab.cooldowns.ability_magic_net = getAbilityCooldownSec('ability_magic_net', state.difficulty);
+        ab.usesThisLevel.ability_magic_net = (ab.usesThisLevel.ability_magic_net ?? 0) + 1;
+        if (
+          state.activeItemDemo &&
+          (state.activeItemDemo.phase === 'awaiting_use' || state.activeItemDemo.phase === 'staging') &&
+          state.activeItemDemo.abilityId === 'ability_magic_net'
+        ) {
+          state.activeItemDemo.phase = 'effect_playing';
+          state.activeItemDemo.effectElapsedSec = 0;
+          for (let i = 0; i < state.ghosts.length; i++) {
+            const g = state.ghosts[i];
+            if (g.isIntroDemoGhost || g.isIntroSurgeGhost) {
+              g.isIntroDemoGhost = false;
+              g.isIntroSurgeGhost = false;
+              g.noMissPenalty = false;
+            }
+          }
+        }
+        emitRipple(state, bounds.cx, bounds.hitCy, 12, 64, 0.42, '#86EFAC', 'pop');
+        emitFloatingText(
+          state,
+          bounds.cx,
+          Math.max(78, bounds.hitCy - 28),
+          'SİHİRLİ AĞ!',
+          '#BBF7D0'
+        );
+        return {
+          hit: true,
+          ghostId: ghost.id,
+          ghostKind: ghost.kind,
+          netAppliedGhostId: ghost.id,
+          basePoints: 0,
+          combo: state.streak,
+          pointsAwarded: 0,
+          x: bounds.cx,
+          y: bounds.cy,
+        };
+      }
+    }
+
+    if (hitBoss) {
+      emitFloatingText(state, x, Math.max(82, y - 22), 'BOSS’A UYGULANMAZ!', '#FCA5A5');
+      return {
+        hit: false,
+        netTargetRejected: 'boss',
+        basePoints: 0,
+        combo: state.streak,
+        pointsAwarded: 0,
+        x,
+        y,
+      };
+    }
+
+    emitFloatingText(state, x, Math.max(82, y - 22), 'HAYALET SEÇ!', '#BBF7D0');
+    return {
+      hit: false,
+      netTargetRejected: 'empty',
+      basePoints: 0,
+      combo: state.streak,
+      pointsAwarded: 0,
+      x,
+      y,
+    };
+  }
+
+  if (!isPhoenixAuto) {
+    state.totalTaps += 1;
+  }
 
   // Sort front-to-back by exact visual waterline depth so overlapping ghosts always hit the closest one
   const candidates = state.ghosts
-    .filter(isGhostTappable)
+    .filter((ghost) => {
+      if (options?.targetGhostId !== undefined && ghost.id !== options.targetGhostId) {
+        return false;
+      }
+      return isGhostTappable(ghost);
+    })
     .map((ghost) => {
       const spawn = state.spawnPoints.find((sp) => sp.id === ghost.spawnId);
       if (!spawn) return null;
@@ -4106,6 +4545,7 @@ export function handlePointerTap(
     if (ghost.caught || ghost.lifecycle === 'dying') continue;
 
     if (
+      !isPhoenixAuto &&
       ghost.movementMode !== 'approach' &&
       y > bounds.waterlineY + 26 * spawn.scale
     ) {
@@ -4114,10 +4554,15 @@ export function handlePointerTap(
 
     const dx = (x - bounds.cx) / bounds.hitRx;
     const dy = (y - bounds.hitCy) / bounds.hitRy;
-    if (dx * dx + dy * dy <= 1.0) {
+    if (isPhoenixAuto || dx * dx + dy * dy <= 1.0) {
+      if (isPhoenixAuto) {
+        state.totalTaps += 1;
+      }
       if (ghost.isBoss && ghost.boss) {
         const bossResult = handleBossTap(state, ghost, spawn, bounds, x, y, rng);
-        if (bossResult.hit && !bossResult.bossDefeated) {
+        if (isPhoenixAuto) {
+          bossResult.phoenixAutoAttack = true;
+        } else if (bossResult.hit && !bossResult.bossDefeated) {
           const helperAutoCaught = processHelperValidTap(state, ghost.id);
           if (helperAutoCaught) {
             bossResult.helperAutoCaught = helperAutoCaught;
@@ -4189,6 +4634,14 @@ export function handlePointerTap(
       }
 
       const def = getCharacterDefinition(ghost.kind);
+
+      // Clear any leftover intro/demo tags on tap so every ghost uses real hit/reward/progression logic
+      if (ghost.isIntroSurgeGhost || ghost.isIntroDemoGhost) {
+        ghost.isIntroSurgeGhost = false;
+        ghost.isIntroDemoGhost = false;
+        ghost.noMissPenalty = false;
+      }
+
       const remainingBeforeTap = ghost.hp > 0 ? ghost.hp : def.requiredHits;
       const maxHits = ghost.maxHp > 0 ? ghost.maxHp : def.requiredHits;
       ghost.hp = Math.max(0, remainingBeforeTap - 1);
@@ -4504,7 +4957,7 @@ export function handlePointerTap(
           state,
           bounds.cx,
           Math.max(76, bounds.hitCy - bounds.ry * 0.55),
-          `+${xpAwarded} EXP`,
+          `+${xpAwarded} Puan`,
           isScholar ? PALETTE.light : PALETTE.cream
         );
       }
@@ -4531,7 +4984,9 @@ export function handlePointerTap(
       }
 
       const helperAutoCaught =
-        leveledUpTo === undefined ? processHelperValidTap(state, ghost.id) : undefined;
+        !isPhoenixAuto && leveledUpTo === undefined
+          ? processHelperValidTap(state, ghost.id)
+          : undefined;
 
       return {
         hit: true,
@@ -4547,10 +5002,15 @@ export function handlePointerTap(
         comboLeveledUp: leveledUpMultiplier,
         leveledUpTo,
         ...(helperAutoCaught ? { helperAutoCaught } : {}),
+        ...(isPhoenixAuto ? { phoenixAutoAttack: true } : {}),
         x: bounds.cx,
         y: bounds.cy,
       };
     }
+  }
+
+  if (isPhoenixAuto) {
+    return { hit: false, basePoints: 0, combo: state.streak, pointsAwarded: 0, x, y };
   }
 
   // Dedicated tap-to-collect hitbox check for rare Life & Gold drops on the swamp surface.
@@ -4571,7 +5031,7 @@ export function handlePointerTap(
 
       let lifeRestored: boolean | undefined;
       if (drop.kind === 'life') {
-        const maxLivesCap = Math.min(STARTING_RUN_LIVES, Math.max(1, state.maxLives));
+        const maxLivesCap = Math.max(STARTING_RUN_LIVES, state.maxLives);
         if (state.lives < maxLivesCap) {
           state.lives = Math.min(maxLivesCap, state.lives + 1);
           state.lifeGainTick += 1;
@@ -4579,8 +5039,7 @@ export function handlePointerTap(
           emitRipple(state, drop.x, drop.y, 12, 62, 0.48, '#FB7185', 'pop');
           emitFloatingText(state, drop.x, Math.max(76, drop.y - 24), '+1 CAN!', '#FDA4AF');
         } else {
-          // Strict 3-heart cap: when already at 3/3 hearts, consume the heart drop silently.
-          // Zero life increase, zero overflow (+1) banking, zero animation/ripple/floating text.
+          // Strict max-life cap: when already at maxLives/maxLives, consume heart drop silently.
           lifeRestored = false;
         }
       } else {
@@ -4683,6 +5142,321 @@ export function finishRound(state: GameState, reason: GameOverReason = 'time'): 
   state.levelIntroInfo = null;
   state.bossDefeatTimer = 0;
   state.bossDefeatInfo = null;
+  state.itemIntroSurgeActive = false;
+  state.activeItemDemo = null;
+  state.levelPlayElapsedSec = 0;
+}
+
+const ITEM_INTRO_SURGE_MAX_EXTRA_GHOSTS = 3;
+const ITEM_INTRO_SURGE_SPAWN_COOLDOWN_SEC = 0.32;
+const LEVEL6_MAGNET_DEMO_COIN_COUNT = 9;
+
+function spawnTemporaryItemIntroSurgeGhost(
+  state: GameState,
+  rng: () => number,
+  markDemo = true
+): GhostEntity | null {
+  const created = spawnRandomGhost(state, rng, false);
+  if (!created) return null;
+  created.isIntroSurgeGhost = true;
+  if (markDemo) {
+    created.isIntroDemoGhost = true;
+  }
+  created.noMissPenalty = true;
+  if (created.lifecycle === 'bubbling') {
+    created.phaseDuration = Math.min(created.phaseDuration, 0.18);
+  }
+  if (markDemo && created.movementMode !== 'approach') {
+    created.lifecycle = 'rising';
+    created.phaseTime = created.phaseDuration * 0.45;
+    created.emergeProgress = 0.65;
+    created.opacity = 1;
+  }
+  return created;
+}
+
+/**
+ * Stages 9 spread-out, non-overlapping real gold drops across the swamp surface
+ * specifically for the Level 6 Gold Magnet interactive tutorial scene.
+ * Each coin uses real drop physics/collection with `amount: 1`, stays paused while
+ * awaiting Magnet activation, and never duplicates or overlaps.
+ */
+function stageLevel6MagnetDemoCoins(
+  state: GameState,
+  rng: () => number = Math.random
+): number[] {
+  const existingDemoIds = state.drops
+    .filter((d) => d.isIntroDemoDrop && !d.collected && !state.collectedDropIds.has(d.id))
+    .map((d) => d.id);
+  if (existingDemoIds.length >= 8) {
+    return existingDemoIds;
+  }
+
+  const horizonY = state.height * state.swampHorizonRatio;
+  const minX = Math.max(48, state.width * 0.15);
+  const maxX = Math.min(state.width - 48, state.width * 0.85);
+  const minY = Math.min(state.height - 175, horizonY + 38);
+  const maxY = Math.max(minY + 90, state.height - 118);
+
+  // 3x3 organic scatter grid guarantees 9 clearly separated, non-overlapping coin positions
+  const slots: Array<{ nx: number; ny: number }> = [
+    { nx: 0.08, ny: 0.12 },
+    { nx: 0.50, ny: 0.08 },
+    { nx: 0.90, ny: 0.15 },
+    { nx: 0.22, ny: 0.50 },
+    { nx: 0.54, ny: 0.48 },
+    { nx: 0.82, ny: 0.52 },
+    { nx: 0.12, ny: 0.86 },
+    { nx: 0.48, ny: 0.90 },
+    { nx: 0.86, ny: 0.84 },
+  ];
+
+  const createdIds: number[] = [...existingDemoIds];
+  const needed = Math.max(0, LEVEL6_MAGNET_DEMO_COIN_COUNT - existingDemoIds.length);
+  for (let i = 0; i < needed && i < slots.length; i++) {
+    const slot = slots[i];
+    const jitterX = (rng() - 0.5) * 16;
+    const jitterY = (rng() - 0.5) * 12;
+    const x = Math.max(minX, Math.min(maxX, minX + (maxX - minX) * slot.nx + jitterX));
+    const y = Math.max(minY, Math.min(maxY, minY + (maxY - minY) * slot.ny + jitterY));
+    const drop = spawnDropItem(state, 'gold', x, y, 1, 0);
+    drop.isIntroDemoDrop = true;
+    drop.bobPhase = i * 0.72;
+    createdIds.push(drop.id);
+    emitRipple(state, x, y, 6, 32, 0.42, '#FDE047', 'pop');
+  }
+  return createdIds;
+}
+
+/**
+ * Starts the temporary pre-item-intro scene buildup right before presenting a first-time
+ * Level 2–6 item intro popup:
+ * - Levels 2–5: stages visible level-matched demo ghosts so the player immediately sees targets.
+ * - Level 6: stages 9 spread-out, non-overlapping real gold coins on the swamp surface.
+ * Demo objects stay alive on screen until the player uses the item or skips the intro!
+ */
+export function startItemIntroSurge(
+  state: GameState,
+  rng: () => number = Math.random
+): boolean {
+  if (
+    state.phase !== 'playing' ||
+    state.isAdminTest ||
+    isBossLevel(state.level) ||
+    isBossEncounterActive(state) ||
+    state.levelTransitionTimer > 0 ||
+    state.bossDefeatTimer > 0
+  ) {
+    return false;
+  }
+
+  const gift = getLevelItemGiftForLevel(state.level);
+  if (state.itemIntroSurgeActive && state.activeItemDemo?.level === state.level) {
+    return true;
+  }
+
+  state.itemIntroSurgeActive = true;
+
+  if (gift?.level === 6 && gift.abilityId === 'ability_gold_magnet') {
+    const stagedDropIds = stageLevel6MagnetDemoCoins(state, rng);
+    state.activeItemDemo = {
+      level: 6,
+      abilityId: 'ability_gold_magnet',
+      phase: 'staging',
+      effectElapsedSec: 0,
+      stagedDropIds,
+      stagedGhostIds: [],
+    };
+    return true;
+  }
+
+  let activeSurge = state.ghosts.filter(
+    (g) => g.isIntroSurgeGhost && g.lifecycle !== 'dying'
+  ).length;
+  const stagedGhostIds: number[] = state.ghosts
+    .filter((g) => g.isIntroDemoGhost && g.lifecycle !== 'dying')
+    .map((g) => g.id);
+
+  for (let i = 0; i < 2 && activeSurge < ITEM_INTRO_SURGE_MAX_EXTRA_GHOSTS; i++) {
+    const extra = spawnTemporaryItemIntroSurgeGhost(state, rng, Boolean(gift));
+    if (extra) {
+      activeSurge += 1;
+      stagedGhostIds.push(extra.id);
+    }
+  }
+  if (gift) {
+    state.activeItemDemo = {
+      level: gift.level,
+      abilityId: gift.abilityId,
+      phase: 'staging',
+      effectElapsedSec: 0,
+      stagedDropIds: [],
+      stagedGhostIds,
+    };
+  }
+  state.spawnCooldown = Math.min(state.spawnCooldown, ITEM_INTRO_SURGE_SPAWN_COOLDOWN_SEC);
+  return true;
+}
+
+/**
+ * Called when the player taps KULLAN on the Level 2–6 Item Intro Modal.
+ * Preserves ALL staged demo ghosts (L2–L5) or 9 spread gold drops (L6) visibly on screen
+ * until the player actually taps the highlighted ability icon!
+ * Fixes the premature temporary ghost disappearance bug completely.
+ */
+export function commitItemIntroUse(
+  state: GameState,
+  rng: () => number = Math.random
+): boolean {
+  const gift = getLevelItemGiftForLevel(state.level);
+  if (!gift) return false;
+
+  // Stop spawning additional surge extras while KEEPING all staged demo ghosts & coins alive
+  state.itemIntroSurgeActive = false;
+
+  if (gift.level === 6 && gift.abilityId === 'ability_gold_magnet') {
+    const stagedDropIds = stageLevel6MagnetDemoCoins(state, rng);
+    state.activeItemDemo = {
+      level: 6,
+      abilityId: 'ability_gold_magnet',
+      phase: 'awaiting_use',
+      effectElapsedSec: 0,
+      stagedDropIds,
+      stagedGhostIds: [],
+    };
+    return true;
+  }
+
+  // Ensure at least 2 visible demo ghosts remain on screen for L2–L5 interaction
+  const liveDemoGhosts = state.ghosts.filter(
+    (g) => (g.isIntroDemoGhost || g.isIntroSurgeGhost) && !g.caught && g.lifecycle !== 'dying'
+  );
+  for (let i = 0; i < liveDemoGhosts.length; i++) {
+    const g = liveDemoGhosts[i];
+    g.isIntroDemoGhost = true;
+    g.noMissPenalty = true;
+    if (g.lifecycle === 'bubbling' || g.lifecycle === 'sinking') {
+      g.lifecycle = 'hovering';
+      g.phaseTime = 0;
+      g.phaseDuration = Math.max(2.6, g.phaseDuration);
+      g.emergeProgress = 1;
+      g.opacity = 1;
+    } else if (g.emergeProgress < 0.72) {
+      g.emergeProgress = 0.85;
+      g.opacity = 1;
+    }
+  }
+  while (liveDemoGhosts.length < 2) {
+    const extra = spawnTemporaryItemIntroSurgeGhost(state, rng, true);
+    if (!extra) break;
+    extra.lifecycle = 'hovering';
+    extra.phaseTime = 0;
+    extra.phaseDuration = 3.2;
+    extra.emergeProgress = 1;
+    extra.opacity = 1;
+    liveDemoGhosts.push(extra);
+  }
+
+  state.activeItemDemo = {
+    level: gift.level,
+    abilityId: gift.abilityId,
+    phase: 'awaiting_use',
+    effectElapsedSec: 0,
+    stagedDropIds: [],
+    stagedGhostIds: liveDemoGhosts.map((g) => g.id),
+  };
+  return true;
+}
+
+/**
+ * Cleanly cancels any active Level 2–6 item demo (e.g. when the player clicks ATLA,
+ * exits to title, or switches levels).
+ * IMPORTANT: Never deletes or auto-wipes live ghosts when the player skips or completes
+ * the tutorial — instead releases their demo hold flags so they remain real, tappable ghosts!
+ */
+export function cancelItemIntroDemo(
+  state: GameState,
+  _rng: () => number = Math.random
+): number {
+  state.activeItemDemo = null;
+  state.itemIntroSurgeActive = false;
+  // Remove uncollected Level 6 demo drops cleanly without crediting them
+  if (state.drops.length > 0) {
+    state.drops = state.drops.filter((d) => !d.isIntroDemoDrop);
+  }
+  let releasedCount = 0;
+  for (let i = 0; i < state.ghosts.length; i++) {
+    const g = state.ghosts[i];
+    if (g.isIntroDemoGhost || g.isIntroSurgeGhost) {
+      g.isIntroDemoGhost = false;
+      g.isIntroSurgeGhost = false;
+      g.noMissPenalty = false;
+      releasedCount += 1;
+    }
+  }
+  return releasedCount;
+}
+
+/**
+ * Cleanly terminates the temporary pre-item-intro ghost density surge.
+ * IMPORTANT: If the player clicked KULLAN (`activeItemDemo.phase === 'awaiting_use'` or `'effect_playing'`),
+ * demo ghosts & coins are preserved intact so they NEVER disappear before the item is used!
+ */
+export function stopItemIntroSurge(
+  state: GameState,
+  rng: () => number = Math.random
+): number {
+  const wasActive = state.itemIntroSurgeActive;
+  state.itemIntroSurgeActive = false;
+
+  // Never wipe staged demo ghosts while awaiting the player's ability tap or playing its demo effect
+  if (
+    state.activeItemDemo &&
+    (state.activeItemDemo.phase === 'awaiting_use' ||
+      state.activeItemDemo.phase === 'effect_playing')
+  ) {
+    return 0;
+  }
+
+  const removedSpawnIds = new Set<number>();
+  let removedCount = 0;
+  const keptGhosts: GhostEntity[] = [];
+
+  for (let i = 0; i < state.ghosts.length; i++) {
+    const g = state.ghosts[i];
+    if (g.isIntroSurgeGhost || g.isIntroDemoGhost) {
+      removedCount += 1;
+      removedSpawnIds.add(g.spawnId);
+      const sp = state.spawnPoints.find((s) => s.id === g.spawnId);
+      if (sp) {
+        emitRipple(state, sp.x, sp.y, 10 * sp.scale, 38 * sp.scale, 0.34, PALETTE.swampSurface, 'water');
+      }
+    } else {
+      keptGhosts.push(g);
+    }
+  }
+
+  if (removedCount > 0) {
+    state.ghosts = keptGhosts;
+    const stillUsedSpawnIds = new Set<number>(keptGhosts.map((g) => g.spawnId));
+    state.spawnPoints = state.spawnPoints.filter(
+      (sp) => !removedSpawnIds.has(sp.id) || stillUsedSpawnIds.has(sp.id)
+    );
+    state.poolSurfaces = state.poolSurfaces.filter(
+      (ps) => !removedSpawnIds.has(ps.spawnId) || stillUsedSpawnIds.has(ps.spawnId)
+    );
+  }
+
+  if (
+    (wasActive || removedCount > 0) &&
+    (state.phase === 'playing' || state.phase === 'paused') &&
+    !isBossLevel(state.level)
+  ) {
+    const cfg = getLevelConfig(state.level, state.difficulty, undefined, getWeightOptions(state));
+    state.spawnCooldown = Math.max(0.24, computeNextSpawnDelay(cfg, rng));
+  }
+
+  return removedCount;
 }
 
 function updatePoolsAndAmbientBubbles(
@@ -5056,6 +5830,7 @@ export function stepGame(
       state.helperCompanion.lastAutoCatchFlashTimer - dt
     );
   }
+  stepHelperAttackFx(state.helperCompanion, dt);
   stepCosmeticEffects(state.cosmeticEffects, dt, state.effectsEnabled);
   for (let i = 0; i < state.ghosts.length; i++) {
     const g = state.ghosts[i];
@@ -5073,6 +5848,15 @@ export function stepGame(
     }
     if ((g.dodgeCooldown ?? 0) > 0) {
       g.dodgeCooldown = Math.max(0, (g.dodgeCooldown ?? 0) - dt);
+    }
+    if ((g.helperFreezeTimer ?? 0) > 0) {
+      g.helperFreezeTimer = Math.max(0, (g.helperFreezeTimer ?? 0) - dt);
+    }
+    if ((g.helperSlowTimer ?? 0) > 0) {
+      g.helperSlowTimer = Math.max(0, (g.helperSlowTimer ?? 0) - dt);
+    }
+    if ((g.helperStunTimer ?? 0) > 0) {
+      g.helperStunTimer = Math.max(0, (g.helperStunTimer ?? 0) - dt);
     }
     if (g.kind === 'wealthy') {
       g.coinOrbitPhase = (g.coinOrbitPhase ?? 0) + dt * 2.7;
@@ -5097,12 +5881,20 @@ export function stepGame(
   }
 
   const isTitle = state.phase === 'title';
-  const inLevelTransition = state.phase === 'playing' && state.levelTransitionTimer > 0;
+  const inLevelCompleteRetreat =
+    state.phase === 'playing' && state.levelCompleteRetreatTimer > 0;
+  const inLevelTransition =
+    state.phase === 'playing' && (state.levelTransitionTimer > 0 || inLevelCompleteRetreat);
   let inBossDefeat = state.phase === 'playing' && state.bossDefeatTimer > 0;
 
   if (state.phase === 'playing') {
     state.elapsedTime += dt;
-    if (inBossDefeat) {
+    if (!inLevelTransition && !inBossDefeat) {
+      state.levelPlayElapsedSec += dt;
+    }
+    if (inLevelCompleteRetreat) {
+      state.levelCompleteRetreatTimer = Math.max(0, state.levelCompleteRetreatTimer - dt);
+    } else if (inBossDefeat) {
       state.bossDefeatTimer = Math.max(0, state.bossDefeatTimer - dt);
       if (state.bossDefeatTimer <= 0) {
         state.bossDefeatInfo = null;
@@ -5164,19 +5956,31 @@ export function stepGame(
     if (ab.shieldBlockFlashTimer > 0) {
       ab.shieldBlockFlashTimer = Math.max(0, ab.shieldBlockFlashTimer - dt);
     }
+    if (
+      ab.netTargetingActive &&
+      (state.levelCompleteRetreatTimer > 0 ||
+        state.levelTransitionTimer > 0 ||
+        state.bossDefeatTimer > 0 ||
+        state.lives <= 0)
+    ) {
+      ab.netTargetingActive = false;
+    }
     for (let i = 0; i < ABILITY_IDS.length; i++) {
       const id = ABILITY_IDS[i];
       if (ab.cooldowns[id] > 0) {
         ab.cooldowns[id] = Math.max(0, ab.cooldowns[id] - dt);
       }
     }
+  } else if (state.abilities.netTargetingActive) {
+    state.abilities.netTargetingActive = false;
   }
 
   // Advance active tap-to-collect rare Life & Gold drops (plus Gold Magnet pull without generating/multiplying gold)
   if (state.drops.length > 0) {
     const magnetActive = state.phase === 'playing' && state.abilities.magnetRemaining > 0;
-    const magnetTargetX = state.width * 0.5;
-    const magnetTargetY = Math.max(72, state.height * 0.14);
+    const magnetTargetX = state.width * 0.72;
+    const magnetTargetY = Math.max(66, state.height * 0.11);
+    const awaitingDemoUse = state.activeItemDemo?.phase === 'awaiting_use';
     const activeDrops: SwampDropItem[] = [];
     for (let i = 0; i < state.drops.length; i++) {
       const d = state.drops[i];
@@ -5191,11 +5995,16 @@ export function stepGame(
         d.age < d.maxLife &&
         !state.collectedDropIds.has(d.id)
       ) {
+        if ((d.magnetDelaySec ?? 0) > 0) {
+          d.magnetDelaySec = Math.max(0, (d.magnetDelaySec ?? 0) - dt);
+          activeDrops.push(d);
+          continue;
+        }
         // Altın Mıknatısı: smoothly pulls existing active (non-expired) gold drops and collects exact original amount
         const dx = magnetTargetX - d.x;
         const dy = magnetTargetY - d.y;
         const dist = Math.hypot(dx, dy);
-        const pullStep = 560 * dt;
+        const pullStep = 620 * dt;
         if (dist <= Math.max(34, pullStep)) {
           d.x = magnetTargetX;
           d.y = magnetTargetY;
@@ -5210,7 +6019,10 @@ export function stepGame(
           activeDrops.push(d);
         }
       } else {
-        d.age += dt;
+        // Pause expiry timer on staged Level 6 demo coins while awaiting the player's Magnet tap
+        if (!(d.isIntroDemoDrop && (awaitingDemoUse || state.activeItemDemo?.phase === 'staging'))) {
+          d.age += dt;
+        }
         if (d.age < d.maxLife) {
           activeDrops.push(d);
         } else {
@@ -5220,6 +6032,43 @@ export function stepGame(
       }
     }
     state.drops = activeDrops;
+  }
+
+  // Advance Level 2–6 interactive demo tracking AFTER the player activated the item.
+  // CRITICAL: Never auto-delete or auto-banish live ghosts! Let each item's real gameplay
+  // effect run while every live ghost remains 100% tappable and destroyable by the player.
+  if (state.phase === 'playing' && state.activeItemDemo?.phase === 'effect_playing') {
+    const demo = state.activeItemDemo;
+    demo.effectElapsedSec += dt;
+
+    if (demo.abilityId === 'ability_magic_lantern') {
+      if (state.abilities.lanternRemaining <= 0 || demo.effectElapsedSec >= 1.2) {
+        state.activeItemDemo = null;
+      }
+    } else if (demo.abilityId === 'ability_hourglass') {
+      if (state.abilities.hourglassRemaining <= 0 || demo.effectElapsedSec >= 1.5) {
+        state.activeItemDemo = null;
+      }
+    } else if (demo.abilityId === 'ability_magic_net') {
+      if (
+        state.abilities.netRemaining <= 0 ||
+        state.abilities.nettedGhostId === null ||
+        demo.effectElapsedSec >= 1.5
+      ) {
+        state.activeItemDemo = null;
+      }
+    } else if (demo.abilityId === 'ability_swamp_shield') {
+      if (state.abilities.shieldRemaining <= 0 || demo.effectElapsedSec >= 1.2) {
+        state.activeItemDemo = null;
+      }
+    } else if (demo.abilityId === 'ability_gold_magnet') {
+      const remainingDemoCoins = state.drops.some(
+        (d) => d.isIntroDemoDrop && !d.collected && !state.collectedDropIds.has(d.id)
+      );
+      if (!remainingDemoCoins || demo.effectElapsedSec >= 3.2) {
+        state.activeItemDemo = null;
+      }
+    }
   }
 
   const cfg = getLevelConfig(state.level, state.difficulty);
@@ -5253,10 +6102,29 @@ export function stepGame(
       !ghost.isBoss &&
       !ghost.caught &&
       ghost.lifecycle !== 'dying';
+    const isHelperFrozen =
+      !ghost.ambient &&
+      !ghost.caught &&
+      ghost.lifecycle !== 'dying' &&
+      !inLevelCompleteRetreat &&
+      (ghost.helperFreezeTimer ?? 0) > 0;
+    const isHelperStunned =
+      !ghost.ambient &&
+      !ghost.caught &&
+      ghost.lifecycle !== 'dying' &&
+      !inLevelCompleteRetreat &&
+      (ghost.helperStunTimer ?? 0) > 0;
+    const isHelperSlowed =
+      !ghost.ambient &&
+      !ghost.caught &&
+      ghost.lifecycle !== 'dying' &&
+      !inLevelCompleteRetreat &&
+      (ghost.helperSlowTimer ?? 0) > 0;
     const isGhostFrozen =
       ghost.lifecycle !== 'dying' &&
       !ghost.ambient &&
-      (lanternFrozen || isNettedSingleGhost);
+      !inLevelCompleteRetreat &&
+      (lanternFrozen || isNettedSingleGhost || isHelperFrozen || isHelperStunned);
 
     const ghostDt =
       ghost.lifecycle === 'dying'
@@ -5264,7 +6132,9 @@ export function stepGame(
         : isGhostFrozen
         ? 0
         : hourglassActive && !ghost.ambient
-        ? dt * HOURGLASS_SPEED_MULTIPLIER
+        ? dt * HOURGLASS_SPEED_MULTIPLIER * (isHelperSlowed ? 0.65 : 1)
+        : isHelperSlowed
+        ? dt * 0.5
         : dt;
 
     ghost.age += ghostDt;
@@ -5431,7 +6301,16 @@ export function stepGame(
           'water'
         );
       }
-      if (passedPlayer) {
+      // Prevent staged Level 2–5 interactive demo approaching ghosts from retreating/escaping before item tap
+      const holdDemoApproach =
+        Boolean(ghost.isIntroDemoGhost) &&
+        (state.activeItemDemo?.phase === 'awaiting_use' || state.activeItemDemo?.phase === 'staging');
+      if (holdDemoApproach && ghost.approach && ghost.approach.progress > 0.68) {
+        ghost.approach.progress = 0.68;
+        ghost.approach.approachStage = 'holding';
+        ghost.approach.holdTimer = 0;
+        survivors.push(ghost);
+      } else if (passedPlayer) {
         if (spawn) {
           emitSwampDispersionPulse(
             state.swampMesh,
@@ -5562,7 +6441,13 @@ export function stepGame(
         }
       }
 
-      if (progress >= 1 || prankTriggerDive) {
+      // Hold Level 2–5 interactive demo ghosts visibly hovering until player taps the item
+      const holdDemoHover =
+        Boolean(ghost.isIntroDemoGhost) &&
+        (state.activeItemDemo?.phase === 'awaiting_use' || state.activeItemDemo?.phase === 'staging');
+      if (holdDemoHover) {
+        ghost.phaseTime = Math.min(ghost.phaseTime, ghost.phaseDuration * 0.7);
+      } else if (progress >= 1 || prankTriggerDive) {
         if (ghost.kind === 'prankster' && ghost.prankStage === 'first_tease') {
           ghost.prankStage = 'fake_sink';
           ghost.lifecycle = 'sinking';
@@ -5589,7 +6474,8 @@ export function stepGame(
       }
       survivors.push(ghost);
     } else if (ghost.lifecycle === 'sinking') {
-      ghost.emergeProgress = Math.max(0, 1 - easeInCubic(progress));
+      const startEmerge = ghost.retreatStartEmerge ?? 1;
+      ghost.emergeProgress = Math.max(0, startEmerge * (1 - easeInCubic(progress)));
       if (def.kind === 'fat' || def.kind === 'giant') {
         // Heavy ghosts gently shrink inward and melt softly back into the swamp
         ghost.scaleX = lerp(1.0, 0.74, easeInCubic(progress));
@@ -5794,6 +6680,13 @@ export function stepGame(
 
   state.ghosts = survivors;
 
+  // When the 2s level-complete retreat finishes, guarantee 0 lingering active ghosts before modal opens
+  if (inLevelCompleteRetreat && state.levelCompleteRetreatTimer <= 0) {
+    state.ghosts = [];
+    state.spawnPoints = [];
+    state.poolSurfaces = [];
+  }
+
   const blockNormalSpawns =
     inLevelTransition ||
     inBossDefeat ||
@@ -5822,9 +6715,19 @@ export function stepGame(
     }
   } else if (!blockNormalSpawns) {
     state.spawnCooldown -= dt;
-    const maxActive = isTitle ? 1 : cfg.maxConcurrent;
+    const surgeActive = !isTitle && state.itemIntroSurgeActive;
     const activeLiving = state.ghosts.filter((g) => g.lifecycle !== 'dying').length;
-    const minStaggerGap = Math.max(0.14, Math.min(0.32, cfg.spawnIntervalMin * 0.42));
+    const activeSurgeLiving = surgeActive
+      ? state.ghosts.filter((g) => g.isIntroSurgeGhost && g.lifecycle !== 'dying').length
+      : 0;
+    const maxActive = isTitle
+      ? 1
+      : surgeActive
+      ? cfg.maxConcurrent + ITEM_INTRO_SURGE_MAX_EXTRA_GHOSTS
+      : cfg.maxConcurrent;
+    const minStaggerGap = surgeActive
+      ? 0.08
+      : Math.max(0.14, Math.min(0.32, cfg.spawnIntervalMin * 0.42));
     const hasFreshEmerging = state.ghosts.some(
       (g) =>
         g.lifecycle !== 'dying' &&
@@ -5834,7 +6737,13 @@ export function stepGame(
     );
 
     if (state.spawnCooldown <= 0 && activeLiving < maxActive && !hasFreshEmerging) {
-      const created = spawnNextScheduledGhost(state, rng, isTitle);
+      const spawnAsSurge =
+        surgeActive && activeSurgeLiving < ITEM_INTRO_SURGE_MAX_EXTRA_GHOSTS;
+      const created = spawnAsSurge
+        ? spawnTemporaryItemIntroSurgeGhost(state, rng)
+        : activeLiving < cfg.maxConcurrent
+        ? spawnNextScheduledGhost(state, rng, isTitle)
+        : null;
       if (created) {
         if (lanternFrozen && !created.ambient) {
           // Newly spawned ghosts during Sihirli Fener appear visibly and remain frozen immediately
@@ -5870,8 +6779,958 @@ export function stepGame(
           events.emergedKinds.push(created.kind);
         }
       }
-      const nextDelay = isTitle ? 2.2 : computeNextSpawnDelay(cfg, rng);
+      const nextDelay = isTitle
+        ? 2.2
+        : surgeActive
+        ? ITEM_INTRO_SURGE_SPAWN_COOLDOWN_SEC
+        : computeNextSpawnDelay(cfg, rng);
       state.spawnCooldown = isTitle ? nextDelay : Math.max(0.14, nextDelay);
+    }
+  }
+
+  // Unified timed helper auto-attack pipeline (Efsanevi Anka Hayaleti + all 12 Catalog Helper Ghosts)
+  if (
+    state.phase === 'playing' &&
+    !inLevelTransition &&
+    !inLevelCompleteRetreat &&
+    !inBossDefeat &&
+    state.lives > 0 &&
+    stepTimedHelperCooldown(state.helperCompanion, dt)
+  ) {
+    const activeHelperId = state.helperCompanion.helperId;
+    const catalogSpec = activeHelperId ? getHelperCatalogSpec(activeHelperId) : null;
+    const stageSpec =
+      activeHelperId && isCatalogHelperId(activeHelperId)
+        ? getCatalogHelperStage(activeHelperId, state.helperCompanion.level)
+        : null;
+    const effectKind =
+      activeHelperId === PHOENIX_HELPER_ID
+        ? 'single'
+        : catalogSpec?.effectKind ?? 'single';
+
+    const helperTargets = state.ghosts
+      .filter(
+        (g) =>
+          isGhostTappable(g) &&
+          !g.caught &&
+          g.lifecycle !== 'dying' &&
+          !state.scoredGhostIds.has(g.id)
+      )
+      .map((ghost) => {
+        const spawn = state.spawnPoints.find((sp) => sp.id === ghost.spawnId);
+        if (!spawn) return null;
+        const bounds = getGhostVisualBounds(ghost, spawn, state.swampMesh);
+        return { ghost, spawn, bounds };
+      })
+      .filter(
+        (
+          entry
+        ): entry is { ghost: GhostEntity; spawn: SpawnPoint; bounds: GhostVisualBounds } =>
+          entry !== null
+      )
+      .sort((a, b) => {
+        if (Boolean(a.ghost.isBoss) !== Boolean(b.ghost.isBoss)) {
+          return a.ghost.isBoss ? -1 : 1;
+        }
+        if (effectKind === 'shadow_strike' || effectKind === 'dragon_legendary') {
+          if (b.ghost.hp !== a.ghost.hp) return b.ghost.hp - a.ghost.hp;
+        }
+        return b.bounds.waterlineY - a.bounds.waterlineY;
+      });
+
+    if (helperTargets.length > 0 && activeHelperId) {
+      const dockOriginX = Math.max(36, Math.min(54, state.width * 0.13));
+      const dockOriginY = Math.max(84, state.height - 56);
+      const visualTheme = HELPER_VISUAL_THEMES[activeHelperId];
+      const rippleColor = visualTheme?.primaryColor ?? '#FF9E2C';
+
+      const primary = helperTargets[0];
+      const firstResult = handlePointerTap(
+        state,
+        primary.bounds.cx,
+        primary.bounds.hitCy,
+        rng,
+        {
+          source: 'phoenix_helper',
+          targetGhostId: primary.ghost.id,
+        }
+      );
+
+      if (firstResult.hit) {
+        consumeTimedHelperAttack(state.helperCompanion);
+        const dragonStage =
+          effectKind === 'dragon_legendary'
+            ? getDragonEvolutionStage(state.helperCompanion.level)
+            : null;
+        const primaryVariant =
+          effectKind === 'shadow_strike'
+            ? 'claw'
+            : effectKind === 'dragon_legendary'
+            ? dragonStage && dragonStage.level >= 3
+              ? 'breath'
+              : 'primary'
+            : 'primary';
+        pushHelperAttackBeamFx(
+          state.helperCompanion,
+          activeHelperId,
+          dockOriginX,
+          dockOriginY,
+          firstResult.x,
+          firstResult.y,
+          { variant: primaryVariant }
+        );
+        if (
+          activeHelperId === PHOENIX_HELPER_ID ||
+          activeHelperId === 'helper_dragon' ||
+          activeHelperId === 'helper_candle'
+        ) {
+          emitFieryFlameBurst(
+            state,
+            firstResult.x,
+            firstResult.y,
+            activeHelperId === 'helper_candle'
+              ? Math.max(0.55, primary.spawn.scale * 0.72)
+              : Math.max(0.75, primary.spawn.scale)
+          );
+        } else if (activeHelperId === 'helper_spark') {
+          // Kıvılcım Hayalet: blue/cyan/purple/white electric spark particles
+          const sparkPalette = ['#38BDF8', '#A855F7', '#FFFFFF', '#7DD3FC'];
+          for (let p = 0; p < 8; p++) {
+            const ang = (p / 8) * Math.PI * 2 + rng() * 0.4;
+            const spd = 64 + rng() * 88;
+            emitParticle(
+              state,
+              firstResult.x,
+              firstResult.y,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd - 20,
+              3.4,
+              0.34,
+              70,
+              sparkPalette[p % sparkPalette.length],
+              'burst'
+            );
+          }
+        } else if (activeHelperId === 'helper_frost') {
+          // Buzul Hayalet: ice shard crystal burst
+          const frostPalette = ['#67E8F9', '#E0F2FE', '#38BDF8'];
+          for (let p = 0; p < 8; p++) {
+            const ang = (p / 8) * Math.PI * 2 + rng() * 0.35;
+            const spd = 54 + rng() * 76;
+            emitParticle(
+              state,
+              firstResult.x,
+              firstResult.y,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd - 16,
+              3.6,
+              0.44,
+              40,
+              frostPalette[p % frostPalette.length],
+              'burst'
+            );
+          }
+        } else if (activeHelperId === 'helper_machinist') {
+          // Makinist Hayalet: brass gear sparks
+          const mechPalette = ['#D97706', '#FDE68A', '#F59E0B'];
+          for (let p = 0; p < 7; p++) {
+            const ang = (p / 7) * Math.PI * 2 + rng() * 0.35;
+            const spd = 56 + rng() * 72;
+            emitParticle(
+              state,
+              firstResult.x,
+              firstResult.y,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd - 22,
+              3.1,
+              0.38,
+              110,
+              mechPalette[p % mechPalette.length],
+              'burst'
+            );
+          }
+        } else if (activeHelperId === 'helper_shadow') {
+          // Gölge Hayalet: dark violet shadow wisp particles
+          const shadowPalette = ['#A855F7', '#581C87', '#E9D5FF'];
+          for (let p = 0; p < 8; p++) {
+            const ang = (p / 8) * Math.PI * 2 + rng() * 0.4;
+            const spd = 52 + rng() * 74;
+            emitParticle(
+              state,
+              firstResult.x,
+              firstResult.y,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd - 14,
+              3.8,
+              0.42,
+              -18,
+              shadowPalette[p % shadowPalette.length],
+              'burst'
+            );
+          }
+        } else if (activeHelperId === 'helper_electric') {
+          // Elektrik Hayalet: golden-yellow/cyan field discharge particles
+          const elecPalette = ['#FACC15', '#38BDF8', '#FEF9C3'];
+          for (let p = 0; p < 9; p++) {
+            const ang = (p / 9) * Math.PI * 2 + rng() * 0.3;
+            const spd = 68 + rng() * 92;
+            emitParticle(
+              state,
+              firstResult.x,
+              firstResult.y,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd - 18,
+              3.5,
+              0.38,
+              55,
+              elecPalette[p % elecPalette.length],
+              'burst'
+            );
+          }
+        } else if (
+          activeHelperId === 'helper_mushroom' ||
+          activeHelperId === 'helper_pirate' ||
+          activeHelperId === 'helper_slime' ||
+          activeHelperId === 'helper_detective' ||
+          activeHelperId === 'helper_pumpkin'
+        ) {
+          const burstColorA = visualTheme?.primaryColor ?? '#FDE68A';
+          const burstColorB = visualTheme?.secondaryColor ?? '#FFFFFF';
+          for (let p = 0; p < 6; p++) {
+            const ang = (p / 6) * Math.PI * 2 + rng() * 0.45;
+            const spd = 48 + rng() * 68;
+            emitParticle(
+              state,
+              firstResult.x,
+              firstResult.y,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd - 24,
+              activeHelperId === 'helper_slime' ? 4.2 : 3.2,
+              0.42,
+              activeHelperId === 'helper_mushroom' ? -22 : 120,
+              p % 2 === 0 ? burstColorA : burstColorB,
+              activeHelperId === 'helper_mushroom'
+                ? 'bubble'
+                : activeHelperId === 'helper_slime'
+                ? 'splash'
+                : 'burst'
+            );
+          }
+        }
+        emitRipple(state, firstResult.x, firstResult.y, 12, 62, 0.36, rippleColor, 'pop');
+
+        let latestLevelUp = firstResult.leveledUpTo;
+        const hitTargetIds = new Set<number>([primary.ghost.id]);
+
+        // 0. Basic 6 Helpers (single_attack): 5-stage progressive scaling (hits, multi-target, slow/poison, AoE burst)
+        if (
+          effectKind === 'single_attack' &&
+          stageSpec &&
+          state.levelTransitionTimer <= 0 &&
+          state.bossDefeatTimer <= 0
+        ) {
+          const basicPrimaryHits = Math.max(1, stageSpec.primaryHits);
+          const basicMaxTargets = Math.max(1, stageSpec.maxTargets);
+          const basicSlowSec = Math.max(
+            stageSpec.poisonSlowSec ?? 0,
+            stageSpec.slowDurationSec ?? 0
+          );
+
+          // Stage 3-5 AoE visual field burst if configured (Mantar/Mum/Korsan/Balçık/Dedektif/Kabak)
+          if (stageSpec.fieldRadiusPx && stageSpec.fieldRadiusPx > 0) {
+            pushHelperAttackBeamFx(
+              state.helperCompanion,
+              activeHelperId,
+              firstResult.x,
+              firstResult.y,
+              firstResult.x,
+              firstResult.y,
+              { variant: 'field', fieldRadiusPx: stageSpec.fieldRadiusPx }
+            );
+          }
+
+          // Extra hits on surviving tough primary (e.g. Dedektif weak-point, Mum/Kabak burn, Korsan blade)
+          for (let h = 1; h < basicPrimaryHits; h++) {
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (
+              primary.ghost.caught ||
+              primary.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(primary.ghost.id)
+            ) {
+              break;
+            }
+            const extraHit = handlePointerTap(
+              state,
+              primary.bounds.cx,
+              primary.bounds.hitCy,
+              rng,
+              {
+                source: 'phoenix_helper',
+                targetGhostId: primary.ghost.id,
+              }
+            );
+            if (extraHit.hit) {
+              emitRipple(state, extraHit.x, extraHit.y, 10, 52, 0.32, rippleColor, 'pop');
+              if (extraHit.leveledUpTo !== undefined) {
+                latestLevelUp = extraHit.leveledUpTo;
+              }
+            }
+          }
+
+          // Multi-target strikes for Stages 2-5 (up to basicMaxTargets)
+          for (const extra of helperTargets) {
+            if (hitTargetIds.size >= basicMaxTargets) break;
+            if (hitTargetIds.has(extra.ghost.id)) continue;
+            if (
+              extra.ghost.caught ||
+              extra.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(extra.ghost.id)
+            ) {
+              continue;
+            }
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            hitTargetIds.add(extra.ghost.id);
+            const multiRes = handlePointerTap(
+              state,
+              extra.bounds.cx,
+              extra.bounds.hitCy,
+              rng,
+              {
+                source: 'phoenix_helper',
+                targetGhostId: extra.ghost.id,
+              }
+            );
+            if (multiRes.hit) {
+              pushHelperAttackBeamFx(
+                state.helperCompanion,
+                activeHelperId,
+                dockOriginX,
+                dockOriginY,
+                multiRes.x,
+                multiRes.y,
+                { variant: 'primary' }
+              );
+              emitRipple(state, multiRes.x, multiRes.y, 9, 48, 0.32, rippleColor, 'pop');
+              if (multiRes.leveledUpTo !== undefined) {
+                latestLevelUp = multiRes.leveledUpTo;
+              }
+            }
+          }
+
+          // Apply spore/slime slow effect on surviving hit/nearby ghosts when stage supports it
+          if (basicSlowSec > 0) {
+            const slowRadius = stageSpec.fieldRadiusPx ?? 160;
+            for (const candidate of helperTargets) {
+              if (candidate.ghost.caught || candidate.ghost.lifecycle === 'dying') continue;
+              const dist = Math.hypot(
+                candidate.bounds.cx - firstResult.x,
+                candidate.bounds.hitCy - firstResult.y
+              );
+              if (hitTargetIds.has(candidate.ghost.id) || dist <= slowRadius) {
+                candidate.ghost.helperSlowTimer = Math.max(
+                  candidate.ghost.helperSlowTimer ?? 0,
+                  basicSlowSec
+                );
+              }
+            }
+          }
+        }
+
+        // 1. Kıvılcım Hayalet (spark_chain): 5-stage chained electric jumps + rapid multi-hits
+        if (
+          effectKind === 'spark_chain' &&
+          state.levelTransitionTimer <= 0 &&
+          state.bossDefeatTimer <= 0
+        ) {
+          const sparkPrimaryHits = stageSpec?.primaryHits ?? catalogSpec?.hitsPerTarget ?? 1;
+          for (let h = 1; h < sparkPrimaryHits; h++) {
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (
+              primary.ghost.caught ||
+              primary.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(primary.ghost.id)
+            ) {
+              break;
+            }
+            const follow = handlePointerTap(state, primary.bounds.cx, primary.bounds.hitCy, rng, {
+              source: 'phoenix_helper',
+              targetGhostId: primary.ghost.id,
+            });
+            if (follow.hit) {
+              emitRipple(state, follow.x, follow.y, 10, 52, 0.3, '#38BDF8', 'pop');
+              if (follow.leveledUpTo !== undefined) latestLevelUp = follow.leveledUpTo;
+            }
+          }
+
+          const maxTargets = stageSpec?.maxTargets ?? catalogSpec?.maxTargets ?? 3;
+          const chainRadius = Math.max(
+            stageSpec?.chainRadiusPx ?? catalogSpec?.chainRadiusPx ?? 260,
+            state.width * 0.42
+          );
+          let prevX = firstResult.x;
+          let prevY = firstResult.y;
+
+          while (hitTargetIds.size < maxTargets) {
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            let nearest: (typeof helperTargets)[number] | null = null;
+            let nearestDist = Infinity;
+            for (const candidate of helperTargets) {
+              if (hitTargetIds.has(candidate.ghost.id)) continue;
+              if (
+                candidate.ghost.caught ||
+                candidate.ghost.lifecycle === 'dying' ||
+                state.scoredGhostIds.has(candidate.ghost.id)
+              ) {
+                continue;
+              }
+              const d = Math.hypot(candidate.bounds.cx - prevX, candidate.bounds.hitCy - prevY);
+              if (d <= chainRadius && d < nearestDist) {
+                nearestDist = d;
+                nearest = candidate;
+              }
+            }
+            if (!nearest) break;
+
+            hitTargetIds.add(nearest.ghost.id);
+            const hopRes = handlePointerTap(
+              state,
+              nearest.bounds.cx,
+              nearest.bounds.hitCy,
+              rng,
+              {
+                source: 'phoenix_helper',
+                targetGhostId: nearest.ghost.id,
+              }
+            );
+            if (hopRes.hit) {
+              pushHelperAttackBeamFx(
+                state.helperCompanion,
+                activeHelperId,
+                prevX,
+                prevY,
+                hopRes.x,
+                hopRes.y,
+                { variant: 'chain' }
+              );
+              emitRipple(state, hopRes.x, hopRes.y, 10, 50, 0.32, '#38BDF8', 'pop');
+              prevX = hopRes.x;
+              prevY = hopRes.y;
+              if (hopRes.leveledUpTo !== undefined) {
+                latestLevelUp = hopRes.leveledUpTo;
+              }
+            }
+          }
+        }
+
+        // 2. Makinist Hayalet (auto_tap_support): 5-stage mini helper drone multi-strike + tap-support scaling
+        if (
+          effectKind === 'auto_tap_support' &&
+          state.levelTransitionTimer <= 0 &&
+          state.bossDefeatTimer <= 0
+        ) {
+          const mechPrimaryHits = stageSpec?.primaryHits ?? 1;
+          for (let h = 1; h < mechPrimaryHits; h++) {
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (
+              primary.ghost.caught ||
+              primary.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(primary.ghost.id)
+            ) {
+              break;
+            }
+            const follow = handlePointerTap(state, primary.bounds.cx, primary.bounds.hitCy, rng, {
+              source: 'phoenix_helper',
+              targetGhostId: primary.ghost.id,
+            });
+            if (follow.hit) {
+              emitRipple(state, follow.x, follow.y, 9, 48, 0.3, '#F59E0B', 'pop');
+              if (follow.leveledUpTo !== undefined) latestLevelUp = follow.leveledUpTo;
+            }
+          }
+
+          const droneOriginX = Math.max(46, Math.min(state.width - 46, dockOriginX + 34));
+          const droneOriginY = Math.max(84, dockOriginY - 36);
+          const maxMechTargets = stageSpec?.maxTargets ?? catalogSpec?.maxTargets ?? 2;
+          let droneStruckAny = false;
+
+          for (const candidate of helperTargets) {
+            if (hitTargetIds.size >= maxMechTargets) break;
+            if (hitTargetIds.has(candidate.ghost.id)) continue;
+            if (
+              candidate.ghost.caught ||
+              candidate.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(candidate.ghost.id)
+            ) {
+              continue;
+            }
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            hitTargetIds.add(candidate.ghost.id);
+            const droneRes = handlePointerTap(
+              state,
+              candidate.bounds.cx,
+              candidate.bounds.hitCy,
+              rng,
+              {
+                source: 'phoenix_helper',
+                targetGhostId: candidate.ghost.id,
+              }
+            );
+            if (droneRes.hit) {
+              droneStruckAny = true;
+              pushHelperAttackBeamFx(
+                state.helperCompanion,
+                activeHelperId,
+                droneOriginX,
+                droneOriginY,
+                droneRes.x,
+                droneRes.y,
+                { variant: 'drone' }
+              );
+              emitRipple(state, droneRes.x, droneRes.y, 9, 48, 0.32, '#F59E0B', 'pop');
+              if (droneRes.leveledUpTo !== undefined) {
+                latestLevelUp = droneRes.leveledUpTo;
+              }
+            }
+          }
+
+          if (
+            !droneStruckAny &&
+            !primary.ghost.caught &&
+            primary.ghost.lifecycle !== 'dying' &&
+            !state.scoredGhostIds.has(primary.ghost.id)
+          ) {
+            const droneFollowUp = handlePointerTap(
+              state,
+              primary.bounds.cx,
+              primary.bounds.hitCy,
+              rng,
+              {
+                source: 'phoenix_helper',
+                targetGhostId: primary.ghost.id,
+              }
+            );
+            if (droneFollowUp.hit) {
+              pushHelperAttackBeamFx(
+                state.helperCompanion,
+                activeHelperId,
+                droneOriginX,
+                droneOriginY,
+                droneFollowUp.x,
+                droneFollowUp.y,
+                { variant: 'drone' }
+              );
+              emitRipple(state, droneFollowUp.x, droneFollowUp.y, 9, 48, 0.32, '#F59E0B', 'pop');
+              if (droneFollowUp.leveledUpTo !== undefined) {
+                latestLevelUp = droneFollowUp.leveledUpTo;
+              }
+            }
+          }
+        }
+
+        // 3. Buzul Hayalet (freeze_burst): 5-stage ice wave/storm freezes & slows targets + scales hits
+        if (effectKind === 'freeze_burst') {
+          const freezeDurationSec =
+            stageSpec?.freezeDurationSec ?? catalogSpec?.freezeDurationSec ?? 1.6;
+          const slowDurationSec =
+            stageSpec?.slowDurationSec ?? catalogSpec?.slowDurationSec ?? 2.4;
+          const maxFreezeCount = stageSpec?.maxTargets ?? catalogSpec?.maxTargets ?? 3;
+          const frostPrimaryHits = stageSpec?.primaryHits ?? 1;
+          const frostStormRadius = Math.max(
+            stageSpec?.fieldRadiusPx ?? catalogSpec?.fieldRadiusPx ?? 190,
+            state.width * 0.35
+          );
+          for (let h = 1; h < frostPrimaryHits; h++) {
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (
+              primary.ghost.caught ||
+              primary.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(primary.ghost.id)
+            ) {
+              break;
+            }
+            const follow = handlePointerTap(state, primary.bounds.cx, primary.bounds.hitCy, rng, {
+              source: 'phoenix_helper',
+              targetGhostId: primary.ghost.id,
+            });
+            if (follow.hit && follow.leveledUpTo !== undefined) {
+              latestLevelUp = follow.leveledUpTo;
+            }
+          }
+          pushHelperAttackBeamFx(
+            state.helperCompanion,
+            activeHelperId,
+            firstResult.x,
+            firstResult.y,
+            firstResult.x,
+            firstResult.y,
+            { variant: 'field', fieldRadiusPx: frostStormRadius }
+          );
+          let frozenCount = 0;
+          const seenIceIds = new Set<number>();
+          for (const candidate of helperTargets) {
+            if (seenIceIds.has(candidate.ghost.id)) continue;
+            if (candidate.ghost.caught || candidate.ghost.lifecycle === 'dying') continue;
+            seenIceIds.add(candidate.ghost.id);
+            candidate.ghost.helperSlowTimer = Math.max(
+              candidate.ghost.helperSlowTimer ?? 0,
+              slowDurationSec
+            );
+            if (frozenCount < maxFreezeCount) {
+              candidate.ghost.helperFreezeTimer = Math.max(
+                candidate.ghost.helperFreezeTimer ?? 0,
+                freezeDurationSec
+              );
+              emitRipple(
+                state,
+                candidate.bounds.cx,
+                candidate.bounds.hitCy,
+                10,
+                54,
+                0.42,
+                '#67E8F9',
+                'pop'
+              );
+              frozenCount += 1;
+            }
+          }
+        }
+
+        // 4. Gölge Hayalet (shadow_strike): 5-stage multi-hit claw + rapid teleport transit + shadow storm field
+        if (
+          effectKind === 'shadow_strike' &&
+          state.levelTransitionTimer <= 0 &&
+          state.bossDefeatTimer <= 0
+        ) {
+          const shadowPrimaryHits = stageSpec?.primaryHits ?? catalogSpec?.hitsPerTarget ?? 2;
+          for (let h = 1; h < shadowPrimaryHits; h++) {
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (
+              primary.ghost.caught ||
+              primary.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(primary.ghost.id)
+            ) {
+              break;
+            }
+            const secondHit = handlePointerTap(
+              state,
+              primary.bounds.cx,
+              primary.bounds.hitCy,
+              rng,
+              {
+                source: 'phoenix_helper',
+                targetGhostId: primary.ghost.id,
+              }
+            );
+            if (secondHit.hit) {
+              emitRipple(state, secondHit.x, secondHit.y, 10, 56, 0.32, '#A855F7', 'pop');
+              if (secondHit.leveledUpTo !== undefined) {
+                latestLevelUp = secondHit.leveledUpTo;
+              }
+            }
+          }
+
+          const maxShadowTargets = stageSpec?.maxTargets ?? catalogSpec?.maxTargets ?? 3;
+          let prevX = firstResult.x;
+          let prevY = firstResult.y;
+          for (const extra of helperTargets) {
+            if (hitTargetIds.size >= maxShadowTargets) break;
+            if (hitTargetIds.has(extra.ghost.id)) continue;
+            if (
+              extra.ghost.caught ||
+              extra.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(extra.ghost.id)
+            ) {
+              continue;
+            }
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            hitTargetIds.add(extra.ghost.id);
+            const blinkRes = handlePointerTap(
+              state,
+              extra.bounds.cx,
+              extra.bounds.hitCy,
+              rng,
+              {
+                source: 'phoenix_helper',
+                targetGhostId: extra.ghost.id,
+              }
+            );
+            if (blinkRes.hit) {
+              pushHelperAttackBeamFx(
+                state.helperCompanion,
+                activeHelperId,
+                prevX,
+                prevY,
+                blinkRes.x,
+                blinkRes.y,
+                { variant: 'claw' }
+              );
+              emitRipple(state, blinkRes.x, blinkRes.y, 10, 52, 0.34, '#A855F7', 'pop');
+              prevX = blinkRes.x;
+              prevY = blinkRes.y;
+              if (blinkRes.leveledUpTo !== undefined) {
+                latestLevelUp = blinkRes.leveledUpTo;
+              }
+            }
+          }
+          pushHelperAttackBeamFx(
+            state.helperCompanion,
+            activeHelperId,
+            prevX,
+            prevY,
+            prevX,
+            prevY,
+            { variant: 'field', fieldRadiusPx: stageSpec?.fieldRadiusPx ?? catalogSpec?.fieldRadiusPx ?? 145 }
+          );
+        }
+
+        // 5. Elektrik Hayalet (electric_field): 5-stage AoE electric field + scaled hits + stun
+        if (
+          effectKind === 'electric_field' &&
+          state.levelTransitionTimer <= 0 &&
+          state.bossDefeatTimer <= 0
+        ) {
+          const elecPrimaryHits = stageSpec?.primaryHits ?? catalogSpec?.hitsPerTarget ?? 1;
+          for (let h = 1; h < elecPrimaryHits; h++) {
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (
+              primary.ghost.caught ||
+              primary.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(primary.ghost.id)
+            ) {
+              break;
+            }
+            const follow = handlePointerTap(state, primary.bounds.cx, primary.bounds.hitCy, rng, {
+              source: 'phoenix_helper',
+              targetGhostId: primary.ghost.id,
+            });
+            if (follow.hit) {
+              emitRipple(state, follow.x, follow.y, 11, 56, 0.34, '#FACC15', 'pop');
+              if (follow.leveledUpTo !== undefined) latestLevelUp = follow.leveledUpTo;
+            }
+          }
+
+          const fieldRadius = Math.max(
+            stageSpec?.fieldRadiusPx ?? catalogSpec?.fieldRadiusPx ?? 220,
+            state.width * 0.36
+          );
+          const maxFieldTargets = stageSpec?.maxTargets ?? catalogSpec?.maxTargets ?? 3;
+          const stunDurationSec =
+            stageSpec?.stunDurationSec ?? catalogSpec?.stunDurationSec ?? 1.4;
+          const fieldCenterX = firstResult.x;
+          const fieldCenterY = firstResult.y;
+
+          pushHelperAttackBeamFx(
+            state.helperCompanion,
+            activeHelperId,
+            fieldCenterX,
+            fieldCenterY,
+            fieldCenterX,
+            fieldCenterY,
+            { variant: 'field', fieldRadiusPx: fieldRadius }
+          );
+
+          const inFieldTargets = helperTargets
+            .map((entry) => ({
+              entry,
+              dist: Math.hypot(entry.bounds.cx - fieldCenterX, entry.bounds.hitCy - fieldCenterY),
+            }))
+            .filter((item) => item.dist <= fieldRadius)
+            .sort((a, b) => a.dist - b.dist);
+
+          for (const { entry } of inFieldTargets) {
+            if (hitTargetIds.size >= maxFieldTargets) break;
+            if (hitTargetIds.has(entry.ghost.id)) continue;
+            if (
+              entry.ghost.caught ||
+              entry.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(entry.ghost.id)
+            ) {
+              continue;
+            }
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            hitTargetIds.add(entry.ghost.id);
+            const fieldRes = handlePointerTap(
+              state,
+              entry.bounds.cx,
+              entry.bounds.hitCy,
+              rng,
+              {
+                source: 'phoenix_helper',
+                targetGhostId: entry.ghost.id,
+              }
+            );
+            if (fieldRes.hit) {
+              pushHelperAttackBeamFx(
+                state.helperCompanion,
+                activeHelperId,
+                fieldCenterX,
+                fieldCenterY,
+                fieldRes.x,
+                fieldRes.y,
+                { variant: 'primary' }
+              );
+              emitRipple(state, fieldRes.x, fieldRes.y, 12, 56, 0.36, '#FACC15', 'pop');
+              if (fieldRes.leveledUpTo !== undefined) {
+                latestLevelUp = fieldRes.leveledUpTo;
+              }
+            }
+          }
+
+          for (const { entry } of inFieldTargets) {
+            if (entry.ghost.caught || entry.ghost.lifecycle === 'dying') continue;
+            entry.ghost.helperStunTimer = Math.max(
+              entry.ghost.helperStunTimer ?? 0,
+              stunDurationSec
+            );
+            emitRipple(
+              state,
+              entry.bounds.cx,
+              entry.bounds.hitCy,
+              9,
+              46,
+              0.38,
+              '#FACC15',
+              'pop'
+            );
+          }
+        }
+
+        // 6. Efsanevi Ejderha (dragon_legendary): 5-stage progressive real gameplay attacks
+        //    Lv1: Küçük Ateş Topu (1 target, 1 hit)
+        //    Lv2: Hızlı Ateş Topları (2 hits: extra hit on tough primary or 2nd target)
+        //    Lv3: Ejderha Nefesi · Alev Püskürtme (up to 3 targets, primary up to 2 hits)
+        //    Lv4: Kadim Ateş Ejderhası · Geniş Ateş Dalgası (up to 4 targets + 210px flame wave)
+        //    Lv5: Efsanevi Ejderha Ateşi (up to 5 targets, primary up to 3 hits + 260px firestorm)
+        if (
+          effectKind === 'dragon_legendary' &&
+          state.levelTransitionTimer <= 0 &&
+          state.bossDefeatTimer <= 0
+        ) {
+          const dragonStage = getDragonEvolutionStage(state.helperCompanion.level);
+          const stageColor = dragonStage.accentColor;
+
+          // Emit wide flame wave / legendary firestorm field FX for Stage 4 & 5
+          if (dragonStage.level >= 4 && dragonStage.waveRadiusPx > 0) {
+            pushHelperAttackBeamFx(
+              state.helperCompanion,
+              activeHelperId,
+              firstResult.x,
+              firstResult.y,
+              firstResult.x,
+              firstResult.y,
+              { variant: 'field', fieldRadiusPx: dragonStage.waveRadiusPx }
+            );
+            emitRipple(
+              state,
+              firstResult.x,
+              firstResult.y,
+              18,
+              dragonStage.waveRadiusPx * 0.52,
+              0.46,
+              stageColor,
+              'pop'
+            );
+          }
+
+          // Additional primary hits for multi-HP / boss targets (Lv2-4: up to 2 hits, Lv5: up to 3 hits)
+          const extraPrimaryHits = Math.max(0, dragonStage.primaryHits - 1);
+          for (let h = 0; h < extraPrimaryHits; h++) {
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (
+              primary.ghost.caught ||
+              primary.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(primary.ghost.id)
+            ) {
+              break;
+            }
+            const followUp = handlePointerTap(
+              state,
+              primary.bounds.cx,
+              primary.bounds.hitCy,
+              rng,
+              {
+                source: 'phoenix_helper',
+                targetGhostId: primary.ghost.id,
+              }
+            );
+            if (followUp.hit) {
+              if (dragonStage.level === 2) {
+                pushHelperAttackBeamFx(
+                  state.helperCompanion,
+                  activeHelperId,
+                  dockOriginX + 12,
+                  dockOriginY - 10,
+                  followUp.x,
+                  followUp.y,
+                  { variant: 'primary' }
+                );
+              }
+              emitFieryFlameBurst(state, followUp.x, followUp.y, 0.78 + dragonStage.level * 0.06);
+              emitRipple(state, followUp.x, followUp.y, 12, 56 + dragonStage.level * 6, 0.34, stageColor, 'pop');
+              if (followUp.leveledUpTo !== undefined) {
+                latestLevelUp = followUp.leveledUpTo;
+              }
+            }
+          }
+
+          // Multi-target fireballs / dragon breath / flame wave / legendary firestorm
+          const maxDragonTargets = dragonStage.maxTargets;
+          const secondaryVariant = dragonStage.level >= 3 ? 'breath' : 'primary';
+          for (const extra of helperTargets) {
+            if (hitTargetIds.size >= maxDragonTargets) break;
+            if (hitTargetIds.has(extra.ghost.id)) continue;
+            if (
+              extra.ghost.caught ||
+              extra.ghost.lifecycle === 'dying' ||
+              state.scoredGhostIds.has(extra.ghost.id)
+            ) {
+              continue;
+            }
+            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            hitTargetIds.add(extra.ghost.id);
+            const extraRes = handlePointerTap(
+              state,
+              extra.bounds.cx,
+              extra.bounds.hitCy,
+              rng,
+              {
+                source: 'phoenix_helper',
+                targetGhostId: extra.ghost.id,
+              }
+            );
+            if (extraRes.hit) {
+              pushHelperAttackBeamFx(
+                state.helperCompanion,
+                activeHelperId,
+                dockOriginX,
+                dockOriginY,
+                extraRes.x,
+                extraRes.y,
+                { variant: secondaryVariant }
+              );
+              emitFieryFlameBurst(state, extraRes.x, extraRes.y, 0.72 + dragonStage.level * 0.06);
+              emitRipple(
+                state,
+                extraRes.x,
+                extraRes.y,
+                11,
+                50 + dragonStage.level * 6,
+                0.36,
+                stageColor,
+                'pop'
+              );
+              if (extraRes.leveledUpTo !== undefined) {
+                latestLevelUp = extraRes.leveledUpTo;
+              }
+            }
+          }
+        }
+
+        events.phoenixAutoAttack = firstResult;
+        if (latestLevelUp !== undefined) {
+          events.leveledUpTo = latestLevelUp;
+        }
+      }
     }
   }
 
@@ -5905,13 +7764,16 @@ export type AbilityActivationFailureReason =
   | 'on_cooldown'
   | 'level_cap_reached'
   | 'already_active'
-  | 'no_valid_target';
+  | 'no_valid_target'
+  | 'targeting_cancelled';
 
 export interface ActivateAbilityResult {
   readonly ok: boolean;
   readonly abilityId: AbilityId;
   readonly reason?: AbilityActivationFailureReason;
   readonly affectedGhostId?: number;
+  /** True when Sihirli Ağ entered manual ghost target selection mode (zero charge consumed yet) */
+  readonly targetingArmed?: boolean;
 }
 
 /**
@@ -5926,6 +7788,7 @@ export function activateAbility(
   if (
     state.phase !== 'playing' ||
     state.levelTransitionTimer > 0 ||
+    state.levelCompleteRetreatTimer > 0 ||
     state.bossDefeatTimer > 0 ||
     state.lives <= 0
   ) {
@@ -5943,6 +7806,37 @@ export function activateAbility(
   }
 
   const cooldownSec = getAbilityCooldownSec(abilityId, state.difficulty);
+
+  const triggerMatchingDemoEffect = (activatedId: AbilityId) => {
+    if (
+      state.activeItemDemo &&
+      (state.activeItemDemo.phase === 'awaiting_use' || state.activeItemDemo.phase === 'staging') &&
+      state.activeItemDemo.abilityId === activatedId
+    ) {
+      state.activeItemDemo.phase = 'effect_playing';
+      state.activeItemDemo.effectElapsedSec = 0;
+      // Release demo/surge flags on all live ghosts so they stay 100% real, clickable, and
+      // reward-giving gameplay objects under the active ability's real effect!
+      for (let i = 0; i < state.ghosts.length; i++) {
+        const g = state.ghosts[i];
+        if (g.isIntroDemoGhost || g.isIntroSurgeGhost) {
+          g.isIntroDemoGhost = false;
+          g.isIntroSurgeGhost = false;
+          g.noMissPenalty = false;
+        }
+      }
+      if (activatedId === 'ability_gold_magnet') {
+        let staggerIdx = 0;
+        for (let i = 0; i < state.drops.length; i++) {
+          const d = state.drops[i];
+          if (d.isIntroDemoDrop && !d.collected && !state.collectedDropIds.has(d.id)) {
+            d.magnetDelaySec = staggerIdx * 0.055;
+            staggerIdx += 1;
+          }
+        }
+      }
+    }
+  };
 
   if (abilityId === 'ability_magic_lantern') {
     if (ab.lanternRemaining > 0) {
@@ -5964,6 +7858,7 @@ export function activateAbility(
     }
     ab.cooldowns[abilityId] = cooldownSec;
     ab.usesThisLevel[abilityId] = (ab.usesThisLevel[abilityId] ?? 0) + 1;
+    triggerMatchingDemoEffect(abilityId);
     emitFloatingText(state, state.width * 0.5, Math.max(108, state.height * 0.24), 'SİHİRLİ FENER · 3sn DONMA!', '#BAE6FD');
     return { ok: true, abilityId };
   }
@@ -5975,63 +7870,41 @@ export function activateAbility(
     ab.hourglassRemaining = def.durationSec;
     ab.cooldowns[abilityId] = cooldownSec;
     ab.usesThisLevel[abilityId] = (ab.usesThisLevel[abilityId] ?? 0) + 1;
+    triggerMatchingDemoEffect(abilityId);
     emitFloatingText(state, state.width * 0.5, Math.max(108, state.height * 0.24), 'ZAMAN YAVAŞLADI · 4sn', '#A5F3FC');
     return { ok: true, abilityId };
   }
 
   if (abilityId === 'ability_magic_net') {
+    if (ab.netTargetingActive) {
+      ab.netTargetingActive = false;
+      return { ok: false, abilityId, reason: 'targeting_cancelled' };
+    }
     if (ab.netRemaining > 0 && ab.nettedGhostId !== null) {
       return { ok: false, abilityId, reason: 'already_active' };
     }
-    // Strictly select 1 single non-Boss catchable ghost (NEVER works on Bosses!)
-    const eligible = state.ghosts.filter(
-      (g) =>
-        !g.isBoss &&
-        !g.caught &&
-        !g.ambient &&
-        g.lifecycle !== 'dying' &&
-        g.lifecycle !== 'bubbling' &&
-        g.emergeProgress >= 0.12
+    // Manual target selection: NEVER auto-select a random ghost and NEVER consume a charge yet.
+    // Charge, cooldown, and level usage are applied strictly when the player taps a valid non-Boss ghost.
+    ab.netTargetingActive = true;
+    emitFloatingText(
+      state,
+      state.width * 0.5,
+      Math.max(108, state.height * 0.24),
+      'SİHİRLİ AĞ · HEDEF HAYALETE DOKUN!',
+      '#BBF7D0'
     );
-    if (eligible.length === 0) {
-      return { ok: false, abilityId, reason: 'no_valid_target' };
-    }
-    // Pick the single most urgent normal ghost (closest approacher, sinking, or highest hover progress)
-    eligible.sort((a, b) => {
-      const scoreUrgency = (g: GhostEntity): number => {
-        if (g.movementMode === 'approach' && g.approach) {
-          return 2.0 + g.approach.progress;
-        }
-        if (g.lifecycle === 'sinking') {
-          return 1.5 + g.phaseTime / Math.max(0.05, g.phaseDuration);
-        }
-        return g.phaseTime / Math.max(0.05, g.phaseDuration);
-      };
-      return scoreUrgency(b) - scoreUrgency(a);
-    });
-    const target = eligible[0];
-    ab.nettedGhostId = target.id;
-    ab.netRemaining = def.durationSec;
-    ab.cooldowns[abilityId] = cooldownSec;
-    ab.usesThisLevel[abilityId] = (ab.usesThisLevel[abilityId] ?? 0) + 1;
-    const sp = state.spawnPoints.find((s) => s.id === target.spawnId);
-    if (sp) {
-      const tx = sp.x + (target.dodgeOffsetX ?? 0);
-      const ty = Math.max(92, sp.y - 42 * sp.scale);
-      emitRipple(state, tx, ty, 12, 62, 0.42, '#86EFAC', 'pop');
-      emitFloatingText(state, tx, Math.max(78, ty - 26), 'SİHİRLİ AĞ!', '#BBF7D0');
-    }
-    return { ok: true, abilityId, affectedGhostId: target.id };
+    return { ok: true, abilityId, targetingArmed: true };
   }
 
   if (abilityId === 'ability_swamp_shield') {
-    if (ab.shieldRemaining > 0 && ab.shieldBlocksRemaining > 0) {
+    if (ab.shieldRemaining > 0) {
       return { ok: false, abilityId, reason: 'already_active' };
     }
     ab.shieldRemaining = def.durationSec;
-    ab.shieldBlocksRemaining = 1;
+    ab.shieldBlocksRemaining = 999;
     ab.cooldowns[abilityId] = cooldownSec;
     ab.usesThisLevel[abilityId] = (ab.usesThisLevel[abilityId] ?? 0) + 1;
+    triggerMatchingDemoEffect(abilityId);
     emitFloatingText(state, state.width * 0.5, Math.max(108, state.height * 0.24), 'BATAKLIK KALKANI · 5sn', '#86EFAC');
     return { ok: true, abilityId };
   }
@@ -6043,6 +7916,7 @@ export function activateAbility(
     ab.magnetRemaining = def.durationSec;
     ab.cooldowns[abilityId] = cooldownSec;
     ab.usesThisLevel[abilityId] = (ab.usesThisLevel[abilityId] ?? 0) + 1;
+    triggerMatchingDemoEffect(abilityId);
     emitFloatingText(state, state.width * 0.5, Math.max(108, state.height * 0.24), 'ALTIN MIKNATISI · 8sn', '#FDE047');
     return { ok: true, abilityId };
   }
@@ -6459,6 +8333,7 @@ export function getHudSnapshot(state: GameState): HudSnapshot {
     maxLives: state.maxLives,
     runLivesCollected: state.runLivesCollected,
     lifeGainTick: state.lifeGainTick,
+    lifeLossTick: state.lifeLossTick,
     streak: state.streak,
     maxCombo: state.maxCombo,
     comboMultiplier: comboProg.multiplier,
@@ -6475,6 +8350,9 @@ export function getHudSnapshot(state: GameState): HudSnapshot {
     adminSpeedMultiplier: state.adminSpeedMultiplier,
     helperCompanion: buildHelperCompanionHudInfo(state.helperCompanion, state.difficulty),
     abilities: buildAbilityHudSnapshot(state.abilities, state.difficulty),
+    itemIntroSurgeActive: state.itemIntroSurgeActive,
+    activeItemDemoLevel: state.activeItemDemo?.level ?? null,
+    activeItemDemoAbilityId: state.activeItemDemo?.abilityId ?? null,
     summary: state.summary,
   };
 }

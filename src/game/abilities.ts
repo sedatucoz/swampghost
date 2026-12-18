@@ -27,8 +27,8 @@ export function isAbilityId(id: string): id is AbilityId {
   return (ABILITY_IDS as readonly string[]).includes(id);
 }
 
-/** Maximum consumable charges a player can carry in wallet per ability */
-export const ABILITY_MAX_CHARGES = 9;
+/** Maximum consumable charges a player can carry in wallet per ability (supports 1x, 3x, 5x packs) */
+export const ABILITY_MAX_CHARGES = 25;
 
 /** Effective movement/timer speed multiplier for ghosts & Boss while Zaman Kum Saati is active */
 export const HOURGLASS_SPEED_MULTIPLIER = 0.45;
@@ -76,7 +76,7 @@ export const ABILITY_DEFINITIONS: Readonly<Record<AbilityId, AbilityDefinition>>
     description:
       'Ekrandaki tüm hayaletleri ve Boss’u 3 saniyeliğine dondurur. Donmuş hedefleri yakalamaya devam edebilirsin.',
     effectBadge: '3 sn Tüm Hayalet & Boss Donma',
-    price: 75,
+    price: 150,
     durationSec: MAGIC_LANTERN_DURATION_SEC,
     baseCooldownSec: 14,
     maxUsesPerLevelByDifficulty: Object.freeze({
@@ -97,7 +97,7 @@ export const ABILITY_DEFINITIONS: Readonly<Record<AbilityId, AbilityDefinition>>
     description:
       'Tüm hayaletlerin ve Boss’un hareket hızını 4 saniyeliğine belirgin şekilde yavaşlatır.',
     effectBadge: '4 sn Hareket Yavaşlatma',
-    price: 60,
+    price: 125,
     durationSec: HOURGLASS_DURATION_SEC,
     baseCooldownSec: 12,
     maxUsesPerLevelByDifficulty: Object.freeze({
@@ -116,9 +116,9 @@ export const ABILITY_DEFINITIONS: Readonly<Record<AbilityId, AbilityDefinition>>
     name: 'Sihirli Ağ',
     shortName: 'Ağ',
     description:
-      'Ekrandaki 1 normal hayaleti 3 saniyeliğine yerinde sabitler. Boss üzerinde çalışmaz.',
-    effectBadge: '3 sn Tek Hayalet Sabitleme',
-    price: 35,
+      'Aktif et ve sabitlemek istediğin 1 normal hayalete dokun. Seçtiğin hayaleti 3 saniyeliğine yerinde sabitler. Boss üzerinde çalışmaz.',
+    effectBadge: '3 sn Seçili Hayaleti Sabitle',
+    price: 75,
     durationSec: MAGIC_NET_DURATION_SEC,
     baseCooldownSec: 7,
     maxUsesPerLevelByDifficulty: Object.freeze({
@@ -137,9 +137,9 @@ export const ABILITY_DEFINITIONS: Readonly<Record<AbilityId, AbilityDefinition>>
     name: 'Bataklık Kalkanı',
     shortName: 'Kalkan',
     description:
-      '5 saniye boyunca aktif kalır ve en fazla 1 hayaletin kaçmasını engelleyerek canını korur.',
-    effectBadge: '5 sn · 1 Kaçış Engeller',
-    price: 45,
+      '5 saniye boyunca aktif kalır ve bu süre boyunca kaçan tüm hayaletlerin kaçış kotasını artırmasını engeller.',
+    effectBadge: '5 sn · Tüm Kaçışları Engeller',
+    price: 95,
     durationSec: SWAMP_SHIELD_DURATION_SEC,
     baseCooldownSec: 11,
     maxUsesPerLevelByDifficulty: Object.freeze({
@@ -160,7 +160,7 @@ export const ABILITY_DEFINITIONS: Readonly<Record<AbilityId, AbilityDefinition>>
     description:
       '8 saniye boyunca bataklıkta beliren altın düşüşlerini kendine çekerek otomatik toplar. Yeni altın üretmez.',
     effectBadge: '8 sn Altın Çekimi',
-    price: 55,
+    price: 115,
     durationSec: GOLD_MAGNET_DURATION_SEC,
     baseCooldownSec: 10,
     maxUsesPerLevelByDifficulty: Object.freeze({
@@ -236,13 +236,15 @@ export interface AbilityRuntimeState {
   lanternRemaining: number;
   /** Zaman Kum Saati remaining slow duration (0..4.0s) */
   hourglassRemaining: number;
+  /** Sihirli Ağ currently armed and awaiting player's manual ghost target tap */
+  netTargetingActive: boolean;
   /** Sihirli Ağ currently immobilized single non-Boss ghost ID (or null) */
   nettedGhostId: number | null;
   /** Sihirli Ağ remaining immobilize duration (0..3.0s) */
   netRemaining: number;
-  /** Bataklık Kalkanı remaining active window (0..5.0s) */
+  /** Bataklık Kalkanı remaining active window (0..5.0s; blocks ALL escaped ghosts until expiry) */
   shieldRemaining: number;
-  /** Remaining escape blocks during active shield window (strictly 1 when active, 0 once spent) */
+  /** Legacy compatibility mirror (stays > 0 while shieldRemaining > 0) */
   shieldBlocksRemaining: number;
   /** Altın Mıknatısı remaining active duration (0..8.0s) */
   magnetRemaining: number;
@@ -258,6 +260,7 @@ export function createInitialAbilityRuntimeState(): AbilityRuntimeState {
   return {
     lanternRemaining: 0,
     hourglassRemaining: 0,
+    netTargetingActive: false,
     nettedGhostId: null,
     netRemaining: 0,
     shieldRemaining: 0,
@@ -295,6 +298,7 @@ export interface AbilitySlotHudSnapshot {
 export interface AbilityHudSnapshot {
   readonly lanternActive: boolean;
   readonly hourglassActive: boolean;
+  readonly netTargetingActive: boolean;
   readonly netActive: boolean;
   readonly shieldActive: boolean;
   readonly magnetActive: boolean;
@@ -321,8 +325,9 @@ export function buildAbilityHudSnapshot(
   return {
     lanternActive: runtime.lanternRemaining > 0,
     hourglassActive: runtime.hourglassRemaining > 0,
+    netTargetingActive: Boolean(runtime.netTargetingActive),
     netActive: runtime.netRemaining > 0 && runtime.nettedGhostId !== null,
-    shieldActive: runtime.shieldRemaining > 0 && runtime.shieldBlocksRemaining > 0,
+    shieldActive: runtime.shieldRemaining > 0,
     magnetActive: runtime.magnetRemaining > 0,
     slots: {
       ability_magic_lantern: mkSlot('ability_magic_lantern', runtime.lanternRemaining),

@@ -20,6 +20,8 @@
  *  - Active ONLY for Levels 11–20; Level 1–10 (`levelScenery.ts`) remains 100% untouched.
  */
 
+import { drawSwampGhostWoodenSign } from './levelScenery';
+
 export interface Level11To20SceneryLayout {
   propScale: number;
   moonX: number;
@@ -33,6 +35,8 @@ export interface Level11To20SceneryLayout {
   archPillarHeight: number;
   lanternX: number;
   lanternBaseY: number;
+  signX: number;
+  signBaseY: number;
 }
 
 interface SceneryStar {
@@ -131,6 +135,11 @@ export function getLevel11To20SceneryLayout(
   const lanternX = clamp(archCenterX + archInnerRadius * 0.82, safeW * 0.5, safeW - 26 * propScale);
   const lanternBaseY = archBaseY + 3 * propScale;
 
+  // Weathered SWAMP GHOST shoreline sign placed naturally on the left-center bank, clear of archway & moon
+  const maxSafeSignX = Math.max(58 * propScale, archCenterX - archOuterRadius - 42 * propScale);
+  const signX = clamp(safeW * (isPortrait ? 0.21 : 0.205), 52 * propScale, maxSafeSignX);
+  const signBaseY = sampleLevel11To20ShoreY(signX, safeW, horizonY, propScale) + 18 * propScale;
+
   return {
     propScale,
     moonX,
@@ -144,6 +153,8 @@ export function getLevel11To20SceneryLayout(
     archPillarHeight,
     lanternX,
     lanternBaseY,
+    signX,
+    signBaseY,
   };
 }
 
@@ -288,6 +299,9 @@ function renderStaticRuinsScenery(
 
   // 9. Centerpiece ancient mossy stone archway + climbing vines
   drawAncientStoneArchway(ctx, layout, inkW);
+
+  // 9b. Shared weathered SWAMP GHOST shoreline sign blended into the ruins bank
+  drawSwampGhostWoodenSign(ctx, layout.signX, layout.signBaseY, s * 0.88, inkW);
 
   // 10. Shoreline rocks, pebbles, grass tufts, and detailed weathered lantern frame
   drawForegroundShoreDetails(ctx, width, horizonY, layout, inkW);

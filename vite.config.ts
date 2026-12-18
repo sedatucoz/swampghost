@@ -49,21 +49,29 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      {
-        name: 'verify-required-cinematic-videos',
-        apply: 'build',
-        buildStart(): void {
-          const publicDir = path.resolve(__dirname, 'public');
-          ensureDifficultyIntroVideoStaged(publicDir);
-          assertRequiredVideoAssets(publicDir, 'public');
-        },
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          assertRequiredVideoAssets(path.resolve(__dirname, 'dist'), 'dist');
-        },
-      },
+      (() => {
+        let resolvedOutDir = path.resolve(__dirname, 'dist');
+        let shouldCopyPublicDir = true;
+        return {
+          name: 'verify-required-cinematic-videos',
+          apply: 'build' as const,
+          configResolved(config: {root: string; build: {outDir: string; copyPublicDir: boolean}}): void {
+            resolvedOutDir = path.resolve(config.root, config.build.outDir);
+            shouldCopyPublicDir = config.build.copyPublicDir !== false;
+          },
+          buildStart(): void {
+            const publicDir = path.resolve(__dirname, 'public');
+            ensureDifficultyIntroVideoStaged(publicDir);
+            assertRequiredVideoAssets(publicDir, 'public');
+          },
+          closeBundle(error?: Error): void {
+            if (error || !shouldCopyPublicDir || !fs.existsSync(resolvedOutDir)) {
+              return;
+            }
+            assertRequiredVideoAssets(resolvedOutDir, path.basename(resolvedOutDir));
+          },
+        };
+      })(),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

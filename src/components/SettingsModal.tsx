@@ -91,7 +91,7 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C120E]/82 p-2.5 sm:p-4 pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C120E]/82 p-1.5 sm:p-4 pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
@@ -103,7 +103,7 @@ export function SettingsModal({
     >
       <div
         data-testid="settings-modal"
-        className="flex w-full max-w-[500px] max-h-[calc(100dvh-1.25rem)] flex-col overflow-hidden rounded-[26px] border-[3px] border-[#26180E] bg-[#F3E5C5] shadow-[0_14px_34px_rgba(0,0,0,0.68)]"
+        className="flex w-full max-w-[min(100vw-0.75rem,520px)] max-h-[calc(100dvh-1rem)] flex-col overflow-hidden rounded-[26px] border-[3px] border-[#26180E] bg-[#F3E5C5] shadow-[0_14px_34px_rgba(0,0,0,0.68)]"
       >
         {/* Header */}
         <header className="shrink-0 border-b-[3px] border-[#26180E] bg-gradient-to-b from-[#6B4828] via-[#51341B] to-[#3B2411] px-4 py-3.5">

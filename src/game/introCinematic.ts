@@ -187,3 +187,105 @@ export function computeIntroVideoVolume(
   );
   return Number((peak / 100).toFixed(2));
 }
+
+// ============================================================================
+// Opening Cinematic 6-Second Hold-to-Skip Pure Logic
+// ============================================================================
+
+export const OPENING_SKIP_HOLD_DURATION_MS = 6000;
+export const OPENING_SKIP_HOLD_DURATION_SEC = 6;
+export const OPENING_SKIP_HELPER_TEXT = 'Videoyu atlamak için basılı tut';
+
+export interface HoldSkipSnapshot {
+  readonly holding: boolean;
+  readonly elapsedMs: number;
+  readonly remainingSec: number;
+  readonly progress: number;
+  readonly completed: boolean;
+}
+
+export interface OpeningSkipAvailabilityInput {
+  readonly isVideoPlaying: boolean;
+  readonly exiting: boolean;
+  readonly hasError: boolean;
+  readonly needsGesturePlay: boolean;
+  readonly completed: boolean;
+}
+
+export function createInitialHoldSkipSnapshot(
+  durationMs: number = OPENING_SKIP_HOLD_DURATION_MS
+): HoldSkipSnapshot {
+  const safeDuration = Math.max(1, Math.floor(durationMs));
+  return {
+    holding: false,
+    elapsedMs: 0,
+    remainingSec: Math.ceil(safeDuration / 1000),
+    progress: 0,
+    completed: false,
+  };
+}
+
+/**
+ * Computes deterministic countdown (6 -> 0) and ring/fill progress (0 -> 1)
+ * for continuous hold-to-skip. Releasing before completion resets cleanly.
+ */
+export function computeHoldSkipSnapshot(
+  elapsedMs: number,
+  holding: boolean,
+  durationMs: number = OPENING_SKIP_HOLD_DURATION_MS
+): HoldSkipSnapshot {
+  const safeDuration = Math.max(1, Math.floor(durationMs));
+  if (!holding) {
+    return createInitialHoldSkipSnapshot(safeDuration);
+  }
+  const safeElapsed = Number.isFinite(elapsedMs) ? elapsedMs : 0;
+  const clampedElapsed = Math.max(0, Math.min(safeDuration, safeElapsed));
+  const progress = clampedElapsed / safeDuration;
+  const remainingMs = Math.max(0, safeDuration - clampedElapsed);
+  const completed = clampedElapsed >= safeDuration;
+  const remainingSec = completed ? 0 : Math.ceil(remainingMs / 1000);
+
+  return {
+    holding: !completed,
+    elapsedMs: clampedElapsed,
+    remainingSec,
+    progress,
+    completed,
+  };
+}
+
+/**
+ * The 6-second hold-to-skip UI is active strictly while the opening cinematic
+ * is actively playing (never during loading, gesture prompt, errors, exit, or
+ * any other screen/video).
+ */
+export function canShowOpeningSkipControl(input: OpeningSkipAvailabilityInput): boolean {
+  return (
+    input.isVideoPlaying &&
+    !input.exiting &&
+    !input.hasError &&
+    !input.needsGesturePlay &&
+    !input.completed
+  );
+}
+
+/**
+ * Guarantees that opening-video completion opens the main screen strictly once,
+ * even if skip completion and natural `ended` events race.
+ */
+export function createSingleFireGuard(callback: () => void): {
+  readonly trigger: () => boolean;
+  readonly hasFired: () => boolean;
+} {
+  let fired = false;
+  return {
+    trigger: () => {
+      if (fired) return false;
+      fired = true;
+      callback();
+      return true;
+    },
+    hasFired: () => fired,
+  };
+}
+

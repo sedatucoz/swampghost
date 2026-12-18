@@ -579,12 +579,12 @@ test('8 & 9. Rebalanced 5-difficulty gold economy stays monotonic within 20-30% 
   assert.equal(getShopCatalogItem('helper_basic')?.price, 100);
   assert.equal(getShopCatalogItem('helper_cosmic')?.price, 4000);
 
-  // 2) Ability prices modestly adjusted
-  assert.equal(ABILITY_DEFINITIONS.ability_magic_net.price, 35);
-  assert.equal(ABILITY_DEFINITIONS.ability_swamp_shield.price, 45);
-  assert.equal(ABILITY_DEFINITIONS.ability_gold_magnet.price, 55);
-  assert.equal(ABILITY_DEFINITIONS.ability_hourglass.price, 60);
-  assert.equal(ABILITY_DEFINITIONS.ability_magic_lantern.price, 75);
+  // 2) Non-ghost Magic Item Gold prices updated reasonably (helpers & crystals untouched)
+  assert.equal(ABILITY_DEFINITIONS.ability_magic_net.price, 75);
+  assert.equal(ABILITY_DEFINITIONS.ability_swamp_shield.price, 95);
+  assert.equal(ABILITY_DEFINITIONS.ability_gold_magnet.price, 115);
+  assert.equal(ABILITY_DEFINITIONS.ability_hourglass.price, 125);
+  assert.equal(ABILITY_DEFINITIONS.ability_magic_lantern.price, 150);
 
   // 3) Daily quest & achievement gold rewards lowered while keeping targets intact
   const totalDailyTemplatesGold = DAILY_QUEST_TEMPLATES.reduce((s, q) => s + q.rewardGold, 0);

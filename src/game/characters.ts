@@ -628,7 +628,7 @@ export const CHARACTER_REGISTRY: Record<GhostKind, CharacterDefinition> = {
     kind: 'scholar',
     name: 'Bilgin Hayalet',
     description: 'Gözlüklü, mezuniyet şapkalı ve kitap okuyan hayalet; yakalandığında yüksek XP kazandırır.',
-    abilitySummary: 'Level 11 · Yakalandığında yüksek EXP kazandırır · Sayfalar havaya uçuşur',
+    abilitySummary: 'Level 11 · Yakalandığında yüksek Puan kazandırır · Sayfalar havaya uçuşur',
     defaultMovementMode: 'emerge',
     unlockLevel: 11,
     baseWeight: 0.26,

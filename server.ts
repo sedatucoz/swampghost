@@ -37,6 +37,41 @@ async function startServer() {
     res.json({ ok: true, service: 'swamp-ghost-api' });
   });
 
+  app.get('/api/time', (_req, res) => {
+    const serverTimeMs = Date.now();
+    const d = new Date(serverTimeMs);
+    const utcDateKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(
+      d.getUTCDate()
+    ).padStart(2, '0')}`;
+    const nextResetMs = Date.UTC(
+      d.getUTCFullYear(),
+      d.getUTCMonth(),
+      d.getUTCDate() + 1,
+      0,
+      0,
+      0,
+      0
+    );
+    // Turkey Time (Europe/Istanbul, permanent UTC+3)
+    const turkeyOffsetMs = 3 * 60 * 60 * 1000;
+    const tr = new Date(serverTimeMs + turkeyOffsetMs);
+    const turkeyDateKey = `${tr.getUTCFullYear()}-${String(tr.getUTCMonth() + 1).padStart(2, '0')}-${String(
+      tr.getUTCDate()
+    ).padStart(2, '0')}`;
+    const nextTurkeyResetMs =
+      Date.UTC(tr.getUTCFullYear(), tr.getUTCMonth(), tr.getUTCDate() + 1, 0, 0, 0, 0) -
+      turkeyOffsetMs;
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      ok: true,
+      serverTimeMs,
+      utcDateKey,
+      nextResetMs,
+      turkeyDateKey,
+      nextTurkeyResetMs,
+    });
+  });
+
   // Stage 11: Google Play Billing Server-Side Verification Endpoints
   app.get('/api/billing/google-play/status', (_req, res) => {
     res.status(200).json(googlePlayVerifier.getStatus());
@@ -185,7 +220,7 @@ async function startServer() {
       });
       return;
     }
-    next();
+    res.sendFile(candidatePath);
   });
 
   if (!isProduction) {

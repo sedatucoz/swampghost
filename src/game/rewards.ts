@@ -46,32 +46,30 @@ export const BOSS_DEFEAT_BASE_XP: Readonly<Record<10 | 20 | 30 | 40 | 50, number
   50: 500,
 };
 
-/** Weighted coin reward range for catching a Zengin (Wealthy) Ghost (1–4 coins) */
-export const WEALTHY_GHOST_COIN_MIN = 1;
-export const WEALTHY_GHOST_COIN_MAX = 4;
+/** Weighted coin reward range for catching a Zengin (Wealthy) Ghost (50% rebalanced: 0–2 coins, EV 0.60) */
+export const WEALTHY_GHOST_COIN_MIN = 0;
+export const WEALTHY_GHOST_COIN_MAX = 2;
 
 /**
- * Rebalanced weighted probabilities for Zengin Hayalet coin rewards:
- * - 1 coin: 84% (most common)
- * - 2 coins: 12% (uncommon)
- * - 3 coins: 3%  (rare)
- * - 4 coins: 1%  (very rare)
- * Expected value: 1.21 coins per catch — primary steady income without shop inflation.
+ * Rebalanced weighted probabilities for Zengin Hayalet coin rewards (50% of previous 1.21 EV -> 0.60 EV):
+ * - 0 coins: 50%
+ * - 1 coin:  40%
+ * - 2 coins: 10%
+ * Expected value: 0.60 coins per catch (exact 50% reduction without dropping below zero).
  */
 export const WEALTHY_GHOST_COIN_WEIGHTS: readonly {
-  readonly coins: 1 | 2 | 3 | 4;
+  readonly coins: 0 | 1 | 2;
   readonly probability: number;
 }[] = Object.freeze([
-  Object.freeze({ coins: 1, probability: 0.84 }),
-  Object.freeze({ coins: 2, probability: 0.12 }),
-  Object.freeze({ coins: 3, probability: 0.03 }),
-  Object.freeze({ coins: 4, probability: 0.01 }),
+  Object.freeze({ coins: 0, probability: 0.5 }),
+  Object.freeze({ coins: 1, probability: 0.4 }),
+  Object.freeze({ coins: 2, probability: 0.1 }),
 ]);
 
 /**
- * Rolls a weighted coin reward (1..4) strictly on a completed Zengin Hayalet catch.
+ * Rolls a weighted coin reward (0..2) strictly on a completed Zengin Hayalet catch.
  */
-export function rollWealthyGhostCoins(rng: () => number = Math.random): 1 | 2 | 3 | 4 {
+export function rollWealthyGhostCoins(rng: () => number = Math.random): 0 | 1 | 2 {
   const rolled = rng();
   const rawRoll = Number.isFinite(rolled) ? rolled : 0.5;
   const clamped = Math.max(0, Math.min(0.999999, rawRoll));
@@ -82,7 +80,7 @@ export function rollWealthyGhostCoins(rng: () => number = Math.random): 1 | 2 | 
       return WEALTHY_GHOST_COIN_WEIGHTS[i].coins;
     }
   }
-  return 4;
+  return 2;
 }
 
 export type NewGhostKind =
@@ -132,22 +130,22 @@ export interface SpecialDropProfile {
 }
 
 export const SPECIAL_RARE_DROP_RATES: Readonly<SpecialDropProfile> = Object.freeze({
-  lifeChance: 0.025, // 2.5% (clearly above ordinary 0.10-0.25%, rare & not guaranteed)
-  goldBaseChance: 0.10, // 10% base (scales by level up to 25% hard cap, not guaranteed)
+  lifeChance: 0.025, // 2.5% (untouched)
+  goldBaseChance: 0.05, // 5% base (50% of previous 10%; scales by level up to 12.5% hard cap)
   goldAmount: 2,
 });
 
 /**
  * Elevated (yet non-guaranteed) Gold & Life drop rates for defeated milestone Bosses
- * returning in regular encounters at Levels 15+, 25+, 35+, 45+.
+ * returning in regular encounters at Levels 15+, 25+, 35+, 45+ (Gold chance halved 50%).
  */
 export const DEFEATED_BOSS_REGULAR_DROP_RATES: Readonly<
   Partial<Record<GhostKind, SpecialDropProfile>>
 > = Object.freeze({
-  rare: Object.freeze({ lifeChance: 0.015, goldBaseChance: 0.07, goldAmount: 2 }),
-  giant: Object.freeze({ lifeChance: 0.018, goldBaseChance: 0.08, goldAmount: 2 }),
-  angry_boss: Object.freeze({ lifeChance: 0.02, goldBaseChance: 0.09, goldAmount: 3 }),
-  poison_balloon: Object.freeze({ lifeChance: 0.022, goldBaseChance: 0.10, goldAmount: 3 }),
+  rare: Object.freeze({ lifeChance: 0.015, goldBaseChance: 0.035, goldAmount: 2 }),
+  giant: Object.freeze({ lifeChance: 0.018, goldBaseChance: 0.04, goldAmount: 2 }),
+  angry_boss: Object.freeze({ lifeChance: 0.02, goldBaseChance: 0.045, goldAmount: 3 }),
+  poison_balloon: Object.freeze({ lifeChance: 0.022, goldBaseChance: 0.05, goldAmount: 3 }),
 });
 
 export interface NewGhostCatchCounts {
@@ -365,30 +363,30 @@ export const LIFE_DROP_RATES: Readonly<Record<GhostKind, number>> = {
 };
 
 /**
- * Rare Gold Drop base probabilities per successful final capture at Levels 1-5.
- * Scaled gradually by level and strictly capped at GOLD_DROP_MAX_CAP (25%).
+ * Rare Gold Drop base probabilities per successful final capture at Levels 1-5 (50% of previous rates).
+ * Scaled gradually by level and strictly capped at GOLD_DROP_MAX_CAP (12.5%).
  * Completely independent of difficulty multiplier.
  */
 export const GOLD_DROP_BASE_RATES: Readonly<Record<GhostKind, number>> = {
-  normal: 0.008, // 0.8%
-  small: 0.006, // 0.6%
-  tall: 0.01, // 1.0%
-  fat: 0.012, // 1.2%
-  approacher: 0.008, // 0.8%
-  rare: 0.035, // 3.5%
-  giant: 0.025, // 2.5%
-  scary: 0.012, // 1.2%
-  scholar: 0.016, // 1.6%
-  fiery: 0.014, // 1.4%
-  prankster: 0.016, // 1.6%
-  wealthy: 0.055, // 5.5%
-  angry_boss: 0.04, // 4.0%
-  poison_balloon: 0.045, // 4.5%
-  swamp_monster: 0.05, // 5.0%
+  normal: 0.004, // 0.4% (was 0.8%)
+  small: 0.003, // 0.3% (was 0.6%)
+  tall: 0.005, // 0.5% (was 1.0%)
+  fat: 0.006, // 0.6% (was 1.2%)
+  approacher: 0.004, // 0.4% (was 0.8%)
+  rare: 0.0175, // 1.75% (was 3.5%)
+  giant: 0.0125, // 1.25% (was 2.5%)
+  scary: 0.006, // 0.6% (was 1.2%)
+  scholar: 0.008, // 0.8% (was 1.6%)
+  fiery: 0.007, // 0.7% (was 1.4%)
+  prankster: 0.008, // 0.8% (was 1.6%)
+  wealthy: 0.0275, // 2.75% (was 5.5%)
+  angry_boss: 0.02, // 2.0% (was 4.0%)
+  poison_balloon: 0.0225, // 2.25% (was 4.5%)
+  swamp_monster: 0.025, // 2.5% (was 5.0%)
 };
 
-/** Hard upper cap (25%) for any effective Gold Drop probability at any level */
-export const GOLD_DROP_MAX_CAP = 0.25;
+/** Hard upper cap (12.5%, halved from 25%) for any effective Gold Drop probability at any level */
+export const GOLD_DROP_MAX_CAP = 0.125;
 
 /** Coin value granted when tapping a spawned Gold Drop collectible */
 export const GOLD_DROP_COIN_VALUES: Readonly<Record<GhostKind, number>> = {

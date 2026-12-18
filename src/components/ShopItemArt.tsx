@@ -458,3 +458,196 @@ export function ShopItemArt({ itemId, dimmed = false, className = '' }: ShopItem
     </div>
   );
 }
+
+/** Bright glowing emerald Bataklık Kristali icon — visually unmistakable from Gold */
+export function SwampCrystalIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 28 28"
+      className={className}
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="swampCrystalMain" x1="5" y1="2" x2="23" y2="26" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#A7F3D0" />
+          <stop offset="45%" stopColor="#10B981" />
+          <stop offset="100%" stopColor="#047857" />
+        </linearGradient>
+      </defs>
+      <circle cx="14" cy="14" r="12" fill="#10B981" opacity="0.22" />
+      <path
+        d="M14 2.5 L22.5 9.8 L19.2 24.5 L14 26 L8.8 24.5 L5.5 9.8 Z"
+        fill="url(#swampCrystalMain)"
+        stroke="#052E24"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M14 2.5 L18.2 10.6 L14 25.5 L9.8 10.6 Z"
+        fill="#6EE7B7"
+        opacity="0.55"
+      />
+      <path
+        d="M14 2.5 L10 10.6 L5.8 9.8 Z"
+        fill="#ECFDF5"
+        opacity="0.72"
+      />
+      <path
+        d="M14 5.5 L15.5 9.5 L14 14 L12.5 9.5 Z"
+        fill="#FFFFFF"
+        opacity="0.75"
+      />
+    </svg>
+  );
+}
+
+/** Tiered glowing crystal bundle illustration for Kristal Mağazası */
+export function CrystalPackArt({
+  tier,
+  className = 'w-14 h-14',
+}: {
+  tier: 'small' | 'medium' | 'large' | 'giant';
+  className?: string;
+}) {
+  const count = tier === 'small' ? 1 : tier === 'medium' ? 2 : tier === 'large' ? 3 : 4;
+  return (
+    <svg viewBox="0 0 88 88" className={className} fill="none" aria-hidden="true">
+      <ellipse cx="44" cy="74" rx="28" ry="6" fill="#042F2E" opacity="0.45" />
+      <circle cx="44" cy="46" r={tier === 'giant' ? 34 : 28} fill="#10B981" opacity="0.18" />
+      {count >= 2 && (
+        <path
+          d="M25 28 L35 39 L31 67 L22 65 L17 42 Z"
+          fill="#059669"
+          stroke="#052E24"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+      )}
+      {count >= 3 && (
+        <path
+          d="M64 25 L72 39 L67 66 L58 65 L54 40 Z"
+          fill="#34D399"
+          stroke="#052E24"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+      )}
+      {count >= 4 && (
+        <>
+          <path
+            d="M17 44 L25 50 L23 68 L13 65 Z"
+            fill="#6EE7B7"
+            stroke="#052E24"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M72 43 L77 54 L73 68 L64 66 Z"
+            fill="#10B981"
+            stroke="#052E24"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {/* Hero center crystal */}
+      <path
+        d="M44 12 L59 31 L53 69 L44 73 L35 69 L29 31 Z"
+        fill="#10B981"
+        stroke="#052E24"
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      <path d="M44 12 L51 33 L44 72 L37 33 Z" fill="#6EE7B7" opacity="0.72" />
+      <path d="M44 12 L37 33 L29 31 Z" fill="#ECFDF5" opacity="0.82" />
+      <path d="M44 21 L47 30 L44 41 L41 30 Z" fill="#FFFFFF" opacity="0.8" />
+      {/* Sparkles */}
+      <path d="M18 22 L20 26 L24 28 L20 30 L18 34 L16 30 L12 28 L16 26 Z" fill="#A7F3D0" />
+      <path d="M70 16 L71.8 19.2 L75 21 L71.8 22.8 L70 26 L68.2 22.8 L65 21 L68.2 19.2 Z" fill="#D1FAE5" />
+    </svg>
+  );
+}
+
+/** Hand-drawn Swamp Ghost chest illustrations for Sandıklar tab */
+export function ShopChestArt({
+  chestType,
+  className = 'w-14 h-14',
+}: {
+  chestType: 'gold' | 'special' | 'rare_item' | 'weekly_special';
+  className?: string;
+}) {
+  const palette =
+    chestType === 'gold'
+      ? { glow: '#FACC15', body: '#854D0E', lid: '#A16207', trim: '#F6C844', gem: '#FEF08A' }
+      : chestType === 'special'
+      ? { glow: '#C084FC', body: '#3B0764', lid: '#581C87', trim: '#F6C844', gem: '#E879F9' }
+      : chestType === 'rare_item'
+      ? { glow: '#34D399', body: '#064E3B', lid: '#047857', trim: '#E5B95C', gem: '#6EE7B7' }
+      : { glow: '#38BDF8', body: '#0F2B46', lid: '#164E63', trim: '#F6C844', gem: '#67E8F9' };
+
+  return (
+    <svg viewBox="0 0 88 88" className={className} fill="none" aria-hidden="true">
+      <ellipse cx="44" cy="74" rx="28" ry="6" fill="#061216" opacity="0.45" />
+      <circle cx="44" cy="46" r="30" fill={palette.glow} opacity="0.18" />
+      {/* Chest lid */}
+      <path
+        d="M17 40 C19 25, 30 20, 44 20 C58 20, 69 25, 71 40 Z"
+        fill={palette.lid}
+        stroke={INK}
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      {/* Chest lower box */}
+      <rect
+        x="17"
+        y="40"
+        width="54"
+        height="29"
+        rx="6"
+        fill={palette.body}
+        stroke={INK}
+        strokeWidth="2.8"
+      />
+      {/* Gold metal straps */}
+      <rect x="25" y="22" width="6" height="47" rx="2" fill={palette.trim} stroke={INK} strokeWidth="2" />
+      <rect x="57" y="22" width="6" height="47" rx="2" fill={palette.trim} stroke={INK} strokeWidth="2" />
+      <rect x="16" y="37" width="56" height="7" rx="2.5" fill={palette.trim} stroke={INK} strokeWidth="2.2" />
+      {/* Center lock clasp & crystal/gem */}
+      <rect x="37" y="34" width="14" height="17" rx="4" fill={palette.trim} stroke={INK} strokeWidth="2.2" />
+      <path d="M44 37 L48 42.5 L44 48 L40 42.5 Z" fill={palette.gem} stroke={INK} strokeWidth="1.4" />
+      <path d="M22 28 C29 24, 38 23, 44 23" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" opacity="0.35" />
+    </svg>
+  );
+}
+
+/** Permanent +1 Can Paketi heart emblem with gold frame */
+export function PermanentExtraLifeArt({ className = 'w-14 h-14' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 88 88" className={className} fill="none" aria-hidden="true">
+      <ellipse cx="44" cy="76" rx="24" ry="5" fill="#061216" opacity="0.4" />
+      <circle cx="44" cy="44" r="32" fill="#FB7185" opacity="0.2" />
+      {/* Metallic gold outer halo */}
+      <circle cx="44" cy="44" r="28" stroke="#E5B95C" strokeWidth="2.5" strokeDasharray="4 4" opacity="0.7" />
+      {/* Swamp Heart */}
+      <path
+        d="M44 68 C44 68, 17 51, 17 33 C17 22, 26 16, 35 19 C39.5 20.5, 42.5 24, 44 27 C45.5 24, 48.5 20.5, 53 19 C62 16, 71 22, 71 33 C71 51, 44 68, 44 68 Z"
+        fill="#EF4444"
+        stroke="#450A0A"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M27 29 C28 24, 33 22, 37 24"
+        stroke="#FECDD3"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      {/* +1 badge */}
+      <circle cx="62" cy="59" r="13" fill="#F6C844" stroke="#26180E" strokeWidth="2.4" />
+      <path d="M56.5 59 H62.5 M59.5 56 V62" stroke="#26180E" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M65.5 55.5 V62.5" stroke="#26180E" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+

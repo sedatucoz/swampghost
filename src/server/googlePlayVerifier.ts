@@ -2,9 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  getGooglePlayGoldPack,
+  getGooglePlayProduct,
   GOOGLE_PLAY_ANDROID_PACKAGE_NAME,
-  type GooglePlayGoldPackId,
+  type GooglePlayProductId,
   type ServerBillingStatusResponse,
   type ServerVerifyPurchaseResponse,
 } from '../game/googlePlayBilling.ts';
@@ -65,17 +65,22 @@ export type ExternalGooglePlayLookupResult =
 
 export type GooglePlayLookupFn = (params: {
   readonly packageName: string;
-  readonly productId: GooglePlayGoldPackId;
+  readonly productId: GooglePlayProductId;
   readonly purchaseToken: string;
 }) => Promise<ExternalGooglePlayLookupResult>;
 
 export interface ServerLedgerEntry {
   readonly tokenHash: string;
   readonly transactionKey: string;
-  readonly productId: GooglePlayGoldPackId;
+  readonly productId: GooglePlayProductId;
   readonly orderId: string | null;
   readonly playerUid: string | null;
   readonly goldGranted: number;
+  readonly crystalsGranted?: number;
+  readonly permanentExtraLivesGranted?: number;
+  readonly phoenixHelperUnlocked?: boolean;
+  readonly dragonHelperUnlocked?: boolean;
+  readonly dragonTargetLevel?: number;
   readonly status: 'verified' | 'pending' | 'canceled' | 'refunded' | 'voided' | 'invalid';
   readonly isTestPurchase: boolean;
   readonly createdAtMs: number;
@@ -301,7 +306,7 @@ export class GooglePlayPurchaseVerifier {
 
   private async lookupWithGooglePlayApi(params: {
     readonly packageName: string;
-    readonly productId: GooglePlayGoldPackId;
+    readonly productId: GooglePlayProductId;
     readonly purchaseToken: string;
   }): Promise<ExternalGooglePlayLookupResult> {
     if (this.customLookup) {
@@ -417,8 +422,8 @@ export class GooglePlayPurchaseVerifier {
         ? input.playerUid.trim()
         : null;
 
-    // 1. Validate allowlisted SKU & token format & Android package name
-    const pack = getGooglePlayGoldPack(productId);
+    // 1. Validate allowlisted SKU (Gold, Crystal, or Permanent +1 Can) & token format & package name
+    const pack = getGooglePlayProduct(productId);
     if (!pack) {
       return {
         httpStatus: 400,
@@ -673,28 +678,55 @@ export class GooglePlayPurchaseVerifier {
       };
     }
 
-    // 7. Strict idempotency: already verified & granted in server ledger -> 0 extra gold!
+    // 7. Strict idempotency: already verified & granted in server ledger!
+    // - Consumables (Gold/Crystal): return 0 so retries never double-credit.
+    // - Non-consumables (Permanent +1 Can / Phoenix / Dragon Starter & Evolutions): confirm
+    //   permanent ownership/level on restore while returning 0 bonuses so rewards are NEVER granted twice!
     if (existing && existing.status === 'verified') {
+      const isPhoenix = pack.kind === 'legendary_phoenix_helper';
+      const isDragon =
+        pack.kind === 'legendary_dragon_pack' ||
+        pack.kind === 'dragon_evolution' ||
+        pack.kind === 'dragon_full_evolution';
       return {
         httpStatus: 200,
         body: {
           ok: true,
           status: 'already_granted',
           code: 'DUPLICATE_PURCHASE_TOKEN',
-          message: 'Bu işlem daha önce doğrulanıp ödüllendirildi; aynı işlem iki kez eklenmez.',
+          message: isPhoenix
+            ? 'Efsanevi Anka Hayaleti kalıcı sahipliği Google Play üzerinde doğrulandı.'
+            : isDragon
+            ? `Efsanevi Ejderha${pack.targetDragonLevel && pack.targetDragonLevel > 1 ? ` (Sv. ${pack.targetDragonLevel})` : ''} kalıcı sahipliği Google Play üzerinde doğrulandı.`
+            : pack.kind === 'permanent_extra_life'
+            ? 'Kalıcı +1 Can sahipliği Google Play üzerinde doğrulandı.'
+            : 'Bu işlem daha önce doğrulanıp ödüllendirildi; aynı işlem iki kez eklenmez.',
           productId: pack.productId,
           orderId: resolvedOrderId ?? undefined,
           transactionKey: existing.transactionKey,
           goldGranted: 0,
+          crystalsGranted: 0,
+          permanentExtraLivesGranted:
+            pack.kind === 'permanent_extra_life' ? pack.extraLifeAmount : 0,
+          phoenixHelperUnlocked: isPhoenix,
+          dragonHelperUnlocked: isDragon,
+          dragonTargetLevel: isDragon ? pack.targetDragonLevel : undefined,
+          dragonStagesGranted: [],
           alreadyGranted: true,
-          shouldConsume: true,
+          shouldConsume: pack.consumable,
+          shouldAcknowledge: !pack.consumable,
           verifiedAtMs: existing.verifiedAtMs ?? nowMs,
           verificationSource: lookup.source,
         },
       };
     }
 
-    // 8. Valid purchased state (purchaseState === 0) & first-time grant -> record atomically & return authoritative goldAmount!
+    // 8. Valid purchased state (purchaseState === 0) & first-time grant -> record atomically & return authoritative grant!
+    const isPhoenix = pack.kind === 'legendary_phoenix_helper';
+    const isDragon =
+      pack.kind === 'legendary_dragon_pack' ||
+      pack.kind === 'dragon_evolution' ||
+      pack.kind === 'dragon_full_evolution';
     const verifiedEntry: ServerLedgerEntry = {
       tokenHash,
       transactionKey,
@@ -702,6 +734,11 @@ export class GooglePlayPurchaseVerifier {
       orderId: resolvedOrderId,
       playerUid,
       goldGranted: pack.goldAmount,
+      crystalsGranted: pack.crystalAmount,
+      permanentExtraLivesGranted: pack.extraLifeAmount,
+      phoenixHelperUnlocked: isPhoenix,
+      dragonHelperUnlocked: isDragon,
+      dragonTargetLevel: isDragon ? pack.targetDragonLevel : undefined,
       status: 'verified',
       isTestPurchase,
       createdAtMs: existing?.createdAtMs ?? nowMs,
@@ -711,18 +748,38 @@ export class GooglePlayPurchaseVerifier {
     this.entries.set(tokenHash, verifiedEntry);
     this.saveLedgerToDisk();
 
+    const grantMessage = isPhoenix
+      ? `${pack.name} Google Play tarafından doğrulandı! Kalıcı sahiplik, +${pack.goldAmount.toLocaleString('tr-TR')} Altın, +${pack.crystalAmount} Kristal ve tüm sihirli eşyalardan ×2 hediye tanımlandı.`
+      : pack.kind === 'legendary_dragon_pack'
+      ? `${pack.name} Google Play tarafından doğrulandı! Efsanevi Ejderha (Sv. 1), +${pack.goldAmount.toLocaleString('tr-TR')} Altın, +${pack.crystalAmount} Kristal ve tüm 5 sihirli eşyadan ×2 tanımlandı.`
+      : pack.kind === 'dragon_evolution' || pack.kind === 'dragon_full_evolution'
+      ? `${pack.name} Google Play tarafından doğrulandı! Efsanevi Ejderha Sv. ${pack.targetDragonLevel ?? 5} oldu (+${pack.goldAmount.toLocaleString('tr-TR')} Altın + ${pack.crystalAmount} Kristal).`
+      : pack.kind === 'crystal_pack'
+      ? `${pack.name} Google Play tarafından doğrulandı (+${pack.crystalAmount.toLocaleString('tr-TR')} Kristal).`
+      : pack.kind === 'permanent_extra_life'
+      ? `${pack.name} Google Play tarafından doğrulandı (+1 Kalıcı Can Kapasitesi).`
+      : `${pack.name} Google Play tarafından doğrulandı (+${pack.goldAmount.toLocaleString('tr-TR')} Altın).`;
+
     return {
       httpStatus: 200,
       body: {
         ok: true,
         status: 'verified',
-        message: `${pack.name} Google Play tarafından doğrulandı (+${pack.goldAmount.toLocaleString('tr-TR')} Altın).`,
+        message: grantMessage,
         productId: pack.productId,
         orderId: resolvedOrderId ?? undefined,
         transactionKey,
         goldGranted: pack.goldAmount,
+        crystalsGranted: pack.crystalAmount,
+        abilityGrants: pack.abilityGrants,
+        permanentExtraLivesGranted: pack.extraLifeAmount,
+        phoenixHelperUnlocked: isPhoenix,
+        dragonHelperUnlocked: isDragon,
+        dragonTargetLevel: isDragon ? pack.targetDragonLevel : undefined,
+        dragonStagesGranted: isDragon ? pack.dragonStages : undefined,
         alreadyGranted: false,
-        shouldConsume: true,
+        shouldConsume: pack.consumable,
+        shouldAcknowledge: !pack.consumable,
         verifiedAtMs: nowMs,
         verificationSource: lookup.source,
       },

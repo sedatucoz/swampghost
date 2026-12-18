@@ -476,7 +476,7 @@ export class ScoreSessionRegistry {
         ok: false,
         status: 400,
         code: 'INVALID_XP',
-        error: 'EXP miktarı yakalanan hayaletler ve çarpan sınırlarıyla uyuşmuyor.',
+        error: 'Puan miktarı yakalanan hayaletler ve çarpan sınırlarıyla uyuşmuyor.',
       };
     }
 

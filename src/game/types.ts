@@ -1,5 +1,6 @@
 import type {
   AbilityHudSnapshot,
+  AbilityId,
   AbilityRuntimeState,
 } from './abilities';
 import type { CosmeticEffectsRuntime } from './cosmeticEffects';
@@ -41,6 +42,20 @@ export interface SwampDropItem {
   collectAnim: number;
   /** Deterministic pulse/bob phase offset */
   bobPhase: number;
+  /** True for staged Level 6 Gold Magnet interactive demo coins (paused until player taps Magnet) */
+  isIntroDemoDrop?: boolean;
+  /** Optional stagger delay (seconds) before Magnet begins pulling this coin so streams look crisp */
+  magnetDelaySec?: number;
+}
+
+export interface ItemIntroDemoState {
+  level: number;
+  abilityId: AbilityId;
+  phase: 'staging' | 'awaiting_use' | 'effect_playing';
+  effectElapsedSec: number;
+  stagedDropIds: number[];
+  stagedGhostIds: number[];
+  shieldDemoTriggered?: boolean;
 }
 
 export type GhostKind =
@@ -297,6 +312,10 @@ export interface GhostEntity {
   ambient?: boolean;
   /** True when gracefully cleared during a level transition (should not count as missed) */
   noMissPenalty?: boolean;
+  /** True ONLY for temporary attention-grabbing ghosts spawned during the pre-item-intro density surge */
+  isIntroSurgeGhost?: boolean;
+  /** True for Level 2-5 interactive playable demo ghosts that stay alive until the player taps the item */
+  isIntroDemoGhost?: boolean;
   /** True once a real MISS has been processed for this ghost (prevents duplicate miss triggers) */
   missHandled?: boolean;
   /** True when this ghost is a multi-hit Swamp King Boss encounter */
@@ -327,6 +346,14 @@ export interface GhostEntity {
   scholarPeek?: number;
   /** Zengin Hayalet: deterministic coin spin phase */
   coinOrbitPhase?: number;
+  /** Buzul Hayalet: remaining freeze duration from helper burst (seconds, stays tappable) */
+  helperFreezeTimer?: number;
+  /** Buzul Hayalet: remaining slow duration from ice wave (seconds, slows motion while staying tappable) */
+  helperSlowTimer?: number;
+  /** Elektrik Hayalet: remaining AoE electric field stun duration (seconds, pauses motion while staying tappable) */
+  helperStunTimer?: number;
+  /** Captured emergeProgress at moment of level-complete retreat so ghost sinks smoothly from current height */
+  retreatStartEmerge?: number;
 }
 
 export interface BossConfig {
@@ -545,6 +572,8 @@ export interface LevelIntroNotice {
   groupGhosts?: LevelIntroGhostItem[];
   bossHp?: number;
   bossAttackWarning?: string;
+  /** Consolidated gameplay tip text folded directly into the ghost or Boss notification card */
+  tipText?: string;
   requiredXp?: number;
   /** Display duration in seconds matching smooth CSS enter/exit animation */
   durationSec?: number;
@@ -641,6 +670,8 @@ export interface HudSnapshot {
   runLivesCollected: number;
   /** Trigger counter incremented whenever a rare Life drop is tapped */
   lifeGainTick: number;
+  /** Trigger counter incremented strictly once whenever a life is lost via escaped-ghost quota */
+  lifeLossTick: number;
   streak: number;
   maxCombo: number;
   /** Active combo multiplier (1..5) */
@@ -695,6 +726,11 @@ export interface HudSnapshot {
   helperCompanion: HelperCompanionHudInfo | null;
   /** Active ability runtime snapshot for the compact in-game Ability Bar */
   abilities: AbilityHudSnapshot;
+  /** True during the ~1s pre-item-intro transition effect & temporary ghost surge */
+  itemIntroSurgeActive?: boolean;
+  /** Active interactive Level 2-6 item demo level/ability (if awaiting player tap or playing effect) */
+  activeItemDemoLevel?: number | null;
+  activeItemDemoAbilityId?: AbilityId | null;
   summary: RunSummary | null;
 }
 
@@ -769,6 +805,12 @@ export interface TapResult {
     ghostKind: GhostKind;
     helperId: HelperId;
   };
+  /** True when this real hit/kill was executed by Efsanevi Anka Hayaleti's 3-second auto-attack */
+  phoenixAutoAttack?: boolean;
+  /** Populated when manual Sihirli Ağ targeting successfully immobilized this exact tapped ghost */
+  netAppliedGhostId?: number;
+  /** Populated when manual Sihirli Ağ tap hit empty swamp or a Boss (zero charge consumed) */
+  netTargetRejected?: 'empty' | 'boss';
   x: number;
   y: number;
 }
@@ -785,6 +827,8 @@ export interface GameStepEvents {
   bossEscaped?: boolean;
   bossAttacked?: boolean;
   shieldBlockedEscape?: boolean;
+  /** Populated when Efsanevi Anka Hayaleti fires a real 3-second automatic attack */
+  phoenixAutoAttack?: TapResult | null;
   leveledUpTo: number | null;
   endedRound: boolean;
 }
@@ -840,6 +884,8 @@ export interface GameState {
   lastCoinGain: number;
   /** Incrementing tick for HUD life gain animation */
   lifeGainTick: number;
+  /** Incrementing tick for subtle HUD heart loss glow/pulse animation */
+  lifeLossTick: number;
   /** Current run lives remaining (every new run starts at 3 full lives) */
   lives: number;
   /** Maximum starting run lives (3) */
@@ -892,6 +938,8 @@ export interface GameState {
   /** Normalized Y coordinate (0..1) where the lower swamp surface begins */
   swampHorizonRatio: number;
   elapsedTime: number;
+  /** Exact active gameplay seconds elapsed inside the current level (excludes loading, videos, pauses & transitions) */
+  levelPlayElapsedSec: number;
   /** Current level (1..MAX_GAME_LEVEL) */
   level: number;
   /** Ghosts caught inside the current level */
@@ -924,6 +972,8 @@ export interface GameState {
   timeRemaining: number;
   /** Remaining duration (seconds) of the short level-up celebration transition */
   levelTransitionTimer: number;
+  /** Remaining duration (seconds) of the 2s level-complete ghost retreat window (inputs locked, 0 spawns) */
+  levelCompleteRetreatTimer: number;
   /** Metadata shown during the short level-up transition */
   levelTransitionInfo: LevelTransitionInfo | null;
   score: number;
@@ -996,5 +1046,9 @@ export interface GameState {
   effectsEnabled: boolean;
   /** Stage 8 lightweight pooled runtime for cosmetic catch bursts & motion trails */
   cosmeticEffects: CosmeticEffectsRuntime;
+  /** Temporary pre-item-intro ghost emergence density surge flag (never persists or alters difficulty) */
+  itemIntroSurgeActive: boolean;
+  /** Active Level 2-6 playable interactive item demo state (null when inactive) */
+  activeItemDemo: ItemIntroDemoState | null;
   summary: RunSummary | null;
 }

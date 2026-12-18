@@ -23,6 +23,7 @@ import {
   type ShopCatalogItem,
   type ShopItemRarity,
 } from './shopCatalog';
+import { GHOST_LEVEL_INTRO_DESCRIPTIONS } from './ghostIntroCatalog';
 import type { GhostKind } from './types';
 
 // ============================================================================
@@ -65,7 +66,7 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'first_group',
     name: 'Normal Hayalet',
     unlockLevel: 1,
-    description: 'Bataklığın en sevimli ve meraklı sakinidir. Tek dokunuşla kolayca yakalanır.',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.normal,
     tapHint: '1 dokunuş',
   },
   {
@@ -75,7 +76,7 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'first_group',
     name: 'Küçük Hayalet',
     unlockLevel: 2,
-    description: 'Minik boyu ve kıvrak hareketleriyle su yüzeyinden hızla sıçrayıp gizlenir.',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.small,
     tapHint: '1 dokunuş',
   },
   {
@@ -85,7 +86,7 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'first_group',
     name: 'Hızlı Hayalet',
     unlockLevel: 3,
-    description: 'Uzak bataklıktan pilot gözlükleriyle hızla öne doğru süzülür; kaçmadan yakala!',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.approacher,
     tapHint: '1 dokunuş',
   },
   {
@@ -95,7 +96,7 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'first_group',
     name: 'Uzun Hayalet',
     unlockLevel: 4,
-    description: 'Uzun ince gövdesiyle su üstünde neşeyle yükselir; iki başarılı dokunuş ister.',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.tall,
     tapHint: '2 dokunuş',
   },
   {
@@ -105,7 +106,7 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'first_group',
     name: 'Şişman Hayalet',
     unlockLevel: 5,
-    description: 'Tombul ve dayanıklı bataklık dostudur; üç başarılı dokunuşla yakalanır.',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.fat,
     tapHint: '3 dokunuş',
   },
 
@@ -117,8 +118,8 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'second_group',
     name: 'Bilgin Hayalet',
     unlockLevel: 11,
-    description: 'Elindeki eski kitabıyla bol EXP kazandıran bilge hayalettir.',
-    tapHint: '1 dokunuş · Yüksek EXP',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.scholar,
+    tapHint: '1 dokunuş · Yüksek Puan',
   },
   {
     id: 'ghost_scary',
@@ -127,7 +128,7 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'second_group',
     name: 'Korkunç Hayalet',
     unlockLevel: 12,
-    description: 'İlk dokunuşta korkutucu bir hamle yapar; ikinci dokunuşta hemen teslim olur.',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.scary,
     tapHint: '2 dokunuş',
   },
   {
@@ -137,7 +138,7 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'second_group',
     name: 'Ateşli Hayalet',
     unlockLevel: 13,
-    description: 'İlk dokunuşta yana doğru alev gibi kaçar; takibi bırakmadan ikinci kez dokun!',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.fiery,
     tapHint: '2 dokunuş',
   },
   {
@@ -147,7 +148,7 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'second_group',
     name: 'Şakacı Hayalet',
     unlockLevel: 14,
-    description: 'İlk seferde şaka yapıp suya dalar ve hemen başka yerden başını uzatır.',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.prankster,
     tapHint: '2 dokunuş',
   },
   {
@@ -157,7 +158,7 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'second_group',
     name: 'Zengin Hayalet',
     unlockLevel: 15,
-    description: 'Altın zincirleri ve para kesesiyle yakalandığında cömert altın ödülü bırakır.',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.wealthy,
     tapHint: '1 dokunuş · Altın Ödülü',
   },
 
@@ -169,9 +170,8 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'boss',
     name: 'Nadir Hayalet Boss',
     unlockLevel: 10,
-    description:
-      'Bataklık bölgesinin Seviye 10 Boss’udur. Yenildikten sonra Seviye 15+ bölümlerde çok nadir de görünebilir.',
-    tapHint: 'Seviye 10 Boss',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.boss_rare,
+    tapHint: '50 dokunuş · Seviye 10 Boss',
   },
   {
     id: 'boss_giant',
@@ -180,9 +180,8 @@ export const COLLECTION_CATALOG: readonly GhostCollectionEntryDefinition[] = Obj
     group: 'boss',
     name: 'Dev Hayalet Boss',
     unlockLevel: 20,
-    description:
-      'Gizemli Köy bölgesinin görkemli Seviye 20 Boss’udur. Yalnızca Seviye 20 Boss savaşında ortaya çıkar.',
-    tapHint: 'Yalnızca Seviye 20 Boss',
+    description: GHOST_LEVEL_INTRO_DESCRIPTIONS.boss_giant,
+    tapHint: '100 dokunuş · Seviye 20 Boss',
     bossOnly: true,
   },
 ]);
@@ -259,7 +258,7 @@ export const DAILY_QUEST_TEMPLATES: readonly DailyQuestTemplate[] = Object.freez
       hard: 30,
       master: 40,
     }),
-    rewardGold: 6,
+    rewardGold: 3,
     rewardChest: null,
   },
   {
@@ -274,7 +273,7 @@ export const DAILY_QUEST_TEMPLATES: readonly DailyQuestTemplate[] = Object.freez
       hard: 2,
       master: 3,
     }),
-    rewardGold: 8,
+    rewardGold: 4,
     rewardChest: 'normal',
   },
   {
@@ -289,7 +288,7 @@ export const DAILY_QUEST_TEMPLATES: readonly DailyQuestTemplate[] = Object.freez
       hard: 2,
       master: 3,
     }),
-    rewardGold: 10,
+    rewardGold: 5,
     rewardChest: null,
   },
   {
@@ -304,7 +303,7 @@ export const DAILY_QUEST_TEMPLATES: readonly DailyQuestTemplate[] = Object.freez
       hard: 40,
       master: 55,
     }),
-    rewardGold: 8,
+    rewardGold: 4,
     rewardChest: null,
   },
   {
@@ -319,7 +318,7 @@ export const DAILY_QUEST_TEMPLATES: readonly DailyQuestTemplate[] = Object.freez
       hard: 1,
       master: 2,
     }),
-    rewardGold: 14,
+    rewardGold: 7,
     rewardChest: 'gold',
   },
   {
@@ -334,13 +333,14 @@ export const DAILY_QUEST_TEMPLATES: readonly DailyQuestTemplate[] = Object.freez
       hard: 48,
       master: 65,
     }),
-    rewardGold: 6,
+    rewardGold: 3,
     rewardChest: null,
   },
 ]);
 
 export interface ActiveDailyQuestView {
   readonly id: string;
+  readonly templateId?: string;
   readonly metric: DailyQuestMetric;
   readonly title: string;
   readonly description: string;
@@ -350,6 +350,38 @@ export interface ActiveDailyQuestView {
   readonly claimed: boolean;
   readonly rewardGold: number;
   readonly rewardChest: TreasureChestType | null;
+  readonly tier?: number;
+}
+
+export interface ActiveDailyQuestSlot {
+  readonly instanceId: string;
+  readonly templateId: string;
+  readonly metric: DailyQuestMetric;
+  readonly tier: number;
+  readonly baseline: number;
+  readonly targetMultiplier: number;
+}
+
+export interface CompletedDailyQuestRecord {
+  readonly instanceId: string;
+  readonly templateId: string;
+  readonly title: string;
+  readonly description: string;
+  readonly completedAtMs: number;
+  readonly dateKey: string;
+  readonly rewardGold: number;
+  readonly rewardChest: TreasureChestType | null;
+}
+
+export interface CompletedAchievementRecord {
+  readonly id: string;
+  readonly baseId: string;
+  readonly tier: number;
+  readonly title: string;
+  readonly description: string;
+  readonly completedAtMs: number;
+  readonly rewardGold: number;
+  readonly rewardChest: TreasureChestType;
 }
 
 function hashDateKey(dateKey: string): number {
@@ -408,7 +440,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = Object.free
     title: 'İlk Boss Zaferi',
     description: 'Seviye 10 veya Seviye 20 Boss’unu ilk kez yen.',
     target: 1,
-    rewardGold: 20,
+    rewardGold: 10,
     rewardChest: 'gold',
   },
   {
@@ -417,7 +449,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = Object.free
     title: '100 Hayalet Avcısı',
     description: 'Toplam 100 hayalet yakala.',
     target: 100,
-    rewardGold: 18,
+    rewardGold: 9,
     rewardChest: 'normal',
   },
   {
@@ -426,7 +458,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = Object.free
     title: 'Bataklık Gezgini',
     description: 'Seviye 1–20 arasında toplam 10 bölüm tamamla.',
     target: 10,
-    rewardGold: 15,
+    rewardGold: 8,
     rewardChest: 'normal',
   },
   {
@@ -435,7 +467,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = Object.free
     title: 'Kusursuz 3 Yıldız',
     description: 'Herhangi bir bölümü 3 yıldızla tamamla.',
     target: 1,
-    rewardGold: 12,
+    rewardGold: 6,
     rewardChest: 'normal',
   },
   {
@@ -444,7 +476,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = Object.free
     title: 'Combo x5 Şampiyonu',
     description: 'Kesintisiz yakalama ile Combo x5 çarpanına ulaş.',
     target: 1,
-    rewardGold: 10,
+    rewardGold: 5,
     rewardChest: 'normal',
   },
   {
@@ -453,7 +485,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = Object.free
     title: 'Koleksiyon Kaşifi',
     description: 'Hayalet Koleksiyon Kitabında 6 farklı hayalet keşfet.',
     target: 6,
-    rewardGold: 15,
+    rewardGold: 8,
     rewardChest: 'gold',
   },
   {
@@ -462,7 +494,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = Object.free
     title: 'Bataklık Ansiklopedisi',
     description: 'Seviye 1–20 koleksiyonundaki tüm 12 hayaleti keşfet.',
     target: COLLECTION_CATALOG.length,
-    rewardGold: 35,
+    rewardGold: 18,
     rewardChest: 'special',
   },
   {
@@ -471,12 +503,14 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDefinition[] = Object.free
     title: 'İlk Sürüm Kahramanı',
     description: 'Seviye 20 Dev Hayalet Boss’unu yenerek ilk sürümü tamamla.',
     target: 1,
-    rewardGold: 30,
+    rewardGold: 15,
     rewardChest: 'special',
   },
 ]);
 
 export interface AchievementView extends AchievementDefinition {
+  readonly baseId?: string;
+  readonly tier?: number;
   readonly progress: number;
   readonly completed: boolean;
   readonly claimed: boolean;
@@ -521,18 +555,18 @@ export const CHEST_DEFINITIONS: Readonly<Record<TreasureChestType, TreasureChest
       type: 'normal',
       name: 'Normal Sandık',
       subtitle: 'Her bölümde ilk 3 yıldız, günlük görev ve başarım ödülü',
-      earnSourcesText: 'Satın alınamaz · Yalnızca altın (1–5) verir',
-      goldRange: [1, 5] as const,
+      earnSourcesText: 'Satın alınamaz · Yalnızca altın (1–3) verir',
+      goldRange: [1, 3] as const,
       abilityGrantCount: 0,
-      duplicateAbilityGold: 5,
-      duplicateEffectGold: 5,
-      collectionBonusGold: 5,
+      duplicateAbilityGold: 3,
+      duplicateEffectGold: 3,
+      collectionBonusGold: 3,
       dropTable: Object.freeze<readonly ChestDropRateRow[]>([
         {
           category: 'gold',
-          label: 'Altın (1–5)',
+          label: 'Altın (1–3)',
           chancePercent: 100,
-          detail: 'Yalnızca 1–5 Altın (yetenek veya eşya vermez)',
+          detail: 'Yalnızca 1–3 Altın (yetenek veya eşya vermez)',
         },
       ]),
     }),
@@ -540,19 +574,19 @@ export const CHEST_DEFINITIONS: Readonly<Record<TreasureChestType, TreasureChest
       type: 'gold',
       name: 'Altın Sandık',
       subtitle: 'Boss başarımı, Boss görevi ve Seviye 10 / 15 kilometre taşı ödülü',
-      earnSourcesText: 'Satın alınamaz · Çoğunlukla 3–6 altın, nadiren yetenek',
-      goldRange: [3, 6] as const,
+      earnSourcesText: 'Satın alınamaz · Çoğunlukla 2–3 altın, nadiren yetenek',
+      goldRange: [2, 3] as const,
       abilityGrantCount: 1,
-      duplicateAbilityGold: 6,
-      duplicateEffectGold: 6,
-      collectionBonusGold: 6,
+      duplicateAbilityGold: 3,
+      duplicateEffectGold: 3,
+      collectionBonusGold: 3,
       dropTable: Object.freeze<readonly ChestDropRateRow[]>([
-        { category: 'gold', label: 'Altın (3–6)', chancePercent: 88, detail: '3–6 Altın' },
+        { category: 'gold', label: 'Altın (2–3)', chancePercent: 88, detail: '2–3 Altın' },
         {
           category: 'ability',
           label: 'Nadir Yetenek',
           chancePercent: 12,
-          detail: '+1 Rastgele Yetenek (tümü doluysa +6 Altın)',
+          detail: '+1 Rastgele Yetenek (tümü doluysa +3 Altın)',
         },
       ]),
     }),
@@ -560,24 +594,24 @@ export const CHEST_DEFINITIONS: Readonly<Record<TreasureChestType, TreasureChest
       type: 'special',
       name: 'Özel Ödül Sandığı',
       subtitle: 'Her 10. seviye Boss (Sv. 10/20/30/40/50) ve büyük başarım ödülü',
-      earnSourcesText: 'Satın alınamaz · Ana ödül yetenek, çok nadir 15–25 altın',
-      goldRange: [15, 25] as const,
+      earnSourcesText: 'Satın alınamaz · Ana ödül yetenek, çok nadir 8–13 altın',
+      goldRange: [8, 13] as const,
       abilityGrantCount: 2,
-      duplicateAbilityGold: 15,
-      duplicateEffectGold: 15,
-      collectionBonusGold: 15,
+      duplicateAbilityGold: 8,
+      duplicateEffectGold: 8,
+      collectionBonusGold: 8,
       dropTable: Object.freeze<readonly ChestDropRateRow[]>([
         {
           category: 'ability',
           label: 'Özel Yetenek Paketi',
           chancePercent: 90,
-          detail: '+2 Rastgele Yetenek (tümü doluysa +15 Altın)',
+          detail: '+2 Rastgele Yetenek (tümü doluysa +8 Altın)',
         },
         {
           category: 'gold',
-          label: 'Çok Nadir Altın (15–25)',
+          label: 'Çok Nadir Altın (8–13)',
           chancePercent: 10,
-          detail: '15–25 Altın',
+          detail: '8–13 Altın',
         },
       ]),
     }),
@@ -697,8 +731,20 @@ export interface ProgressionState {
   readonly dailyQuestIds: readonly string[];
   readonly dailyProgress: DailyQuestProgressBucket;
   readonly dailyClaimedIds: readonly string[];
+  /** Active auto-replacing daily quest slots (optional for 100% backwards-compatible legacy saves) */
+  readonly activeDailyQuestSlots?: readonly ActiveDailyQuestSlot[];
+  /** Permanent completed daily quest history (never wiped on claim or date rollover) */
+  readonly completedDailyQuestHistory?: readonly CompletedDailyQuestRecord[];
+  /** Monotonic daily quest replacement sequence */
+  readonly dailyQuestRotationSeq?: number;
   readonly stats: LifetimeProgressionStats;
   readonly claimedAchievementIds: readonly string[];
+  /** Active achievement tier map by base catalog ID (optional for backwards-compatible legacy saves) */
+  readonly activeAchievementTiers?: Readonly<Record<string, number>>;
+  /** Snapshot metric baseline per base achievement ID when the current active tier started (so replacements start at 0) */
+  readonly achievementBaselines?: Readonly<Record<string, number>>;
+  /** Permanent completed achievement history (never wiped on claim) */
+  readonly completedAchievementHistory?: readonly CompletedAchievementRecord[];
   readonly chests: Readonly<Record<TreasureChestType, number>>;
   readonly milestonesByDifficulty: Readonly<Record<DifficultyId, DifficultyMilestoneProgress>>;
   /** Keys of already-awarded first-time 3-star Normal Chests (`${diff}:L${level}`, Levels 1–50) */
@@ -750,20 +796,41 @@ function createEmptyMilestonesByDifficulty(): Record<DifficultyId, DifficultyMil
   };
 }
 
+function buildInitialDailyQuestSlots(questIds: readonly string[]): ActiveDailyQuestSlot[] {
+  const slots: ActiveDailyQuestSlot[] = [];
+  for (const id of questIds) {
+    const tpl = DAILY_QUEST_TEMPLATES.find((t) => t.id === id);
+    if (!tpl) continue;
+    slots.push({
+      instanceId: tpl.id,
+      templateId: tpl.id,
+      metric: tpl.metric,
+      tier: 1,
+      baseline: 0,
+      targetMultiplier: 1,
+    });
+  }
+  return slots;
+}
+
 export function createInitialProgressionState(now: Date = new Date()): ProgressionState {
   const dateKey = formatLocalDateKey(now);
   const collection: Record<string, GhostCollectionRecord> = {};
   for (const entry of COLLECTION_CATALOG) {
     collection[entry.id] = createEmptyCollectionRecord();
   }
+  const initialDailyIds = selectDailyQuestIdsForDate(dateKey);
   return {
     version: 1,
     collection,
     highestReachedLevelByDifficulty: createEmptyReachedLevelsByDifficulty(),
     dailyDateKey: dateKey,
-    dailyQuestIds: selectDailyQuestIdsForDate(dateKey),
+    dailyQuestIds: initialDailyIds,
     dailyProgress: createEmptyDailyProgress(),
     dailyClaimedIds: [],
+    activeDailyQuestSlots: buildInitialDailyQuestSlots(initialDailyIds),
+    completedDailyQuestHistory: [],
+    dailyQuestRotationSeq: 0,
     stats: {
       totalCatches: 0,
       totalValidTaps: 0,
@@ -775,6 +842,9 @@ export function createInitialProgressionState(now: Date = new Date()): Progressi
       totalChestsOpened: 0,
     },
     claimedAchievementIds: [],
+    activeAchievementTiers: {},
+    achievementBaselines: {},
+    completedAchievementHistory: [],
     chests: {
       normal: 0,
       gold: 0,
@@ -866,17 +936,68 @@ export function normalizeProgressionState(
       }
     : createEmptyDailyProgress();
 
-  const validQuestIdSet = new Set(dailyQuestIds);
+  const validTemplateIds = new Set(DAILY_QUEST_TEMPLATES.map((t) => t.id));
   const dailyClaimedIds =
     isSameDay && Array.isArray(obj.dailyClaimedIds)
       ? Array.from(
           new Set(
             obj.dailyClaimedIds.filter(
-              (id): id is string => typeof id === 'string' && validQuestIdSet.has(id)
+              (id): id is string =>
+                typeof id === 'string' &&
+                id.length > 0 &&
+                (validTemplateIds.has(id) || id.includes('__r'))
             )
           )
         )
       : [];
+
+  const rawActiveDailySlots =
+    isSameDay && Array.isArray(obj.activeDailyQuestSlots)
+      ? obj.activeDailyQuestSlots
+          .filter(
+            (slot): slot is ActiveDailyQuestSlot =>
+              Boolean(slot) &&
+              typeof slot === 'object' &&
+              typeof (slot as ActiveDailyQuestSlot).instanceId === 'string' &&
+              validTemplateIds.has((slot as ActiveDailyQuestSlot).templateId)
+          )
+          .map((slot) => ({
+            instanceId: slot.instanceId,
+            templateId: slot.templateId,
+            metric:
+              DAILY_QUEST_TEMPLATES.find((t) => t.id === slot.templateId)?.metric ??
+              slot.metric,
+            tier: Math.max(1, sanitizeCount(slot.tier) || 1),
+            baseline: sanitizeCount(slot.baseline),
+            targetMultiplier:
+              typeof slot.targetMultiplier === 'number' &&
+              Number.isFinite(slot.targetMultiplier) &&
+              slot.targetMultiplier >= 1
+                ? slot.targetMultiplier
+                : 1,
+          }))
+      : buildInitialDailyQuestSlots(dailyQuestIds);
+
+  const activeDailyQuestSlots =
+    rawActiveDailySlots.length > 0
+      ? rawActiveDailySlots
+      : buildInitialDailyQuestSlots(dailyQuestIds);
+
+  const completedDailyQuestHistory: CompletedDailyQuestRecord[] = Array.isArray(
+    obj.completedDailyQuestHistory
+  )
+    ? obj.completedDailyQuestHistory
+        .filter(
+          (rec): rec is CompletedDailyQuestRecord =>
+            Boolean(rec) &&
+            typeof rec === 'object' &&
+            typeof (rec as CompletedDailyQuestRecord).instanceId === 'string' &&
+            typeof (rec as CompletedDailyQuestRecord).title === 'string'
+        )
+        .slice(0, 120)
+    : [];
+
+  const dailyQuestRotationSeq = isSameDay ? sanitizeCount(obj.dailyQuestRotationSeq) : 0;
 
   // Normalize Lifetime Stats
   const rawStats =
@@ -894,17 +1015,76 @@ export function normalizeProgressionState(
     totalChestsOpened: sanitizeCount(rawStats.totalChestsOpened),
   };
 
-  // Normalize Achievements
+  // Normalize Achievements (preserve Tier 1 base IDs + Tier 2+ replacement IDs)
   const validAchSet = new Set(ACHIEVEMENT_CATALOG.map((a) => a.id));
   const claimedAchievementIds = Array.isArray(obj.claimedAchievementIds)
     ? Array.from(
         new Set(
           obj.claimedAchievementIds.filter(
-            (id): id is string => typeof id === 'string' && validAchSet.has(id)
+            (id): id is string =>
+              typeof id === 'string' &&
+              id.length > 0 &&
+              (validAchSet.has(id) ||
+                Array.from(validAchSet).some((base) => id.startsWith(`${base}__t`)))
           )
         )
       )
     : [];
+
+  const activeAchievementTiers: Record<string, number> = {};
+  if (obj.activeAchievementTiers && typeof obj.activeAchievementTiers === 'object') {
+    for (const [k, v] of Object.entries(obj.activeAchievementTiers as Record<string, unknown>)) {
+      if (validAchSet.has(k)) {
+        const tier = Math.max(1, sanitizeCount(v) || 1);
+        activeAchievementTiers[k] = tier;
+      }
+    }
+  }
+  const achievementBaselines: Record<string, number> = {};
+  if (obj.achievementBaselines && typeof obj.achievementBaselines === 'object') {
+    for (const [k, v] of Object.entries(obj.achievementBaselines as Record<string, unknown>)) {
+      if (validAchSet.has(k)) {
+        achievementBaselines[k] = sanitizeCount(v);
+      }
+    }
+  }
+  const completedAchievementHistory: CompletedAchievementRecord[] = Array.isArray(
+    obj.completedAchievementHistory
+  )
+    ? obj.completedAchievementHistory
+        .filter(
+          (rec): rec is CompletedAchievementRecord =>
+            Boolean(rec) &&
+            typeof rec === 'object' &&
+            typeof (rec as CompletedAchievementRecord).id === 'string' &&
+            typeof (rec as CompletedAchievementRecord).title === 'string'
+        )
+        .slice(0, 120)
+    : [];
+
+  // Backwards-compatible legacy save migration: if an old save had claimed Tier 1 achievements
+  // without activeAchievementTiers/history yet, preserve them in history and advance to Tier 2.
+  const recordedAchIds = new Set(completedAchievementHistory.map((h) => h.id));
+  for (const baseAch of ACHIEVEMENT_CATALOG) {
+    if (claimedAchievementIds.includes(baseAch.id)) {
+      if (!recordedAchIds.has(baseAch.id)) {
+        completedAchievementHistory.push({
+          id: baseAch.id,
+          baseId: baseAch.id,
+          tier: 1,
+          title: baseAch.title,
+          description: baseAch.description,
+          completedAtMs: now.getTime(),
+          rewardGold: baseAch.rewardGold,
+          rewardChest: baseAch.rewardChest,
+        });
+        recordedAchIds.add(baseAch.id);
+      }
+      if ((activeAchievementTiers[baseAch.id] ?? 1) < 2) {
+        activeAchievementTiers[baseAch.id] = 2;
+      }
+    }
+  }
 
   // Normalize Chest Inventory
   const rawChests =
@@ -994,8 +1174,14 @@ export function normalizeProgressionState(
     dailyQuestIds,
     dailyProgress,
     dailyClaimedIds,
+    activeDailyQuestSlots,
+    completedDailyQuestHistory,
+    dailyQuestRotationSeq,
     stats,
     claimedAchievementIds,
+    activeAchievementTiers,
+    achievementBaselines,
+    completedAchievementHistory,
     chests,
     milestonesByDifficulty,
     awardedThreeStarChestKeys,
@@ -1048,12 +1234,15 @@ export function refreshDailyQuestsIfNeeded(
 ): ProgressionState {
   const todayKey = formatLocalDateKey(now);
   if (state.dailyDateKey === todayKey) return state;
+  const freshIds = selectDailyQuestIdsForDate(todayKey);
   return {
     ...state,
     dailyDateKey: todayKey,
-    dailyQuestIds: selectDailyQuestIdsForDate(todayKey),
+    dailyQuestIds: freshIds,
     dailyProgress: createEmptyDailyProgress(),
     dailyClaimedIds: [],
+    activeDailyQuestSlots: buildInitialDailyQuestSlots(freshIds),
+    dailyQuestRotationSeq: 0,
   };
 }
 
@@ -1677,31 +1866,65 @@ export function getCollectionEntryRequiredHits(entry: GhostCollectionEntryDefini
   return getCharacterDefinition(entry.kind).requiredHits;
 }
 
+function toRomanTierSuffix(tier: number): string {
+  const numerals = ['', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  if (tier <= 1) return '';
+  return numerals[tier - 1] ?? `Sv.${tier}`;
+}
+
+function resolveActiveDailySlots(state: ProgressionState): readonly ActiveDailyQuestSlot[] {
+  if (state.activeDailyQuestSlots && state.activeDailyQuestSlots.length > 0) {
+    return state.activeDailyQuestSlots;
+  }
+  return buildInitialDailyQuestSlots(state.dailyQuestIds);
+}
+
+export function getCompletedDailyQuestHistory(
+  state: ProgressionState
+): readonly CompletedDailyQuestRecord[] {
+  return state.completedDailyQuestHistory ?? [];
+}
+
+export function getCompletedAchievementHistory(
+  state: ProgressionState
+): readonly CompletedAchievementRecord[] {
+  return state.completedAchievementHistory ?? [];
+}
+
 export function getDailyQuestsView(
   state: ProgressionState,
   difficulty: DifficultyId = DEFAULT_DIFFICULTY
 ): readonly ActiveDailyQuestView[] {
   const safeDiff = resolveDifficultyId(difficulty);
-  return state.dailyQuestIds
-    .map((id) => DAILY_QUEST_TEMPLATES.find((t) => t.id === id))
-    .filter((t): t is DailyQuestTemplate => Boolean(t))
-    .map((template) => {
-      const target = template.targetsByDifficulty[safeDiff];
-      const progress = Math.min(target, state.dailyProgress[template.metric] ?? 0);
-      const claimed = state.dailyClaimedIds.includes(template.id);
+  const slots = resolveActiveDailySlots(state);
+  return slots
+    .map((slot): ActiveDailyQuestView | null => {
+      const template = DAILY_QUEST_TEMPLATES.find((t) => t.id === slot.templateId);
+      if (!template) return null;
+      const baseTarget = template.targetsByDifficulty[safeDiff];
+      const target = Math.max(1, Math.round(baseTarget * (slot.targetMultiplier || 1)));
+      const rawMetric = state.dailyProgress[template.metric] ?? 0;
+      const deltaProgress = Math.max(0, rawMetric - (slot.baseline ?? 0));
+      const progress = Math.min(target, deltaProgress);
+      const claimed = state.dailyClaimedIds.includes(slot.instanceId);
+      const tierSuffix = slot.tier > 1 ? ` ${toRomanTierSuffix(slot.tier)}` : '';
+      const rewardGold = Math.round(template.rewardGold * (1 + Math.min(0.6, (slot.tier - 1) * 0.15)));
       return {
-        id: template.id,
+        id: slot.instanceId,
+        templateId: template.id,
         metric: template.metric,
-        title: template.title,
+        title: `${template.title}${tierSuffix}`,
         description: template.descriptionTemplate.replace('{target}', String(target)),
         progress,
         target,
         completed: progress >= target,
         claimed,
-        rewardGold: template.rewardGold,
+        rewardGold,
         rewardChest: template.rewardChest,
+        tier: slot.tier,
       };
-    });
+    })
+    .filter((q): q is ActiveDailyQuestView => q !== null);
 }
 
 export function getAchievementMetricValue(
@@ -1726,15 +1949,82 @@ export function getAchievementMetricValue(
   }
 }
 
-export function getAchievementsView(state: ProgressionState): readonly AchievementView[] {
-  return ACHIEVEMENT_CATALOG.map((ach) => {
-    const raw = getAchievementMetricValue(state, ach.metric);
-    const progress = Math.min(ach.target, raw);
-    const claimed = state.claimedAchievementIds.includes(ach.id);
+function buildTieredAchievementDefinition(
+  base: AchievementDefinition,
+  tier: number
+): AchievementDefinition {
+  if (tier <= 1) return base;
+  const suffix = toRomanTierSuffix(tier);
+  const stepIndex = tier - 1;
+  // Collection milestones are capped at 12 ghosts, so Tier 2+ transitions smoothly into repeatable hunt goals
+  if (base.metric === 'collection_unlocked') {
+    const nextTarget = 25 * stepIndex + (base.id === 'ach_collection_12' ? 25 : 0);
     return {
-      ...ach,
+      id: `${base.id}__t${tier}`,
+      metric: 'total_catches',
+      title: `${base.title} ${suffix}`,
+      description: `Yeni hedef: ${nextTarget} hayalet daha yakala.`,
+      target: nextTarget,
+      rewardGold: base.rewardGold + stepIndex * 3,
+      rewardChest: base.rewardChest,
+    };
+  }
+
+  let nextTarget = base.target;
+  let description = base.description;
+  switch (base.metric) {
+    case 'boss_defeats':
+      nextTarget = Math.max(1, stepIndex + 1);
+      description = `Yeni hedef: ${nextTarget} Boss daha yen.`;
+      break;
+    case 'total_catches':
+      nextTarget = Math.round(base.target * (1 + stepIndex * 0.5));
+      description = `Yeni hedef: ${nextTarget} hayalet daha yakala.`;
+      break;
+    case 'levels_completed':
+      nextTarget = base.target + stepIndex * 5;
+      description = `Yeni hedef: ${nextTarget} bölüm daha tamamla.`;
+      break;
+    case 'three_star_clears':
+      nextTarget = Math.max(2, stepIndex * 2);
+      description = `Yeni hedef: ${nextTarget} bölümü 3 yıldızla tamamla.`;
+      break;
+    case 'combo_x5_hits':
+      nextTarget = Math.max(2, stepIndex * 2);
+      description = `Yeni hedef: ${nextTarget} kez daha Combo x5’e ulaş.`;
+      break;
+    case 'level_20_boss_defeats':
+      nextTarget = Math.max(1, stepIndex + 1);
+      description = `Yeni hedef: Seviye 20 Dev Hayalet Boss’unu ${nextTarget} kez daha yen.`;
+      break;
+  }
+
+  return {
+    id: `${base.id}__t${tier}`,
+    metric: base.metric,
+    title: `${base.title} ${suffix}`,
+    description,
+    target: nextTarget,
+    rewardGold: base.rewardGold + stepIndex * 3,
+    rewardChest: base.rewardChest,
+  };
+}
+
+export function getAchievementsView(state: ProgressionState): readonly AchievementView[] {
+  return ACHIEVEMENT_CATALOG.map((baseAch) => {
+    const activeTier = Math.max(1, state.activeAchievementTiers?.[baseAch.id] ?? 1);
+    const activeDef = buildTieredAchievementDefinition(baseAch, activeTier);
+    const raw = getAchievementMetricValue(state, activeDef.metric);
+    const baseline = activeTier > 1 ? state.achievementBaselines?.[baseAch.id] ?? 0 : 0;
+    const effectiveValue = Math.max(0, raw - baseline);
+    const progress = Math.min(activeDef.target, effectiveValue);
+    const claimed = state.claimedAchievementIds.includes(activeDef.id);
+    return {
+      ...activeDef,
+      baseId: baseAch.id,
+      tier: activeTier,
       progress,
-      completed: raw >= ach.target,
+      completed: effectiveValue >= activeDef.target,
       claimed,
     };
   });
@@ -1832,23 +2122,25 @@ export function claimDailyQuestReward(
     };
   }
 
-  const quest = getDailyQuestsView(state, difficulty).find((q) => q.id === questId);
-  if (!quest) {
+  // Strictly block duplicate claims even after the completed quest has been archived and replaced
+  if (state.dailyClaimedIds.includes(questId)) {
     return {
       ok: false,
-      duplicate: false,
-      error: 'Görev bugün aktif değil.',
+      duplicate: true,
+      error: 'Bu görev ödülü zaten alındı.',
       goldAwarded: 0,
       chestAwarded: null,
       nextState: state,
       nextWallet: wallet,
     };
   }
-  if (quest.claimed) {
+
+  const quest = getDailyQuestsView(state, difficulty).find((q) => q.id === questId);
+  if (!quest) {
     return {
       ok: false,
-      duplicate: true,
-      error: 'Bu görev ödülü zaten alındı.',
+      duplicate: false,
+      error: 'Görev bugün aktif değil.',
       goldAwarded: 0,
       chestAwarded: null,
       nextState: state,
@@ -1867,13 +2159,14 @@ export function claimDailyQuestReward(
     };
   }
 
+  const ts = options?.timestampMs ?? Date.now();
   const credit = creditGoldToWallet(wallet, {
     amount: quest.rewardGold,
     source: 'daily_quest',
     label: `Günlük Görev: ${quest.title}`,
     idempotencyKey: `dq:${state.dailyDateKey}:${quest.id}`,
     difficulty,
-    timestampMs: options?.timestampMs,
+    timestampMs: ts,
   });
 
   const nextChests = quest.rewardChest
@@ -1883,6 +2176,60 @@ export function claimDailyQuestReward(
       }
     : state.chests;
 
+  // Archive completed quest cleanly in permanent history and immediately insert a fresh replacement quest at 0 progress
+  const currentSlots = [...resolveActiveDailySlots(state)];
+  const slotIdx = currentSlots.findIndex((s) => s.instanceId === quest.id);
+  const completedSlot = slotIdx >= 0 ? currentSlots[slotIdx] : null;
+  const nextSeq = (state.dailyQuestRotationSeq ?? 0) + 1;
+  const otherTemplateIds = new Set(
+    currentSlots
+      .filter((_, idx) => idx !== slotIdx)
+      .map((s) => s.templateId)
+  );
+  const candidateTemplates = DAILY_QUEST_TEMPLATES.filter(
+    (tpl) => !otherTemplateIds.has(tpl.id) && tpl.id !== completedSlot?.templateId
+  );
+  const fallbackTemplates = DAILY_QUEST_TEMPLATES.filter(
+    (tpl) => !otherTemplateIds.has(tpl.id)
+  );
+  const pool =
+    candidateTemplates.length > 0
+      ? candidateTemplates
+      : fallbackTemplates.length > 0
+      ? fallbackTemplates
+      : DAILY_QUEST_TEMPLATES;
+  const pickedTemplate = pool[(hashDateKey(state.dailyDateKey) + nextSeq) % pool.length];
+  const nextTier = (completedSlot?.tier ?? 1) + 1;
+  const replacementSlot: ActiveDailyQuestSlot = {
+    instanceId: `${pickedTemplate.id}__r${nextSeq}`,
+    templateId: pickedTemplate.id,
+    metric: pickedTemplate.metric,
+    tier: nextTier,
+    baseline: state.dailyProgress[pickedTemplate.metric] ?? 0,
+    targetMultiplier: 1 + Math.min(0.5, (nextTier - 1) * 0.15),
+  };
+
+  if (slotIdx >= 0) {
+    currentSlots.splice(slotIdx, 1, replacementSlot);
+  } else {
+    currentSlots.push(replacementSlot);
+  }
+
+  const archivedRecord: CompletedDailyQuestRecord = {
+    instanceId: quest.id,
+    templateId: quest.templateId ?? completedSlot?.templateId ?? quest.id,
+    title: quest.title,
+    description: quest.description,
+    completedAtMs: ts,
+    dateKey: state.dailyDateKey,
+    rewardGold: credit.appliedAmount,
+    rewardChest: quest.rewardChest,
+  };
+  const nextHistory = [
+    archivedRecord,
+    ...(state.completedDailyQuestHistory ?? []),
+  ].slice(0, 120);
+
   return {
     ok: true,
     duplicate: false,
@@ -1891,6 +2238,9 @@ export function claimDailyQuestReward(
     nextState: {
       ...state,
       dailyClaimedIds: [...state.dailyClaimedIds, quest.id],
+      activeDailyQuestSlots: currentSlots,
+      completedDailyQuestHistory: nextHistory,
+      dailyQuestRotationSeq: nextSeq,
       chests: nextChests,
     },
     nextWallet: credit.wallet,
@@ -1915,23 +2265,25 @@ export function claimAchievementReward(
     };
   }
 
-  const ach = getAchievementsView(state).find((a) => a.id === achievementId);
-  if (!ach) {
+  // Strictly block duplicate claims even after the completed achievement has been archived and replaced
+  if (state.claimedAchievementIds.includes(achievementId)) {
     return {
       ok: false,
-      duplicate: false,
-      error: 'Başarım bulunamadı.',
+      duplicate: true,
+      error: 'Bu başarım ödülü zaten alındı.',
       goldAwarded: 0,
       chestAwarded: null,
       nextState: state,
       nextWallet: wallet,
     };
   }
-  if (ach.claimed) {
+
+  const ach = getAchievementsView(state).find((a) => a.id === achievementId);
+  if (!ach) {
     return {
       ok: false,
-      duplicate: true,
-      error: 'Bu başarım ödülü zaten alındı.',
+      duplicate: false,
+      error: 'Başarım bulunamadı.',
       goldAwarded: 0,
       chestAwarded: null,
       nextState: state,
@@ -1950,18 +2302,42 @@ export function claimAchievementReward(
     };
   }
 
+  const ts = options?.timestampMs ?? Date.now();
   const credit = creditGoldToWallet(wallet, {
     amount: ach.rewardGold,
     source: 'achievement',
     label: `Başarım: ${ach.title}`,
     idempotencyKey: `ach:${ach.id}`,
-    timestampMs: options?.timestampMs,
+    timestampMs: ts,
   });
 
   const nextChests = {
     ...state.chests,
     [ach.rewardChest]: state.chests[ach.rewardChest] + 1,
   };
+
+  // Preserve completed achievement in permanent history and immediately replace with next tier starting at 0 progress
+  const baseId = ach.baseId ?? ach.id;
+  const currentTier = ach.tier ?? 1;
+  const nextTier = currentTier + 1;
+  const baseDef = ACHIEVEMENT_CATALOG.find((c) => c.id === baseId) ?? ach;
+  const nextTierDef = buildTieredAchievementDefinition(baseDef, nextTier);
+  const nextBaseline = getAchievementMetricValue(state, nextTierDef.metric);
+
+  const archivedAch: CompletedAchievementRecord = {
+    id: ach.id,
+    baseId,
+    tier: currentTier,
+    title: ach.title,
+    description: ach.description,
+    completedAtMs: ts,
+    rewardGold: credit.appliedAmount,
+    rewardChest: ach.rewardChest,
+  };
+  const nextHistory = [
+    archivedAch,
+    ...(state.completedAchievementHistory ?? []),
+  ].slice(0, 120);
 
   return {
     ok: true,
@@ -1971,6 +2347,15 @@ export function claimAchievementReward(
     nextState: {
       ...state,
       claimedAchievementIds: [...state.claimedAchievementIds, ach.id],
+      activeAchievementTiers: {
+        ...(state.activeAchievementTiers ?? {}),
+        [baseId]: nextTier,
+      },
+      achievementBaselines: {
+        ...(state.achievementBaselines ?? {}),
+        [baseId]: nextBaseline,
+      },
+      completedAchievementHistory: nextHistory,
       chests: nextChests,
     },
     nextWallet: credit.wallet,
@@ -2375,3 +2760,206 @@ export function openTreasureChest(
 export function getShopItemForChestPreview(itemId: string): ShopCatalogItem | undefined {
   return getShopCatalogItem(itemId) ?? undefined;
 }
+
+/** Minimum owned chest count (> 3, i.e. at least 4) required to expose the "Tüm Sandıkları Aç" action */
+export const BULK_CHEST_MIN_COUNT = 4;
+
+export interface BulkChestAwardedItemSummary {
+  readonly item: ShopCatalogItem;
+  readonly count: number;
+}
+
+export interface BulkChestOpenOutcome {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly chestType: TreasureChestType | 'all';
+  readonly openedCount: number;
+  readonly openedByType: Readonly<Record<TreasureChestType, number>>;
+  readonly totalGoldAwarded: number;
+  readonly itemsAwarded: readonly BulkChestAwardedItemSummary[];
+  readonly collectionCrestsAwarded: readonly GhostCollectionEntryDefinition[];
+  readonly outcomes: readonly ChestOpenOutcome[];
+  readonly headline: string;
+  readonly subtext: string;
+  readonly nextState: ProgressionState;
+  readonly nextWallet: GoldWalletState;
+}
+
+/**
+ * Atomically opens every currently openable Treasure Chest (either all chests of a specific
+ * `chestType` or all owned chests across normal/gold/special when `chestType` is omitted).
+ *
+ * Strictly preserves existing single-chest drop tables, probabilities, duplicate-safe gold
+ * conversions, and inventory limits by executing `openTreasureChest` individually for each chest
+ * with unique monotonically increasing timestamps/idempotency keys. Each chest is decremented
+ * once and can never be opened twice.
+ */
+export function openAllTreasureChests(
+  state: ProgressionState,
+  wallet: GoldWalletState,
+  options?: {
+    readonly chestType?: TreasureChestType;
+    readonly rng?: () => number;
+    readonly isAdminTest?: boolean;
+    readonly timestampMs?: number;
+  }
+): BulkChestOpenOutcome {
+  const targetScope: TreasureChestType | 'all' = options?.chestType ?? 'all';
+  const emptyOpenedByType: Record<TreasureChestType, number> = {
+    normal: 0,
+    gold: 0,
+    special: 0,
+  };
+
+  if (options?.isAdminTest) {
+    return {
+      ok: false,
+      error: 'Admin test modunda sandık açılamaz.',
+      chestType: targetScope,
+      openedCount: 0,
+      openedByType: emptyOpenedByType,
+      totalGoldAwarded: 0,
+      itemsAwarded: [],
+      collectionCrestsAwarded: [],
+      outcomes: [],
+      headline: 'Admin Test Koruması',
+      subtext: 'Gerçek sandıklar etkilenmedi.',
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const typesToOpen: readonly TreasureChestType[] = options?.chestType
+    ? [options.chestType]
+    : CHEST_TYPE_ORDER;
+
+  const totalToOpen = typesToOpen.reduce(
+    (sum, t) => sum + Math.max(0, Math.floor(state.chests[t] ?? 0)),
+    0
+  );
+
+  if (totalToOpen <= 0) {
+    return {
+      ok: false,
+      error: 'Açılabilir sandık bulunmuyor.',
+      chestType: targetScope,
+      openedCount: 0,
+      openedByType: emptyOpenedByType,
+      totalGoldAwarded: 0,
+      itemsAwarded: [],
+      collectionCrestsAwarded: [],
+      outcomes: [],
+      headline: 'Sandık Yok',
+      subtext: 'Görevler, başarımlar ve kilometre taşlarıyla sandık kazan!',
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const baseTs = options?.timestampMs ?? Date.now();
+  let curState = state;
+  let curWallet = wallet;
+  let seq = 0;
+
+  const outcomes: ChestOpenOutcome[] = [];
+  const openedByType: Record<TreasureChestType, number> = {
+    normal: 0,
+    gold: 0,
+    special: 0,
+  };
+  let totalGoldAwarded = 0;
+  const itemAwardMap = new Map<string, { item: ShopCatalogItem; count: number }>();
+  const collectionCrestMap = new Map<string, GhostCollectionEntryDefinition>();
+
+  for (const chestType of typesToOpen) {
+    const countForType = Math.max(0, Math.floor(curState.chests[chestType] ?? 0));
+    for (let i = 0; i < countForType; i++) {
+      const prevCharges = { ...curWallet.abilityCharges };
+      const outcome = openTreasureChest(curState, curWallet, chestType, {
+        rng: options?.rng,
+        isAdminTest: false,
+        timestampMs: baseTs + seq,
+      });
+      seq += 1;
+      if (!outcome.ok) break;
+
+      outcomes.push(outcome);
+      openedByType[chestType] += 1;
+      totalGoldAwarded += outcome.goldAwarded;
+
+      if (outcome.rewardKind === 'ability') {
+        // Compute exact per-ability charge deltas so +2 / spill grants are reflected 100% accurately
+        for (const abId of ABILITY_IDS) {
+          const delta =
+            (outcome.nextWallet.abilityCharges[abId] ?? 0) - (prevCharges[abId] ?? 0);
+          if (delta > 0) {
+            const abItem = getShopCatalogItem(abId);
+            if (abItem) {
+              const prev = itemAwardMap.get(abItem.id);
+              itemAwardMap.set(abItem.id, {
+                item: abItem,
+                count: (prev?.count ?? 0) + delta,
+              });
+            }
+          }
+        }
+      } else if (outcome.itemAwarded) {
+        const prev = itemAwardMap.get(outcome.itemAwarded.id);
+        itemAwardMap.set(outcome.itemAwarded.id, {
+          item: outcome.itemAwarded,
+          count: (prev?.count ?? 0) + 1,
+        });
+      }
+
+      if (outcome.collectionEntryAwarded) {
+        collectionCrestMap.set(
+          outcome.collectionEntryAwarded.id,
+          outcome.collectionEntryAwarded
+        );
+      }
+
+      curState = outcome.nextState;
+      curWallet = outcome.nextWallet;
+    }
+  }
+
+  const openedCount = outcomes.length;
+  const itemsAwarded = Array.from(itemAwardMap.values());
+  const collectionCrestsAwarded = Array.from(collectionCrestMap.values());
+
+  const headline =
+    totalGoldAwarded > 0
+      ? `${openedCount} Sandık Açıldı · +${totalGoldAwarded} Altın`
+      : `${openedCount} Sandık Açıldı!`;
+
+  const summaryParts: string[] = [];
+  if (totalGoldAwarded > 0) summaryParts.push(`+${totalGoldAwarded} Altın`);
+  if (itemsAwarded.length > 0) {
+    const totalItems = itemsAwarded.reduce((sum, entry) => sum + entry.count, 0);
+    summaryParts.push(`${totalItems} Eşya`);
+  }
+  if (collectionCrestsAwarded.length > 0) {
+    summaryParts.push(`${collectionCrestsAwarded.length} Altın Rozet`);
+  }
+
+  const subtext =
+    summaryParts.length > 0
+      ? `Toplam kazanç: ${summaryParts.join(' · ')} — tümü cüzdan ve envanterine eklendi!`
+      : 'Tüm sandık ödülleri hesabına eklendi!';
+
+  return {
+    ok: openedCount > 0,
+    chestType: targetScope,
+    openedCount,
+    openedByType,
+    totalGoldAwarded,
+    itemsAwarded,
+    collectionCrestsAwarded,
+    outcomes,
+    headline,
+    subtext,
+    nextState: curState,
+    nextWallet: curWallet,
+  };
+}
+

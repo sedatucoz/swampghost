@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { GhostTheme } from '../game/ghostThemes';
 import {
+  getGhostSpriteUrl,
   getReferenceGhostSpriteSpec,
   preloadReferenceGhostSprites,
 } from '../game/referenceGhostSprites';
@@ -876,6 +877,12 @@ export const SwampGhostSprite = React.memo(function SwampGhostSprite({
   ariaLabel,
 }: SwampGhostSpriteProps) {
   const referenceSpec = getReferenceGhostSpriteSpec(kind);
+  const resolvedUrl = referenceSpec ? getGhostSpriteUrl(kind) ?? referenceSpec.url : null;
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [resolvedUrl]);
 
   return (
     <div
@@ -884,15 +891,26 @@ export const SwampGhostSprite = React.memo(function SwampGhostSprite({
       aria-label={ariaLabel}
       aria-hidden={ariaLabel ? undefined : true}
     >
-      {referenceSpec ? (
+      {resolvedUrl && !imgFailed ? (
         <img
-          src={referenceSpec.url}
+          src={resolvedUrl}
           alt={ariaLabel ?? ''}
           draggable={false}
+          onError={() => setImgFailed(true)}
           className={`w-full h-full object-contain block select-none pointer-events-none ${
             hitFlash ? 'scale-105 transition-transform duration-100' : ''
           }`}
         />
+      ) : kind === 'small' ? (
+        <SmallGhostSvg hitFlash={hitFlash} />
+      ) : kind === 'tall' ? (
+        <TallGhostSvg hitFlash={hitFlash} />
+      ) : kind === 'fat' ? (
+        <FatGhostSvg hitFlash={hitFlash} />
+      ) : kind === 'approacher' ? (
+        <ApproacherGhostSvg hitFlash={hitFlash} />
+      ) : kind === 'rare' ? (
+        <RareGhostSvg hitFlash={hitFlash} />
       ) : kind === 'giant' ? (
         <GiantGhostSvg hitFlash={hitFlash} />
       ) : kind === 'scary' ? (

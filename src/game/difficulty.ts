@@ -286,6 +286,43 @@ export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
   },
 };
 
+/**
+ * Authoritative 5 fixed difficulty display names (Title Case) used consistently
+ * across UI, shop locks, notifications, quests, stats, and reports.
+ */
+export const DIFFICULTY_DISPLAY_NAMES: Readonly<Record<DifficultyId, string>> = Object.freeze({
+  very_easy: 'Bebek',
+  easy: 'Çocuk',
+  normal: 'Ergen',
+  hard: 'Yetişkin',
+  master: 'Usta',
+});
+
+/**
+ * Backwards-compatible legacy key/label map so pre-migration player saves
+ * referencing older labels ("Çok Kolay", "Kolay", "Normal", "Zor") load cleanly
+ * without losing any progress, scores, or unlocks.
+ */
+const LEGACY_DIFFICULTY_ALIASES: Readonly<Record<string, DifficultyId>> = Object.freeze({
+  very_easy: 'very_easy',
+  bebek: 'very_easy',
+  'çok kolay': 'very_easy',
+  'cok kolay': 'very_easy',
+  cok_kolay: 'very_easy',
+  easy: 'easy',
+  çocuk: 'easy',
+  cocuk: 'easy',
+  kolay: 'easy',
+  normal: 'normal',
+  ergen: 'normal',
+  hard: 'hard',
+  yetişkin: 'hard',
+  yetiskin: 'hard',
+  zor: 'hard',
+  master: 'master',
+  usta: 'master',
+});
+
 export function isValidDifficultyId(value: unknown): value is DifficultyId {
   return (
     typeof value === 'string' &&
@@ -294,7 +331,17 @@ export function isValidDifficultyId(value: unknown): value is DifficultyId {
 }
 
 export function resolveDifficultyId(value: unknown): DifficultyId {
-  return isValidDifficultyId(value) ? value : DEFAULT_DIFFICULTY;
+  if (isValidDifficultyId(value)) return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLocaleLowerCase('tr-TR');
+    const mapped = LEGACY_DIFFICULTY_ALIASES[normalized];
+    if (mapped) return mapped;
+  }
+  return DEFAULT_DIFFICULTY;
+}
+
+export function getDifficultyDisplayName(difficulty: DifficultyId): string {
+  return DIFFICULTY_DISPLAY_NAMES[resolveDifficultyId(difficulty)];
 }
 
 export function getDifficultyProfile(difficulty: DifficultyId): DifficultyProfile {

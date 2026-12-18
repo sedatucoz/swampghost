@@ -396,8 +396,8 @@ export function getHelperUpgradeCost(
   if (lv < 1 || lv >= HELPER_MAX_LEVEL) return null;
   const factor = HELPER_UPGRADE_COST_FACTORS[lv as 1 | 2 | 3 | 4];
   const raw = item.price * factor;
-  // Clean rounding to nearest 5 gold for crisp UI pricing
-  return Math.max(25, Math.round(raw / 5) * 5);
+  const baseGoldCost = Math.max(25, Math.round(raw / 5) * 5);
+  return Math.round(baseGoldCost * 1.5);
 }
 
 /**

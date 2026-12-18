@@ -170,18 +170,18 @@ test('Daily Quests scale across all 5 difficulties, rotate cleanly by date, and 
   // Claim once succeeds (L1 3★ already granted 1 Normal Chest, quest adds +1 Normal Chest -> total 2)
   const claim1 = claimDailyQuestReward(state, wallet, 'dq_complete_level', 'very_easy');
   assert.equal(claim1.ok, true);
-  assert.equal(claim1.goldAwarded, 8);
+  assert.equal(claim1.goldAwarded, 4);
   assert.equal(claim1.chestAwarded, 'normal');
   state = claim1.nextState;
   wallet = claim1.nextWallet;
-  assert.equal(wallet.balance, 8);
+  assert.equal(wallet.balance, 4);
   assert.equal(state.chests.normal, 2);
 
   // Duplicate claim strictly blocked
   const claim2 = claimDailyQuestReward(state, wallet, 'dq_complete_level', 'very_easy');
   assert.equal(claim2.ok, false);
   assert.equal(claim2.duplicate, true);
-  assert.equal(claim2.nextWallet.balance, 8);
+  assert.equal(claim2.nextWallet.balance, 4);
 
   // Next calendar day refreshes daily quests while preserving chests & permanent stats
   const refreshed = refreshDailyQuestsIfNeeded(state, day2);
@@ -222,7 +222,7 @@ test('Permanent Achievements award one-time rewards and persist across reload', 
 
   const firstClaim = claimAchievementReward(state, wallet, 'ach_first_boss');
   assert.equal(firstClaim.ok, true);
-  assert.equal(firstClaim.goldAwarded, 20);
+  assert.equal(firstClaim.goldAwarded, 10);
   assert.equal(firstClaim.chestAwarded, 'gold');
 
   // Second claim strictly blocked
@@ -271,21 +271,21 @@ test('Treasure Chests have 100% transparent odds, grant gold/accessory/effect/co
     chests: { normal: 1, gold: 2, special: 2 },
   };
 
-  // 1) Normal chest: 100% gold strictly in 1..5
+  // 1) Normal chest: 100% gold strictly in 1..3 (50% rebalanced)
   const goldOpen = openTreasureChest(state, wallet, 'normal', { rng: () => 0.05 });
   assert.equal(goldOpen.ok, true);
   assert.equal(goldOpen.rewardKind, 'gold');
-  assert.ok(goldOpen.goldAwarded >= 1 && goldOpen.goldAwarded <= 5);
+  assert.ok(goldOpen.goldAwarded >= 1 && goldOpen.goldAwarded <= 3);
   assert.equal(goldOpen.itemAwarded, null);
   assert.equal(goldOpen.nextState.chests.normal, 0);
   state = goldOpen.nextState;
   wallet = goldOpen.nextWallet;
 
-  // 2) Altın Sandık: usually 3..6 gold (rng 0.5 -> <88%) and rare ability pack (rng 0.95 -> >=88%)
+  // 2) Altın Sandık: usually 2..3 gold (rng 0.5 -> <88%) and rare ability pack (rng 0.95 -> >=88%)
   const goldChestGold = openTreasureChest(state, wallet, 'gold', { rng: () => 0.5 });
   assert.equal(goldChestGold.ok, true);
   assert.equal(goldChestGold.rewardKind, 'gold');
-  assert.ok(goldChestGold.goldAwarded >= 3 && goldChestGold.goldAwarded <= 6);
+  assert.ok(goldChestGold.goldAwarded >= 2 && goldChestGold.goldAwarded <= 3);
   state = goldChestGold.nextState;
   wallet = goldChestGold.nextWallet;
 
@@ -296,7 +296,7 @@ test('Treasure Chests have 100% transparent odds, grant gold/accessory/effect/co
   state = goldChestAbility.nextState;
   wallet = goldChestAbility.nextWallet;
 
-  // 3) Özel Sandık: main reward +2 ability (rng 0.5 -> <90%) and very rare 15..25 gold (rng 0.95 -> >=90%)
+  // 3) Özel Sandık: main reward +2 ability (rng 0.5 -> <90%) and very rare 8..13 gold (rng 0.95 -> >=90%)
   const specialAb = openTreasureChest(state, wallet, 'special', { rng: () => 0.5 });
   assert.equal(specialAb.ok, true);
   assert.equal(specialAb.rewardKind, 'ability');
@@ -307,19 +307,19 @@ test('Treasure Chests have 100% transparent odds, grant gold/accessory/effect/co
   const specialRareGold = openTreasureChest(state, wallet, 'special', { rng: () => 0.95 });
   assert.equal(specialRareGold.ok, true);
   assert.equal(specialRareGold.rewardKind, 'gold');
-  assert.ok(specialRareGold.goldAwarded >= 15 && specialRareGold.goldAwarded <= 25);
+  assert.ok(specialRareGold.goldAwarded >= 8 && specialRareGold.goldAwarded <= 13);
   state = specialRareGold.nextState;
   wallet = specialRareGold.nextWallet;
 
-  // 4) Duplicate-safe gold compensation when all abilities are already at max stack
+  // 4) Duplicate-safe gold compensation when all abilities are already at max stack (25)
   const fullAbilityWallet = {
     ...wallet,
     abilityCharges: {
-      ability_magic_lantern: 9,
-      ability_hourglass: 9,
-      ability_magic_net: 9,
-      ability_swamp_shield: 9,
-      ability_gold_magnet: 9,
+      ability_magic_lantern: 25,
+      ability_hourglass: 25,
+      ability_magic_net: 25,
+      ability_swamp_shield: 25,
+      ability_gold_magnet: 25,
     },
   };
   const stateWithSpecial = { ...state, chests: { ...state.chests, special: 1 } };

@@ -27,7 +27,8 @@ import {
   HELPER_BASE_TAP_INTERVALS,
   HELPER_IDS,
   HELPER_SPRITE_PATHS,
-  type HelperId,
+  SHOP_HELPER_IDS,
+  type ShopHelperId,
 } from './helperCompanion';
 import {
   getHelperLevelSpec,
@@ -72,7 +73,7 @@ function tapGhostCenter(state: GameState, ghost: GhostEntity) {
 
 test('Stage 7: Exact 6 helper prices, sprite paths, base intervals, and Level 1–5 upgrade floor (>= 1)', () => {
   const expected: Array<{
-    id: HelperId;
+    id: ShopHelperId;
     price: number;
     base: number;
     levels: [number, number, number, number, number];
@@ -85,7 +86,8 @@ test('Stage 7: Exact 6 helper prices, sprite paths, base intervals, and Level 1�
     { id: 'helper_cosmic', price: 4000, base: 2, levels: [2, 1, 1, 1, 1] },
   ];
 
-  assert.equal(HELPER_IDS.length, 6);
+  assert.equal(SHOP_HELPER_IDS.length, 6);
+  assert.equal(HELPER_IDS.length, 19);
   for (const row of expected) {
     assert.equal(HELPER_GHOST_PRICES[row.id], row.price);
     assert.equal(getShopCatalogItem(row.id)?.price, row.price);
@@ -115,7 +117,7 @@ test('Stage 7: All 6 helpers × all 5 difficulties exact support rates (100/80/6
   assert.equal(getHelperDifficultySupportPercent('hard'), 30);
   assert.equal(getHelperDifficultySupportPercent('master'), 15);
 
-  const expectedLv1: Record<HelperId, Record<DifficultyId, number>> = {
+  const expectedLv1: Record<ShopHelperId, Record<DifficultyId, number>> = {
     helper_basic: { very_easy: 15, easy: 19, normal: 25, hard: 50, master: 100 },
     helper_explorer: { very_easy: 12, easy: 15, normal: 20, hard: 40, master: 80 },
     helper_mage: { very_easy: 9, easy: 11, normal: 15, hard: 30, master: 60 },
@@ -124,7 +126,7 @@ test('Stage 7: All 6 helpers × all 5 difficulties exact support rates (100/80/6
     helper_cosmic: { very_easy: 2, easy: 3, normal: 3, hard: 7, master: 13 },
   };
 
-  for (const helperId of HELPER_IDS) {
+  for (const helperId of SHOP_HELPER_IDS) {
     for (let lv = 1; lv <= HELPER_MAX_LEVEL; lv++) {
       let prev = 0;
       for (const diff of DIFFICULTY_ORDER) {
@@ -354,7 +356,7 @@ test('Stage 7: Helper NEVER auto-catches Boss ghosts and resets counter on resta
 });
 
 test('Stage 7: Purchase, single-active equip, 5-level upgrade persistence, and Admin isolation', () => {
-  let wallet = createInitialGoldWallet(30000);
+  let wallet = createInitialGoldWallet(50000);
 
   // Buy Basit (100) and Kozmik (4000)
   const buyBasic = purchaseCatalogItem(wallet, 'helper_basic');

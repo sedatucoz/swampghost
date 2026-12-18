@@ -13,7 +13,6 @@ import {
   ShieldAlert,
   Sparkles,
   Star,
-  Store,
 } from 'lucide-react';
 import map1SwampImg from '../assets/images/map1_swamp_path_1796472864989.jpg';
 import map2VillageImg from '../assets/images/map2_village_path_1796472863363.jpg';
@@ -28,12 +27,12 @@ import {
   getMapZoneById,
   getZoneStarStats,
 } from '../game/mapProgress';
+import { PhoenixGhostArt } from './PhoenixGhostArt';
 
 interface WorldMapViewProps {
   progress: WorldMapProgress;
   initialZoneId?: MapZoneId;
   difficulty: DifficultyId;
-  goldBalance?: number;
   /** When true, opened from Admin Test Panel — unlocks all 1-20 nodes for preview without mutating real player saves */
   isAdminPreview?: boolean;
   /** When true, opens with the celebratory Map 1 Completed -> Map 2 Unlocked transition sequence */
@@ -41,12 +40,14 @@ interface WorldMapViewProps {
   map1RewardPoints?: number;
   onDismissCeremony?: () => void;
   onStartLevel: (level: number) => void;
-  onOpenShop?: () => void;
   onOpenProgression?: () => void;
   progressionBadgeCount?: number;
   dailyLoginAvailable?: boolean;
   onOpenDailyLogin?: () => void;
   onOpenSettings?: () => void;
+  isPhoenixOwned?: boolean;
+  phoenixDisplayPrice?: string;
+  onOpenPhoenixOffer?: () => void;
   onBackToTitle: () => void;
 }
 
@@ -59,18 +60,19 @@ export function WorldMapView({
   progress,
   initialZoneId,
   difficulty,
-  goldBalance,
   isAdminPreview = false,
   showMap1CompletionCeremony = false,
   map1RewardPoints = 0,
   onDismissCeremony,
   onStartLevel,
-  onOpenShop,
   onOpenProgression,
   progressionBadgeCount = 0,
   dailyLoginAvailable = false,
   onOpenDailyLogin,
   onOpenSettings,
+  isPhoenixOwned = false,
+  phoenixDisplayPrice,
+  onOpenPhoenixOffer,
   onBackToTitle,
 }: WorldMapViewProps) {
   const resolvedDefaultZone: MapZoneId =
@@ -260,22 +262,6 @@ export function WorldMapView({
                 <Settings className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </button>
             )}
-            {onOpenShop && (
-              <button
-                type="button"
-                data-testid="map-open-shop-btn"
-                onClick={onOpenShop}
-                title={
-                  goldBalance !== undefined
-                    ? `Hayalet Dükkânı (${goldBalance.toLocaleString('tr-TR')} Altın)`
-                    : 'Hayalet Dükkânı'
-                }
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-amber-300/45 bg-amber-500/20 px-2.5 py-1 text-[11px] font-extrabold text-amber-200 transition hover:bg-amber-500/30 active:scale-95 cursor-pointer whitespace-nowrap"
-              >
-                <Store className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Dükkân</span>
-              </button>
-            )}
           </div>
         </div>
       </header>
@@ -285,7 +271,7 @@ export function WorldMapView({
         <div
           role="status"
           data-testid="map-locked-toast"
-          className="pointer-events-none fixed left-1/2 top-[72px] z-40 w-[90%] max-w-[380px] -translate-x-1/2 rounded-xl border border-amber-400/45 bg-[#1B1726]/95 px-3.5 py-2 text-center text-xs font-bold text-amber-200 shadow-xl backdrop-blur-md"
+          className="pointer-events-none fixed left-1/2 top-[68px] z-40 w-[min(74vw,340px)] min-w-[240px] max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-xl border border-amber-400/45 bg-[#1B1726]/95 px-3 py-1.5 text-center text-[12px] font-bold leading-snug text-amber-200 shadow-xl backdrop-blur-md break-words"
         >
           {lockedNotice}
         </div>
@@ -332,16 +318,23 @@ export function WorldMapView({
           {/* Zone Signpost Banner */}
           <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-4">
             <div
-              className={`rounded-2xl border-2 px-5 py-2 text-center shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
+              data-testid="world-map-signpost"
+              className={`rounded-2xl border-2 px-5 py-1.5 text-center shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
                 isSwamp
                   ? 'border-[#3E2A1B] bg-gradient-to-b from-[#8A6240] to-[#5F4129] text-[#FDF5E6]'
                   : 'border-[#5B689E]/70 bg-gradient-to-b from-[#292C52]/95 to-[#181A36]/95 text-[#E8ECFF]'
               }`}
             >
-              <div className="text-[10px] font-extrabold tracking-[0.22em] opacity-85">
+              <div
+                data-testid="world-map-signpost-brand"
+                className="font-['Fraunces',Georgia,serif] text-[10px] font-black tracking-[0.26em] text-[#FDE68A] drop-shadow-[0_1px_0_rgba(0,0,0,0.55)]"
+              >
+                SWAMP GHOST
+              </div>
+              <div className="text-[9.5px] font-extrabold tracking-[0.2em] opacity-85 leading-tight">
                 HARİTA {activeZone.index} · {activeZone.subtitle.toLocaleUpperCase('tr-TR')}
               </div>
-              <div className="font-['Fredoka',sans-serif] text-lg font-extrabold tracking-wide drop-shadow-[0_2px_0_rgba(0,0,0,0.45)]">
+              <div className="font-['Fredoka',sans-serif] text-base font-extrabold tracking-wide leading-tight drop-shadow-[0_2px_0_rgba(0,0,0,0.45)]">
                 {activeZone.shortTitle.toLocaleUpperCase('tr-TR')}
               </div>
             </div>
@@ -512,6 +505,29 @@ export function WorldMapView({
             );
           })}
         </div>
+
+        {/* Compact Floating Legendary Phoenix Offer Emblem (re-openable anytime on World Map) */}
+        {onOpenPhoenixOffer && (
+          <div className="pointer-events-none fixed bottom-12 right-3 z-30">
+            <button
+              type="button"
+              data-testid="map-phoenix-offer-btn"
+              onClick={onOpenPhoenixOffer}
+              aria-label="Efsanevi Anka Hayaleti Teklifini Aç"
+              className="pointer-events-auto group flex items-center gap-1.5 rounded-2xl border-2 border-[#F5C95B]/90 bg-gradient-to-b from-[#3B1B0F]/95 to-[#1E0C07]/95 pl-1.5 pr-2.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.6),0_0_18px_rgba(255,148,38,0.4)] hover:brightness-110 active:scale-95 transition cursor-pointer"
+            >
+              <PhoenixGhostArt className="w-9 h-9 shrink-0 -my-1" />
+              <div className="text-left leading-tight">
+                <div className="text-[9px] font-black tracking-wider text-[#FDE68A]">
+                  EFSANEVİ ANKA
+                </div>
+                <div className="text-[10px] font-extrabold text-[#FFF3D1]">
+                  {isPhoenixOwned ? 'Sahipsin ✓' : phoenixDisplayPrice || '₺19,99'}
+                </div>
+              </div>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Slim Informational Bottom Bar (No extra confirmation step — tap any open node directly!) */}

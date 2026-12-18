@@ -11,8 +11,9 @@ import {
   X,
 } from 'lucide-react';
 import type { DailyLoginStatus } from '../game/goldEconomy';
+import { SwampOrnateCard, SwampOrnateModalShell } from './SwampOrnateModalShell';
 
-export const REWARDED_AD_GOLD_BONUS = 15;
+export const REWARDED_AD_GOLD_BONUS = 8;
 
 interface GoldOptionsModalProps {
   open: boolean;
@@ -32,6 +33,44 @@ interface GoldOptionsModalProps {
 
 function formatCoins(value: number): string {
   return Math.max(0, Math.floor(value)).toLocaleString('tr-TR');
+}
+
+function GoldCoinsStackGraphic({ size = 'md' }: { size?: 'sm' | 'md' }) {
+  const cls = size === 'sm' ? 'w-11 h-8' : 'w-14 h-11';
+  return (
+    <svg viewBox="0 0 72 54" className={`${cls} shrink-0 drop-shadow-[0_4px_8px_rgba(0,0,0,0.5)]`} aria-hidden="true">
+      <defs>
+        <linearGradient id="gw-coin-face" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FFF7BE" />
+          <stop offset="48%" stopColor="#FACC15" />
+          <stop offset="100%" stopColor="#B45309" />
+        </linearGradient>
+        <linearGradient id="gw-coin-edge" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#D97706" />
+          <stop offset="100%" stopColor="#78350F" />
+        </linearGradient>
+      </defs>
+      {/* Back stack */}
+      <ellipse cx="40" cy="39" rx="14" ry="5.5" fill="url(#gw-coin-edge)" stroke="#451A03" strokeWidth="1.6" />
+      <ellipse cx="40" cy="35" rx="14" ry="5.5" fill="url(#gw-coin-face)" stroke="#451A03" strokeWidth="1.6" />
+      <ellipse cx="40" cy="31" rx="14" ry="5.5" fill="url(#gw-coin-edge)" stroke="#451A03" strokeWidth="1.6" />
+      <ellipse cx="40" cy="27" rx="14" ry="5.5" fill="url(#gw-coin-face)" stroke="#451A03" strokeWidth="1.6" />
+      <ellipse cx="40" cy="23" rx="14" ry="5.5" fill="url(#gw-coin-edge)" stroke="#451A03" strokeWidth="1.6" />
+      <ellipse cx="40" cy="19" rx="14" ry="5.5" fill="url(#gw-coin-face)" stroke="#451A03" strokeWidth="1.6" />
+      <ellipse cx="40" cy="15" rx="14" ry="5.5" fill="url(#gw-coin-face)" stroke="#451A03" strokeWidth="1.6" />
+      {/* Left foreground stack */}
+      <ellipse cx="22" cy="43" rx="13" ry="5" fill="url(#gw-coin-edge)" stroke="#451A03" strokeWidth="1.6" />
+      <ellipse cx="22" cy="39" rx="13" ry="5" fill="url(#gw-coin-face)" stroke="#451A03" strokeWidth="1.6" />
+      <ellipse cx="22" cy="35" rx="13" ry="5" fill="url(#gw-coin-edge)" stroke="#451A03" strokeWidth="1.6" />
+      <ellipse cx="22" cy="31" rx="13" ry="5" fill="url(#gw-coin-face)" stroke="#451A03" strokeWidth="1.6" />
+      {/* Front right coin */}
+      <ellipse cx="52" cy="44" rx="11.5" ry="4.6" fill="url(#gw-coin-edge)" stroke="#451A03" strokeWidth="1.6" />
+      <ellipse cx="52" cy="40.5" rx="11.5" ry="4.6" fill="url(#gw-coin-face)" stroke="#451A03" strokeWidth="1.6" />
+      {/* Sparkles */}
+      <circle cx="14" cy="17" r="2.2" fill="#FEF08A" />
+      <circle cx="58" cy="15" r="1.8" fill="#FEF9C3" />
+    </svg>
+  );
 }
 
 export function GoldOptionsModal({
@@ -64,250 +103,226 @@ export function GoldOptionsModal({
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4 sm:p-5 pointer-events-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="gold-options-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !adBusy) {
-          onClose();
-        }
-      }}
+    <SwampOrnateModalShell
+      ariaLabelledBy="gold-options-title"
+      testId="gold-options-modal"
+      zIndexClass="z-40"
+      maxWidthClass="max-w-[min(95vw,456px)]"
+      onBackdropClick={!adBusy ? onClose : undefined}
+      topRightControls={
+        <button
+          type="button"
+          disabled={adBusy}
+          data-testid="gold-options-close-x-btn"
+          onClick={onClose}
+          aria-label="Altın cüzdanını kapat"
+          className="w-9 h-9 rounded-full border-2 border-[#e5b55c] bg-gradient-to-b from-[#7a35be] via-[#592194] to-[#3a1368] text-[#fff6d6] shadow-[0_3px_10px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,232,163,0.42)] flex items-center justify-center cursor-pointer disabled:opacity-50"
+        >
+          <X className="w-4 h-4 stroke-[2.8]" aria-hidden="true" />
+        </button>
+      }
+      ribbonTitle="ORTAK ALTIN CÜZDANI"
+      ribbonSubtitle={
+        pausedFromGameplay
+          ? 'Oyun güvenle duraklatıldı · Tüm zorluklarda ortak bakiye'
+          : 'Tüm zorluklarda geçerli ortak altın bakiyen'
+      }
+      bottomFooter={
+        <button
+          type="button"
+          disabled={adBusy}
+          data-testid="gold-options-close-btn"
+          onClick={onClose}
+          className="relative w-full max-w-[220px] min-h-[42px] rounded-xl border-2 border-[#fde68a] bg-gradient-to-b from-[#fcd34d] via-[#eab308] to-[#b45309] px-6 py-1.5 font-display text-[16px] font-black tracking-wide text-[#2c1303] shadow-[0_0_18px_rgba(250,204,21,0.42),0_4px_12px_rgba(0,0,0,0.5),inset_0_1.5px_0_rgba(255,253,230,0.75)] cursor-pointer disabled:opacity-50"
+        >
+          {pausedFromGameplay ? 'Oyuna Dön' : 'Kapat'}
+        </button>
+      }
     >
-      <div
-        data-testid="gold-options-modal"
-        className="swamp-panel w-full max-w-[420px] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl p-5 sm:p-6 text-left"
-      >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-[var(--color-background)] border-2 border-[var(--color-swamp)] flex items-center justify-center shrink-0">
-              <Coins className="w-5 h-5 text-[#FACC15]" aria-hidden="true" />
-            </div>
-            <div>
-              <h2
-                id="gold-options-title"
-                className="font-display text-xl sm:text-2xl font-bold text-[var(--color-light)] leading-tight"
+      {/* 1. MEVCUT ALTIN BAKİYESİ */}
+      <SwampOrnateCard className="px-3 py-2">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <GoldCoinsStackGraphic size="sm" />
+            <div className="min-w-0">
+              <div className="text-[10px] font-black uppercase tracking-[0.09em] text-[#e6d7fb]">
+                MEVCUT ALTIN BAKİYESİ
+              </div>
+              <div
+                data-testid="gold-modal-balance"
+                className="mt-0.5 font-display text-[22px] sm:text-[25px] font-black leading-none text-[#fde047] drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)] flex items-baseline gap-1.5 tabular-nums"
               >
-                Ortak Altın Cüzdanı
-              </h2>
-              <p className="text-[11px] sm:text-xs text-[var(--color-muted)] font-medium">
-                {pausedFromGameplay
-                  ? 'Oyun güvenle duraklatıldı'
-                  : 'Tüm zorluklarda geçerli ortak altın bakiyen'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={adBusy}
-            onClick={onClose}
-            aria-label="Altın seçeneklerini kapat"
-            className="swamp-icon-btn w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        {/* Live Balance Card */}
-        <div className="mt-4 rounded-xl bg-[var(--color-background)] border-2 border-[var(--color-swamp)] px-4 py-3 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-[10px] uppercase tracking-wider font-bold text-[var(--color-muted)]">
-              Mevcut Altın Bakiyesi
-            </div>
-            <div
-              data-testid="gold-modal-balance"
-              className="mt-0.5 font-mono-num text-2xl sm:text-3xl font-bold text-[#FACC15] flex items-center gap-2"
-            >
-              <span>{formatCoins(totalCoins)}</span>
-              <span className="text-xs font-semibold uppercase tracking-wide text-[var(--color-cream)]">
-                Altın
-              </span>
+                <span>{formatCoins(totalCoins)}</span>
+                <span className="text-[14px] sm:text-[16px] tracking-wide text-[#fef08a]">
+                  ALTIN
+                </span>
+              </div>
             </div>
           </div>
 
           {runCoins > 0 && (
-            <div className="text-right font-mono-num">
-              <div className="text-[10px] uppercase tracking-wider text-[var(--color-muted)]">
+            <div className="text-right font-mono-num shrink-0 rounded-lg border border-[#c8964c]/45 bg-[#1a102b]/80 px-2 py-0.5">
+              <div className="text-[9px] uppercase tracking-wider text-[#d4c2ee]">
                 Bu Turda
               </div>
-              <div className="text-sm font-extrabold text-[#FACC15]">
+              <div className="text-[12.5px] font-black text-[#fde047]">
                 +{formatCoins(runCoins)}
               </div>
             </div>
           )}
         </div>
+      </SwampOrnateCard>
 
-        {/* Daily Login Gold Reward */}
-        {dailyLoginStatus && onClaimDailyLogin && (
-          <div
-            data-testid="daily-login-card"
-            className="mt-4 rounded-xl bg-[var(--color-background)] border-2 border-[var(--color-swamp)] p-3.5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--color-cream)] flex items-center gap-1.5">
-                <CalendarCheck className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
-                <span>Günlük Giriş Ödülü</span>
-              </span>
-              <span className="font-mono-num text-[11px] font-bold text-[#FACC15]">
-                Gün {dailyLoginStatus.nextStreakDay}/7 · +{dailyLoginStatus.nextRewardGold} Altın
-              </span>
-            </div>
-
-            {dailyLoginStatus.canClaimToday ? (
-              <button
-                type="button"
-                data-testid="claim-daily-login-btn"
-                onClick={onClaimDailyLogin}
-                className="mt-2.5 swamp-btn-primary w-full min-h-[42px] px-4 py-2 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Gift className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>+{dailyLoginStatus.nextRewardGold} Altın Al</span>
-              </button>
-            ) : (
-              <div
-                data-testid="daily-login-claimed-badge"
-                className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-[#86EFAC]"
-              >
-                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Bugünün günlük giriş ödülü cüzdanına eklendi.</span>
-              </div>
-            )}
-
-            {onOpenDailyLoginCalendar && (
-              <button
-                type="button"
-                data-testid="gold-open-daily-calendar-btn"
-                onClick={onOpenDailyLoginCalendar}
-                className="mt-2 swamp-btn-secondary w-full min-h-[36px] px-3 py-1.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <CalendarCheck className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
-                <span>7 Günlük Ödül Takvimini Gör</span>
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Honest In-Game Earning Methods */}
-        <div className="mt-4 rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] p-3.5">
-          <div className="text-xs font-extrabold uppercase tracking-wider text-[var(--color-cream)] flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
-            <span>Altın Kazanma Kaynakları</span>
-          </div>
-          <ul className="mt-2.5 space-y-2 text-xs text-[var(--color-light)] leading-snug">
-            <li className="flex items-start gap-2">
-              <Coins className="w-3.5 h-3.5 text-[#FACC15] mt-0.5 shrink-0" aria-hidden="true" />
-              <span>
-                <strong className="text-[var(--color-cream)]">Hayalet &amp; Bataklık Düşüşleri:</strong>{' '}
-                Zengin Hayalet (<span className="font-mono-num font-bold text-[#FACC15]">1–4 Altın</span>) ve su yüzeyindeki altın paralar.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <Trophy className="w-3.5 h-3.5 text-[var(--color-cream)] mt-0.5 shrink-0" aria-hidden="true" />
-              <span>
-                <strong className="text-[var(--color-cream)]">Bölüm, Boss &amp; Kilometre Taşları:</strong>{' '}
-                İlk geçiş, yıldız gelişimi, Level 5/10/15/20 kilometre taşları ve Boss zaferleri zorluğa göre orantılı altın kazandırır.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <Gift className="w-3.5 h-3.5 text-[var(--color-cream)] mt-0.5 shrink-0" aria-hidden="true" />
-              <span>
-                <strong className="text-[var(--color-cream)]">Günlük Giriş, Görevler &amp; Sandıklar:</strong>{' '}
-                Tüm altınlar beş zorluk arasında ortak cüzdanında birikir.
-              </span>
-            </li>
-          </ul>
-        </div>
-
-        {/* Real Rewarded Ad Option (Strictly Honored Only When Real Ad Provider Is Configured) */}
-        <div className="mt-4 rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] p-3.5">
+      {/* 2. GÜNLÜK GİRİŞ ÖDÜLÜ */}
+      {dailyLoginStatus && onClaimDailyLogin && (
+        <SwampOrnateCard testId="daily-login-card" className="px-3 py-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--color-cream)] flex items-center gap-1.5">
-              <Tv className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
-              <span>Ödüllü Reklam Bonusu</span>
+            <span className="text-[11px] font-black uppercase tracking-wider text-[#fff6d6] flex items-center gap-1.5">
+              <CalendarCheck className="w-3.5 h-3.5 text-[#facc15] shrink-0" aria-hidden="true" />
+              <span>GÜNLÜK GİRİŞ ÖDÜLÜ</span>
             </span>
-            <span className="font-mono-num text-[11px] font-bold text-[#FACC15]">
-              +{REWARDED_AD_GOLD_BONUS} Altın
+            <span className="font-mono-num text-[10.5px] font-extrabold text-[#fde047] whitespace-nowrap">
+              Gün {dailyLoginStatus.nextStreakDay}/7 · +{dailyLoginStatus.nextRewardGold} Altın
             </span>
           </div>
 
-          {rewardedAdAvailable ? (
+          {dailyLoginStatus.canClaimToday ? (
             <button
               type="button"
-              disabled={adBusy}
-              data-testid="gold-watch-ad-btn"
-              onClick={() => void onWatchAdForGold()}
-              className="mt-2.5 swamp-btn-primary w-full min-h-[44px] px-4 py-2 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              data-testid="claim-daily-login-btn"
+              onClick={onClaimDailyLogin}
+              className="mt-1.5 w-full min-h-[36px] rounded-xl border-2 border-[#fde68a] bg-gradient-to-b from-[#fcd34d] via-[#eab308] to-[#b45309] px-3 py-1.5 font-display text-[13px] font-black text-[#2c1303] shadow-[0_3px_10px_rgba(0,0,0,0.42)] flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Tv className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                {adBusy
-                  ? 'Reklam Yükleniyor...'
-                  : `Reklam İzle +${REWARDED_AD_GOLD_BONUS} Altın`}
-              </span>
+              <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>+{dailyLoginStatus.nextRewardGold} Altın Al</span>
             </button>
           ) : (
-            <p
-              data-testid="gold-ad-unavailable-notice"
-              className="mt-2 text-[11px] sm:text-xs text-[var(--color-light)] leading-relaxed"
+            <div
+              data-testid="daily-login-claimed-badge"
+              className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-[#86efac]"
             >
-              Ödüllü reklam bu ortamda şu an aktif değil. Altınları oyun içi bölüm, Boss,
-              günlük giriş ve hayalet ödüllerinden kazanabilirsin.
-            </p>
-          )}
-
-          {adNotice && (
-            <p
-              data-testid="gold-modal-notice"
-              className="mt-2 text-xs font-semibold text-[#FACC15]"
-            >
-              {adNotice}
-            </p>
-          )}
-        </div>
-
-        {/* Google Play Gold Packs — Direct access without in-game parental math lock */}
-        {onOpenParentalStore && (
-          <div className="mt-4 rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--color-cream)] flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#86EFAC]" aria-hidden="true" />
-                <span>Google Play Altın Paketleri</span>
-              </span>
-              <span className="text-[10px] font-bold text-[#86EFAC]">
-                Sabit Fiyatlı
-              </span>
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#4ade80]" aria-hidden="true" />
+              <span>Bugünün günlük giriş ödülü cüzdanına eklendi.</span>
             </div>
-            <p className="mt-1.5 text-[11px] text-[var(--color-muted)] leading-snug">
-              Sabit fiyatlı ve şeffaf Google Play altın paketlerini doğrudan görüntüleyebilirsin. Rastgele çekiliş yoktur.
-            </p>
+          )}
+
+          {onOpenDailyLoginCalendar && (
             <button
               type="button"
-              data-testid="gold-open-parental-store-btn"
-              onClick={onOpenParentalStore}
-              className="mt-2.5 swamp-btn-secondary w-full min-h-[38px] px-3 py-1.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              data-testid="gold-open-daily-calendar-btn"
+              onClick={onOpenDailyLoginCalendar}
+              className="mt-1.5 w-full min-h-[34px] rounded-xl border border-[#c8964c]/85 bg-gradient-to-b from-[#453159] via-[#342347] to-[#261836] px-3 py-1 font-bold text-[11.5px] text-[#fff6d6] shadow-[inset_0_1px_0_rgba(255,228,168,0.22)] flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#86EFAC]" aria-hidden="true" />
-              <span>Google Play Altın Paketlerini Gör</span>
+              <CalendarCheck className="w-3.5 h-3.5 text-[#facc15] shrink-0" aria-hidden="true" />
+              <span>7 Günlük Ödül Takvimini Gör</span>
             </button>
-          </div>
-        )}
+          )}
+        </SwampOrnateCard>
+      )}
 
-        {/* Footer Close Action */}
-        <div className="mt-5">
+      {/* 3. ALTIN KAZANMA KAYNAKLARI */}
+      <SwampOrnateCard className="px-3 py-2">
+        <div className="text-[11px] font-black uppercase tracking-wider text-[#fff6d6] flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-[#facc15] shrink-0" aria-hidden="true" />
+          <span>ALTIN KAZANMA KAYNAKLARI</span>
+        </div>
+        <ul className="mt-1.5 space-y-1.5 text-[10.8px] text-[#ebe2fb] leading-[1.35]">
+          <li className="flex items-start gap-2">
+            <Coins className="w-3.5 h-3.5 text-[#facc15] mt-0.5 shrink-0" aria-hidden="true" />
+            <span>
+              <strong className="text-[#fff6d6]">Hayalet &amp; Bataklık Düşüşleri:</strong>{' '}
+              Zengin Hayalet (<span className="font-mono-num font-extrabold text-[#fde047]">1–4 Altın</span>) ve su yüzeyindeki altın paralar.
+            </span>
+          </li>
+          <li className="flex items-start gap-2">
+            <Trophy className="w-3.5 h-3.5 text-[#fde68a] mt-0.5 shrink-0" aria-hidden="true" />
+            <span>
+              <strong className="text-[#fff6d6]">Bölüm, Boss &amp; Kilometre Taşları:</strong>{' '}
+              İlk geçiş, yıldız gelişimi, Level 5/10/15/20 kilometre taşları ve Boss zaferleri zorluğa göre orantılı altın kazandırır.
+            </span>
+          </li>
+          <li className="flex items-start gap-2">
+            <Gift className="w-3.5 h-3.5 text-[#fde68a] mt-0.5 shrink-0" aria-hidden="true" />
+            <span>
+              <strong className="text-[#fff6d6]">Günlük Giriş, Görevler &amp; Sandıklar:</strong>{' '}
+              Tüm altınlar beş zorluk arasında ortak cüzdanında birikir.
+            </span>
+          </li>
+        </ul>
+      </SwampOrnateCard>
+
+      {/* 4. ÖDÜLLÜ REKLAM BONUSU */}
+      <SwampOrnateCard className="px-3 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-black uppercase tracking-wider text-[#fff6d6] flex items-center gap-1.5">
+            <Tv className="w-3.5 h-3.5 text-[#facc15] shrink-0" aria-hidden="true" />
+            <span>ÖDÜLLÜ REKLAM BONUSU</span>
+          </span>
+          <span className="font-mono-num text-[11px] font-extrabold text-[#fde047] whitespace-nowrap">
+            +{REWARDED_AD_GOLD_BONUS} Altın
+          </span>
+        </div>
+
+        {rewardedAdAvailable ? (
           <button
             type="button"
             disabled={adBusy}
-            data-testid="gold-options-close-btn"
-            onClick={onClose}
-            className="swamp-btn-primary w-full min-h-[46px] px-5 py-2.5 rounded-xl font-bold text-sm sm:text-base cursor-pointer disabled:opacity-50"
+            data-testid="gold-watch-ad-btn"
+            onClick={() => void onWatchAdForGold()}
+            className="mt-1.5 w-full min-h-[36px] rounded-xl border-2 border-[#fde68a] bg-gradient-to-b from-[#fcd34d] via-[#eab308] to-[#b45309] px-3 py-1.5 font-display text-[13px] font-black text-[#2c1303] shadow-[0_3px_10px_rgba(0,0,0,0.42)] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
-            {pausedFromGameplay ? 'Oyuna Dön' : 'Kapat'}
+            <Tv className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {adBusy ? 'Reklam Yükleniyor...' : `Reklam İzle +${REWARDED_AD_GOLD_BONUS} Altın`}
+            </span>
           </button>
-        </div>
-      </div>
-    </div>
+        ) : (
+          <p
+            data-testid="gold-ad-unavailable-notice"
+            className="mt-1 text-[10.8px] text-[#e5daf8] leading-[1.35]"
+          >
+            Ödüllü reklam bu ortamda şu an aktif değil. Altınları oyun içi bölüm, Boss,
+            günlük giriş ve hayalet ödüllerinden kazanabilirsin.
+          </p>
+        )}
+
+        {adNotice && (
+          <p
+            data-testid="gold-modal-notice"
+            className="mt-1.5 text-[11px] font-bold text-[#fde047]"
+          >
+            {adNotice}
+          </p>
+        )}
+      </SwampOrnateCard>
+
+      {/* 5. GOOGLE PLAY ALTIN PAKETLERİ */}
+      {onOpenParentalStore && (
+        <SwampOrnateCard className="px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-black uppercase tracking-wider text-[#fff6d6] flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#86efac] shrink-0" aria-hidden="true" />
+              <span>GOOGLE PLAY ALTIN PAKETLERİ</span>
+            </span>
+            <span className="text-[10px] font-extrabold text-[#86efac] whitespace-nowrap">
+              Sabit Fiyatlı
+            </span>
+          </div>
+          <p className="mt-1 text-[10.8px] text-[#e5daf8] leading-[1.35]">
+            Sabit fiyatlı ve şeffaf Google Play altın paketlerini doğrudan görüntüleyebilirsin.
+            Rastgele çekiliş yoktur.
+          </p>
+          <button
+            type="button"
+            data-testid="gold-open-parental-store-btn"
+            onClick={onOpenParentalStore}
+            className="mt-1.5 w-full min-h-[34px] rounded-xl border border-[#c8964c]/85 bg-gradient-to-b from-[#453159] via-[#342347] to-[#261836] px-3 py-1 font-bold text-[11.5px] text-[#fff6d6] shadow-[inset_0_1px_0_rgba(255,228,168,0.22)] flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-[#86efac] shrink-0" aria-hidden="true" />
+            <span>Google Play Altın Paketlerini Gör</span>
+          </button>
+        </SwampOrnateCard>
+      )}
+    </SwampOrnateModalShell>
   );
 }

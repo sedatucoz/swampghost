@@ -1,6 +1,15 @@
+import {
+  ACTIVE_LIVES_BY_DIFFICULTY_STORAGE_KEY,
+  PERMANENT_EXTRA_LIFE_STORAGE_KEY,
+  SWAMP_CRYSTAL_STORAGE_KEY,
+} from './crystalAndShopSystem';
 import { DIFFICULTY_INTRO_STORAGE_KEY } from './difficultyIntroCinematic';
-import { GOLD_WALLET_STORAGE_KEY } from './goldEconomy';
+import {
+  DAILY_LOGIN_PROMPT_STORAGE_KEY,
+  GOLD_WALLET_STORAGE_KEY,
+} from './goldEconomy';
 import { INTRO_CINEMATIC_STORAGE_KEY } from './introCinematic';
+import { LEVEL_ITEM_GIFT_STORAGE_KEY } from './levelItemGifts';
 import {
   DEFEATED_BOSSES_BY_DIFFICULTY_STORAGE_KEY,
   LEGACY_DEFEATED_BOSSES_STORAGE_KEY,
@@ -9,6 +18,7 @@ import {
   MAP_PROGRESS_STORAGE_KEY,
 } from './mapProgress';
 import { SMART_TUTORIAL_STORAGE_KEY } from './playerSystems';
+import { PROFILE_AVATAR_STORAGE_KEY } from './profileAvatar';
 import { PROGRESSION_STORAGE_KEY } from './progressionSystem';
 
 // ============================================================================
@@ -29,14 +39,18 @@ export interface ResettableStorageLike {
  * - Technical app / device / Android / Capacitor configuration keys
  * - Player audio & display preferences (`swamp_ghost_player_settings_v1`, `swamp_ghost_muted_v1`, `swamp_ghost_visual_settings_v1`)
  * - Server-verified Google Play real-money receipt audit ledger (`swamp_ghost_gp_purchase_ledger_v1`)
+ * - Server-verified Permanent +1 Can real-money entitlements (`swamp_ghost_perm_extra_lives_v1`)
  */
 export const PLAYER_RESET_STORAGE_KEYS: readonly string[] = Object.freeze([
   // Opening cinematic & all 5 per-difficulty intro cinematic records
   INTRO_CINEMATIC_STORAGE_KEY,
   DIFFICULTY_INTRO_STORAGE_KEY,
 
-  // Shared gold wallet, owned helpers, helper levels, abilities, effects, daily login & reward keys
+  // Shared gold wallet, Bataklık Kristali wallet, active lives, daily prompt, owned helpers, abilities & reward keys
   GOLD_WALLET_STORAGE_KEY,
+  SWAMP_CRYSTAL_STORAGE_KEY,
+  ACTIVE_LIVES_BY_DIFFICULTY_STORAGE_KEY,
+  DAILY_LOGIN_PROMPT_STORAGE_KEY,
 
   // Collection Book, Daily Quests, Permanent Achievements, Chests, Milestones & 3-star chest keys
   PROGRESSION_STORAGE_KEY,
@@ -48,24 +62,27 @@ export const PLAYER_RESET_STORAGE_KEYS: readonly string[] = Object.freeze([
   LEGACY_DEFEATED_BOSSES_STORAGE_KEY,
   LEGACY_DEV_BOSS_STORAGE_KEY,
 
-  // First-encounter banners, smart tutorial seen tips, best score, local profile & offline queue
+  // First-encounter banners, smart tutorial seen tips, level item gifts, best score, local profile & offline queue
   'swamp-ghost-seen-intros-v1',
   SMART_TUTORIAL_STORAGE_KEY,
+  LEVEL_ITEM_GIFT_STORAGE_KEY,
   'swamp_ghost_best_score_v1',
   'swamp_ghost_local_profile_v1',
   'swamp_ghost_selected_difficulty_v1',
   'swamp_ghost_pending_scores_v1',
+  PROFILE_AVATAR_STORAGE_KEY,
 ]);
 
 /**
- * Technical preferences & verified receipt audit keys that MUST NEVER be deleted
- * during a player progression reset.
+ * Technical preferences & verified receipt audit / permanent purchase entitlement keys
+ * that MUST NEVER be deleted during a player progression reset.
  */
 export const PRESERVED_TECHNICAL_STORAGE_KEYS: readonly string[] = Object.freeze([
   'swamp_ghost_player_settings_v1',
   'swamp_ghost_muted_v1',
   'swamp_ghost_visual_settings_v1',
   'swamp_ghost_gp_purchase_ledger_v1',
+  PERMANENT_EXTRA_LIFE_STORAGE_KEY,
 ]);
 
 /** Exact confirmation title & message required for the Settings Reset modal */

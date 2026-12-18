@@ -3269,14 +3269,10 @@ export function drawMorphingSwampGhost(
 
   const isMirrored = Boolean(ghost.mirrored);
   const isReferenceCore = isCoreReferenceGhostKind(ghost.kind);
-  if (isReferenceCore) {
-    const loaded = getLoadedReferenceGhostImage(ghost.kind, isMirrored);
-    if (!loaded) {
-      ctx.restore();
-      ctx.restore();
-      return;
-    }
-
+  const loaded = isReferenceCore
+    ? getLoadedReferenceGhostImage(ghost.kind, isMirrored)
+    : null;
+  if (loaded) {
     const { image, drawSource, isPreMirrored, spec } = loaded;
     const isApproach = ghost.movementMode === 'approach';
     // Keep resting proportions strictly 100% uniform (zero distortion);

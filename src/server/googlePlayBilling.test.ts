@@ -138,14 +138,14 @@ test('A. Catalog defines exact 4 starter gold packs, zero hardcoded prices, dyna
   assert.deepEqual(
     GOOGLE_PLAY_GOLD_PACKS.map((p) => ({ id: p.productId, name: p.name, gold: p.goldAmount })),
     [
-      { id: 'swamp_gold_mini_100', name: 'Mini Paket', gold: 100 },
-      { id: 'swamp_gold_medium_300', name: 'Orta Paket', gold: 300 },
-      { id: 'swamp_gold_large_700', name: 'Büyük Paket', gold: 700 },
-      { id: 'swamp_gold_mega_1500', name: 'Mega Paket', gold: 1500 },
+      { id: 'swamp_gold_1000', name: 'Başlangıç Altın Kesesi', gold: 1000 },
+      { id: 'swamp_gold_3000', name: 'Avcı Altın Torbası', gold: 3000 },
+      { id: 'swamp_gold_7000', name: 'Bataklık Altın Sandığı', gold: 7000 },
+      { id: 'swamp_gold_15000', name: 'Efsanevi Altın Hazinesi', gold: 15000 },
     ]
   );
 
-  // On Web (non-Android), prices are never hardcoded and purchasing is blocked
+  // On Web (non-Android), live formattedPrice stays null and purchasing is blocked
   const webProducts = mergeCatalogWithStoreProducts([], false);
   for (const p of webProducts) {
     assert.equal(p.formattedPrice, null);
@@ -157,7 +157,7 @@ test('A. Catalog defines exact 4 starter gold packs, zero hardcoded prices, dyna
   const eurProducts = mergeCatalogWithStoreProducts(
     [
       {
-        productId: 'swamp_gold_mini_100',
+        productId: 'swamp_gold_1000',
         formattedPrice: '€1,99',
         priceCurrencyCode: 'EUR',
         priceAmountMicros: 1_990_000,
@@ -165,10 +165,10 @@ test('A. Catalog defines exact 4 starter gold packs, zero hardcoded prices, dyna
     ],
     true
   );
-  const mini = eurProducts.find((p) => p.productId === 'swamp_gold_mini_100')!;
-  assert.equal(mini.formattedPrice, '€1,99');
-  assert.equal(mini.priceCurrencyCode, 'EUR');
-  assert.equal(mini.availableForPurchase, true);
+  const starter = eurProducts.find((p) => p.productId === 'swamp_gold_1000')!;
+  assert.equal(starter.formattedPrice, '€1,99');
+  assert.equal(starter.priceCurrencyCode, 'EUR');
+  assert.equal(starter.availableForPurchase, true);
 
   // Purchasing on non-Android (Web) strictly rejected with 0 gold
   const wallet = createInitialGoldWallet(25);

@@ -205,12 +205,17 @@ test('Ability 3 (Sihirli Ağ): immobilizes strictly 1 normal ghost for 3s and NE
   assert.equal(bossState.ghosts.length, 1);
 
   const bossNet = activateAbility(bossState, 'ability_magic_net');
-  assert.equal(bossNet.ok, false);
-  assert.equal(bossNet.reason, 'no_valid_target');
+  assert.equal(bossNet.ok, true);
+  assert.equal(bossNet.targetingArmed, true);
+  const boss = bossState.ghosts[0];
+  const bossSp = bossState.spawnPoints.find((s) => s.id === boss.spawnId)!;
+  const bossB = getGhostVisualBounds(boss, bossSp, bossState.swampMesh);
+  const bossTap = handlePointerTap(bossState, bossB.cx, bossB.hitCy, rng);
+  assert.equal(bossTap.netTargetRejected, 'boss');
   assert.equal(bossState.abilities.usesThisLevel.ability_magic_net, 0);
   assert.equal(bossState.abilities.nettedGhostId, null);
 
-  // 2) Two normal ghosts active (Level 6 has multi-ghost waves) -> strictly immobilizes 1 while the other moves
+  // 2) Two normal ghosts active (Level 6 has multi-ghost waves) -> manual tap immobilizes strictly the chosen ghost while the other moves
   const state = createInitialState(430, 900, 0, 'hard');
   startGame(state, rng, 6, 'hard', false);
   const normals = advanceUntilNormalGhosts(state, 2, rng);
@@ -218,13 +223,22 @@ test('Ability 3 (Sihirli Ağ): immobilizes strictly 1 normal ghost for 3s and NE
 
   const netRes = activateAbility(state, 'ability_magic_net');
   assert.equal(netRes.ok, true);
+  assert.equal(netRes.targetingArmed, true);
+  assert.equal(state.abilities.netTargetingActive, true);
+  assert.equal(state.abilities.nettedGhostId, null);
+
+  const chosen = normals[0];
+  const free = normals[1];
+  assert.ok(chosen && free);
+  const chosenSp = state.spawnPoints.find((s) => s.id === chosen.spawnId)!;
+  const chosenBounds = getGhostVisualBounds(chosen, chosenSp, state.swampMesh);
+  const netTap = handlePointerTap(state, chosenBounds.cx, chosenBounds.hitCy, rng);
+  assert.equal(netTap.netAppliedGhostId, chosen.id);
+  assert.equal(state.abilities.netTargetingActive, false);
   assert.equal(state.abilities.netRemaining, MAGIC_NET_DURATION_SEC);
-  assert.ok(typeof netRes.affectedGhostId === 'number');
+  assert.equal(state.abilities.nettedGhostId, chosen.id);
 
-  const netted = normals.find((g) => g.id === netRes.affectedGhostId)!;
-  const free = normals.find((g) => g.id !== netRes.affectedGhostId)!;
-  assert.ok(netted && free);
-
+  const netted = chosen;
   const nettedPhaseBefore = netted.phaseTime;
   const freePhaseBefore = free.phaseTime;
 
@@ -245,46 +259,52 @@ test('Ability 3 (Sihirli Ağ): immobilizes strictly 1 normal ghost for 3s and NE
   assert.equal(state.abilities.netRemaining, 0);
 });
 
-test('Ability 4 (Bataklık Kalkanı): stays active 5s, blocks strictly 1 escape then deactivates so 2nd escape counts normally', () => {
+test('Ability 4 (Bataklık Kalkanı): stays active 5s, blocks ALL escapes during duration then resumes normal escape counting after expiry', () => {
   const rng = () => 0.4;
   const state = createInitialState(430, 900, 0, 'normal');
   startGame(state, rng, 1, 'normal', false);
 
-  const firstNormals = advanceUntilNormalGhosts(state, 1, rng);
-  assert.ok(firstNormals.length >= 1);
+  const firstNormals = advanceUntilNormalGhosts(state, 2, rng);
+  assert.ok(firstNormals.length >= 2);
 
   const res = activateAbility(state, 'ability_swamp_shield');
   assert.equal(res.ok, true);
   assert.equal(state.abilities.shieldRemaining, SWAMP_SHIELD_DURATION_SEC);
-  assert.equal(state.abilities.shieldBlocksRemaining, 1);
+  assert.ok(state.abilities.shieldRemaining > 0);
 
-  // Force the first active normal ghost to the very end of its sinking phase so it escapes on next step
-  const firstEscaper = firstNormals[0];
-  firstEscaper.lifecycle = 'sinking';
-  firstEscaper.phaseDuration = 0.05;
-  firstEscaper.phaseTime = 0.04;
-  firstEscaper.emergeProgress = 0.05;
+  // Force 1st & 2nd active normal ghosts to escape while shield is active -> BOTH blocked!
+  for (let i = 0; i < 2; i++) {
+    const esc = firstNormals[i];
+    esc.lifecycle = 'sinking';
+    esc.phaseDuration = 0.05;
+    esc.phaseTime = 0.04;
+    esc.emergeProgress = 0.05;
+  }
 
   const ev1 = stepGame(state, 0.05, rng);
-  assert.equal(ev1.shieldBlockedEscape, true, 'Shield must block the 1st escape');
-  assert.equal(state.missedCount, 0, 'missedCount must remain 0 after blocked escape');
-  assert.equal(state.lives, 3, 'Lives must remain intact after blocked escape');
-  assert.equal(state.abilities.shieldRemaining, 0, 'Shield must immediately deactivate after 1 block');
-  assert.equal(state.abilities.shieldBlocksRemaining, 0);
+  assert.equal(ev1.shieldBlockedEscape, true, 'Shield must block escaped ghosts while active');
+  assert.equal(state.missedCount, 0, 'missedCount must remain 0 while shield is active');
+  assert.equal(state.lives, 3, 'Lives must remain intact while shield is active');
+  assert.ok(state.abilities.shieldRemaining > 4.5, 'Shield must remain active for its full 5s duration');
 
-  // Wait for next normal ghost and force a 2nd escape -> MUST count as real miss!
-  const secondNormals = advanceUntilNormalGhosts(state, 1, rng);
-  assert.ok(secondNormals.length >= 1);
-  const secondEscaper = secondNormals[0];
-  secondEscaper.lifecycle = 'sinking';
-  secondEscaper.phaseDuration = 0.05;
-  secondEscaper.phaseTime = 0.04;
-  secondEscaper.emergeProgress = 0.05;
+  // Advance past the 5s shield duration (stepGame clamps dt to 0.05s, so 120 * 0.05s = 6.0s)
+  for (let i = 0; i < 120; i++) {
+    stepGame(state, 0.05, rng);
+  }
+  assert.equal(state.abilities.shieldRemaining, 0, 'Shield must expire cleanly after 5s');
+
+  // Force an escape after shield expiry -> MUST count as real miss!
+  const afterNormals = advanceUntilNormalGhosts(state, 1, rng);
+  assert.ok(afterNormals.length >= 1);
+  const postEscaper = afterNormals[0];
+  postEscaper.lifecycle = 'sinking';
+  postEscaper.phaseDuration = 0.05;
+  postEscaper.phaseTime = 0.04;
+  postEscaper.emergeProgress = 0.05;
 
   const ev2 = stepGame(state, 0.05, rng);
-  assert.ok(!ev2.shieldBlockedEscape, 'Deactivated shield must NOT block 2nd escape');
-  assert.equal(state.missedCount, 1, '2nd escape must increment missedCount normally');
-  assert.equal(state.lives, 3, 'On Ergen (30 escape quota per life), 1st miss leaves 3 lives intact while missedCount=1');
+  assert.ok(!ev2.shieldBlockedEscape, 'Expired shield must NOT block escapes');
+  assert.ok(state.missedCount >= 1, 'Post-expiry escape must increment missedCount normally');
 });
 
 test('Ability 5 (Altın Mıknatısı): pulls & collects existing gold drops for exact amount without creating or multiplying gold', () => {
@@ -354,9 +374,9 @@ test('Difficulty balance: Yetişkin & Usta enforce longer cooldowns & strict lev
   assert.equal(second.ok, false);
   assert.equal(second.reason, 'level_cap_reached');
 
-  // Repeatable purchases up to ABILITY_MAX_CHARGES (9), and atomic consumeAbilityCharge
+  // Repeatable purchases up to ABILITY_MAX_CHARGES (25), and atomic consumeAbilityCharge
   const storage = createMemoryStorage();
-  let wallet = createInitialGoldWallet(1000);
+  let wallet = createInitialGoldWallet(2500);
   for (let i = 0; i < ABILITY_MAX_CHARGES; i++) {
     const buy = purchaseCatalogItem(wallet, 'ability_magic_net', { storage });
     assert.equal(buy.ok, true);
@@ -370,7 +390,7 @@ test('Difficulty balance: Yetişkin & Usta enforce longer cooldowns & strict lev
   const used = consumeAbilityCharge(wallet, 'ability_magic_net', { storage });
   assert.equal(used.ok, true);
   assert.equal(used.remainingCharges, ABILITY_MAX_CHARGES - 1);
-  assert.equal(ABILITY_DEFINITIONS.ability_magic_lantern.price, 75);
+  assert.equal(ABILITY_DEFINITIONS.ability_magic_lantern.price, 150);
 });
 
 test('Legacy save compatibility: persisted wallets containing removed acc_* items & equippedAccessories load cleanly without losing progress', () => {

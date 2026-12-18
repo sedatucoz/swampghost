@@ -1,13 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  canShowOpeningSkipControl,
+  computeHoldSkipSnapshot,
   computeIntroVideoVolume,
+  createInitialHoldSkipSnapshot,
+  createSingleFireGuard,
   INTRO_CINEMATIC_FALLBACK_SRC,
   INTRO_CINEMATIC_PRIMARY_SRC,
   INTRO_CINEMATIC_STORAGE_KEY,
   loadIntroCinematicRecord,
   markIntroCinematicCompleted,
   markIntroCinematicStarted,
+  OPENING_SKIP_HELPER_TEXT,
+  OPENING_SKIP_HOLD_DURATION_MS,
   shouldPlayOpeningCinematic,
   type IntroStorageLike,
 } from './introCinematic';
@@ -119,3 +125,122 @@ test('intro cinematic media paths point to universal H.264 primary and original 
   assert.ok(INTRO_CINEMATIC_FALLBACK_SRC.startsWith('/assets/aistudio/'));
   assert.ok(INTRO_CINEMATIC_FALLBACK_SRC.endsWith('.mp4'));
 });
+
+test('6-second hold-to-skip counts down 6 -> 0 continuously and resets on early release', () => {
+  assert.equal(OPENING_SKIP_HOLD_DURATION_MS, 6000);
+  assert.equal(OPENING_SKIP_HELPER_TEXT, 'Videoyu atlamak için basılı tut');
+
+  const initial = createInitialHoldSkipSnapshot();
+  assert.deepEqual(initial, {
+    holding: false,
+    elapsedMs: 0,
+    remainingSec: 6,
+    progress: 0,
+    completed: false,
+  });
+
+  // Countdown progression across 6000ms
+  assert.equal(computeHoldSkipSnapshot(0, true).remainingSec, 6);
+  assert.equal(computeHoldSkipSnapshot(500, true).remainingSec, 6);
+  assert.equal(computeHoldSkipSnapshot(1001, true).remainingSec, 5);
+  assert.equal(computeHoldSkipSnapshot(2500, true).remainingSec, 4);
+  assert.equal(computeHoldSkipSnapshot(3000, true).progress, 0.5);
+  assert.equal(computeHoldSkipSnapshot(3001, true).remainingSec, 3);
+  assert.equal(computeHoldSkipSnapshot(4500, true).remainingSec, 2);
+  assert.equal(computeHoldSkipSnapshot(5999, true).remainingSec, 1);
+  assert.equal(computeHoldSkipSnapshot(5999, true).completed, false);
+
+  // Early release cancels and resets cleanly back to 6 / 0%
+  const releasedEarly = computeHoldSkipSnapshot(4800, false);
+  assert.deepEqual(releasedEarly, initial);
+
+  // Reaching 6000ms completes cleanly at 0 / 100%
+  const done = computeHoldSkipSnapshot(6000, true);
+  assert.deepEqual(done, {
+    holding: false,
+    elapsedMs: 6000,
+    remainingSec: 0,
+    progress: 1,
+    completed: true,
+  });
+});
+
+test('opening skip control is active ONLY while opening video is actively playing', () => {
+  assert.equal(
+    canShowOpeningSkipControl({
+      isVideoPlaying: true,
+      exiting: false,
+      hasError: false,
+      needsGesturePlay: false,
+      completed: false,
+    }),
+    true
+  );
+
+  // Inactive when not yet playing, paused for gesture, errored, exiting, or completed
+  assert.equal(
+    canShowOpeningSkipControl({
+      isVideoPlaying: false,
+      exiting: false,
+      hasError: false,
+      needsGesturePlay: false,
+      completed: false,
+    }),
+    false
+  );
+  assert.equal(
+    canShowOpeningSkipControl({
+      isVideoPlaying: true,
+      exiting: false,
+      hasError: false,
+      needsGesturePlay: true,
+      completed: false,
+    }),
+    false
+  );
+  assert.equal(
+    canShowOpeningSkipControl({
+      isVideoPlaying: true,
+      exiting: false,
+      hasError: true,
+      needsGesturePlay: false,
+      completed: false,
+    }),
+    false
+  );
+  assert.equal(
+    canShowOpeningSkipControl({
+      isVideoPlaying: true,
+      exiting: true,
+      hasError: false,
+      needsGesturePlay: false,
+      completed: false,
+    }),
+    false
+  );
+  assert.equal(
+    canShowOpeningSkipControl({
+      isVideoPlaying: true,
+      exiting: false,
+      hasError: false,
+      needsGesturePlay: false,
+      completed: true,
+    }),
+    false
+  );
+});
+
+test('single-fire guard ensures main screen transition runs strictly once', () => {
+  let calls = 0;
+  const guard = createSingleFireGuard(() => {
+    calls += 1;
+  });
+
+  assert.equal(guard.hasFired(), false);
+  assert.equal(guard.trigger(), true);
+  assert.equal(guard.hasFired(), true);
+  assert.equal(guard.trigger(), false);
+  assert.equal(guard.trigger(), false);
+  assert.equal(calls, 1);
+});
+
