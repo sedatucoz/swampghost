@@ -403,7 +403,7 @@ export function GameHud({
                     </div>
                   </div>
 
-                  <div className="hidden sm:flex items-center gap-2 swamp-hud-box rounded-lg px-2.5 py-1 font-mono-num text-[11px] font-bold text-[var(--color-muted)] leading-none">
+                  <div className="hidden items-center gap-2 swamp-hud-box rounded-lg px-2.5 py-1 font-mono-num text-[11px] font-bold text-[var(--color-muted)] leading-none">
                     <span data-testid="hud-difficulty-badge" className="text-[var(--color-cream)] whitespace-nowrap">
                       {activeDiffProfile.label} ({activeDiffProfile.shortTag})
                     </span>
@@ -518,7 +518,7 @@ export function GameHud({
                     }}
                     aria-label="Yeniden Başlat"
                     title="Yeniden Başlat (R)"
-                    className="swamp-icon-btn hidden sm:flex w-9 h-9 rounded-lg items-center justify-center shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--color-cream)]"
+                    className="hidden swamp-icon-btn w-9 h-9 rounded-lg items-center justify-center shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--color-cream)]"
                   >
                     <RestartIcon />
                   </button>
@@ -573,7 +573,7 @@ export function GameHud({
                   <div
                     data-testid="hud-xp"
                     title="Toplam Puan"
-                    className="swamp-hud-box h-7 sm:h-8 px-2 rounded-lg flex items-center gap-1 shrink-0"
+                    className="hidden swamp-hud-box h-7 sm:h-8 px-2 rounded-lg items-center gap-1 shrink-0"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-[var(--color-light)] shrink-0" aria-hidden="true" />
                     <span className="font-mono-num text-[11px] sm:text-xs font-extrabold text-[var(--color-light)] leading-none tabular-nums">
@@ -1098,7 +1098,7 @@ export function GameHud({
               </div>
 
               {/* Mobile-only compact restart button on bottom-right */}
-              <div className="sm:hidden pointer-events-auto">
+              <div className="hidden pointer-events-auto">
                 <button
                   type="button"
                   tabIndex={-1}
@@ -1147,7 +1147,7 @@ export function GameHud({
               <div
                 className={`w-full flex flex-nowrap items-end gap-2 sm:gap-3 ${
                   showHelperCompanion && hud.helperCompanion
-                    ? 'justify-start sm:justify-center'
+                    ? 'justify-center'
                     : 'justify-center'
                 }`}
               >
@@ -1171,7 +1171,7 @@ export function GameHud({
                       e.currentTarget.blur();
                       setHelperMenuOpen((prev) => !prev);
                     }}
-                    className={`pointer-events-auto relative shrink-0 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center rounded-2xl transition-transform duration-150 cursor-pointer select-none ${
+                    className={`hidden pointer-events-auto relative shrink-0 w-14 h-14 sm:w-16 sm:h-16 items-center justify-center rounded-2xl transition-transform duration-150 cursor-pointer select-none ${
                       hud.helperCompanion.flashActive
                         ? 'scale-110'
                         : 'hover:scale-105 active:scale-95'
@@ -1267,7 +1267,7 @@ export function GameHud({
                       data-testid="hud-ability-bar"
                       role="toolbar"
                       aria-label="Aktif yetenek çubuğu"
-                      className="pointer-events-auto inline-flex items-center justify-center gap-1 sm:gap-2 rounded-2xl border-2 border-[#26180E] bg-[#162722]/92 px-1.5 sm:px-2 py-1 shadow-[0_3px_0_rgba(12,20,17,0.75)]"
+                      className="pointer-events-auto inline-flex items-center justify-center gap-1.5 sm:gap-2.5 rounded-2xl border-2 border-[#26180E] bg-[#162722]/92 px-2 sm:px-3 py-1.5 shadow-[0_3px_0_rgba(12,20,17,0.75)]"
                     >
                       {ABILITY_IDS.map((abilityId) => {
                         const def = ABILITY_DEFINITIONS[abilityId];
