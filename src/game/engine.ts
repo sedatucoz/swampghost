@@ -536,7 +536,7 @@ function buildGhostUnlockMessage(level: UnlockIntroLevel, kind: UnlockIntroGhost
     return 'Şakacı Hayalet geldi! İlk ortaya çıktığında size küçük bir oyun oynar, sonra tekrar bataklığa dalar. Gözünüzü ayırmayın; ne zaman geri döneceğini kestirmek kolay değil!';
   }
   if (level === 15) {
-    return 'Zengin Hayalet sahnede! Yakalamayı başarırsanız size 1 ile 4 arasında coin bırakabilir. Ama kesenin ağzı her zaman açık değil; büyük ödüller daha nadir!';
+    return 'Zengin Hayalet sahnede! Yakalamayı başarırsanız 0, 1 veya 2 coin bırakabilir. Bazen kesesi boş çıkar; 2 coin daha nadir!';
   }
   const meta = EARLY_GHOST_INTROS[level];
   return `${meta.flavor} ${formatDynamicGhostTapRequirement(kind)}`;
@@ -620,7 +620,7 @@ export const EARLY_GHOST_INTROS: Readonly<
     kind: 'wealthy',
     badge: 'SEVİYE 15 · YENİ HAYALET',
     title: 'Seviye 15 – Zengin Hayalet',
-    flavor: 'Zengin Hayalet sahnede! Yakalamayı başarırsanız size 1 ile 4 arasında coin bırakabilir. Ama kesenin ağzı her zaman açık değil; büyük ödüller daha nadir!',
+    flavor: 'Zengin Hayalet sahnede! Yakalamayı başarırsanız 0, 1 veya 2 coin bırakabilir. Bazen kesesi boş çıkar; 2 coin daha nadir!',
     poolNote: '2. gruptaki 5 hayaletin tamamı artık bataklıkta!',
   },
 };

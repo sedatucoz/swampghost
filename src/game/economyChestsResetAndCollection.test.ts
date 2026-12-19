@@ -276,10 +276,10 @@ test('2. Swamp drop lifetimes strictly match 15s / 12s / 10s / 8s / 5s and expir
 // 3. Rebalanced Treasure Chest System Tests
 // ============================================================================
 
-test('3. Treasure Chests obey exact rebalanced pools: Normal (1-5 gold only), Altın (3-6 gold + rare ability), Özel (+2 ability + very rare 15-25 gold)', () => {
+test('3. Treasure Chests obey exact rebalanced pools: Normal (1-3 gold only), Altın (2-3 gold + rare ability), Özel (+2 ability + very rare 8-13 gold)', () => {
   const rng = makeSeededRng(20261208);
 
-  // 3A. Normal Sandık: 1,000 openings -> 100% gold in [1, 5], ZERO abilities/effects/collection/other chests
+  // 3A. Normal Sandık: 1,000 openings -> 100% gold in [1, 3], ZERO abilities/effects/collection/other chests
   let normalWallet = createInitialGoldWallet(0);
   let normalState = {
     ...createInitialProgressionState(),
@@ -292,20 +292,20 @@ test('3. Treasure Chests obey exact rebalanced pools: Normal (1-5 gold only), Al
     assert.equal(out.ok, true);
     assert.equal(out.rewardKind, 'gold', 'Normal Sandık must ONLY award gold');
     assert.equal(out.itemAwarded, null);
-    assert.ok(out.goldAwarded >= 1 && out.goldAwarded <= 5, `Normal gold out of 1..5: ${out.goldAwarded}`);
+    assert.ok(out.goldAwarded >= 1 && out.goldAwarded <= 3, `Normal gold out of 1..3: ${out.goldAwarded}`);
     normalMin = Math.min(normalMin, out.goldAwarded);
     normalMax = Math.max(normalMax, out.goldAwarded);
     normalState = out.nextState;
     normalWallet = out.nextWallet;
   }
   assert.equal(normalMin, 1);
-  assert.equal(normalMax, 5);
+  assert.equal(normalMax, 3);
   assert.equal(normalState.chests.normal, 0);
   // Cannot open when 0 left
   const emptyNormal = openTreasureChest(normalState, normalWallet, 'normal', { rng });
   assert.equal(emptyNormal.ok, false);
 
-  // 3B. Altın Sandık: 500 openings -> mostly 3..6 gold (~88%), low-chance +1 ability (~12%)
+  // 3B. Altın Sandık: 500 openings -> mostly 2..3 gold (~88%), low-chance +1 ability (~12%)
   let goldChestGoldCount = 0;
   let goldChestAbilityCount = 0;
   for (let i = 0; i < 500; i++) {
@@ -318,7 +318,7 @@ test('3. Treasure Chests obey exact rebalanced pools: Normal (1-5 gold only), Al
     assert.equal(out.ok, true);
     if (out.rewardKind === 'gold') {
       goldChestGoldCount++;
-      assert.ok(out.goldAwarded >= 3 && out.goldAwarded <= 6, `Altın Sandık gold out of 3..6: ${out.goldAwarded}`);
+      assert.ok(out.goldAwarded >= 2 && out.goldAwarded <= 3, `Altın Sandık gold out of 2..3: ${out.goldAwarded}`);
     } else if (out.rewardKind === 'ability') {
       goldChestAbilityCount++;
       assert.ok(out.itemAwarded && out.itemAwarded.category === 'ability');
@@ -329,7 +329,7 @@ test('3. Treasure Chests obey exact rebalanced pools: Normal (1-5 gold only), Al
   assert.ok(goldChestGoldCount > goldChestAbilityCount * 4, 'Altın Sandık must mostly grant gold');
   assert.ok(goldChestAbilityCount >= 30 && goldChestAbilityCount <= 95, `Expected ~12% ability rate, got ${goldChestAbilityCount}/500`);
 
-  // 3C. Özel Sandık: 500 openings -> mostly +2 ability (~90%), very rare 15..25 gold (~10%)
+  // 3C. Özel Sandık: 500 openings -> mostly +2 ability (~90%), very rare 8..13 gold (~10%)
   let specialAbilityCount = 0;
   let specialGoldCount = 0;
   for (let i = 0; i < 500; i++) {
@@ -346,7 +346,7 @@ test('3. Treasure Chests obey exact rebalanced pools: Normal (1-5 gold only), Al
       assert.equal(totalCharges, 2, 'Özel Sandık ability roll must grant +2 charges');
     } else if (out.rewardKind === 'gold') {
       specialGoldCount++;
-      assert.ok(out.goldAwarded >= 15 && out.goldAwarded <= 25, `Özel Sandık rare gold out of 15..25: ${out.goldAwarded}`);
+      assert.ok(out.goldAwarded >= 8 && out.goldAwarded <= 13, `Özel Sandık rare gold out of 8..13: ${out.goldAwarded}`);
     } else {
       assert.fail(`Unexpected Özel Sandık rewardKind: ${out.rewardKind}`);
     }
@@ -592,7 +592,7 @@ test('8 & 9. Rebalanced 5-difficulty gold economy stays monotonic within 20-30% 
   const totalAchievementGold = ACHIEVEMENT_CATALOG.reduce((s, a) => s + a.rewardGold, 0);
   assert.ok(totalAchievementGold <= 160, `Expected reduced achievement total <= 160, got ${totalAchievementGold}`);
   const weeklyLoginGold = DAILY_LOGIN_GOLD_SCHEDULE.reduce((s, v) => s + v, 0);
-  assert.equal(weeklyLoginGold, 78);
+  assert.equal(weeklyLoginGold, 40);
 
   // 4) 5-Difficulty L1-20 economy simulation: monotonic & 20-30% Bebek -> Usta spread
   for (const avgStars of [2, 3] as const) {
@@ -642,5 +642,5 @@ test('8 & 9. Rebalanced 5-difficulty gold economy stays monotonic within 20-30% 
   }
   assert.equal(Object.keys(DIFFICULTY_PROFILES).length, 5);
   assert.equal(CHEST_DEFINITIONS.normal.goldRange[0], 1);
-  assert.equal(CHEST_DEFINITIONS.normal.goldRange[1], 5);
+  assert.equal(CHEST_DEFINITIONS.normal.goldRange[1], 3);
 });

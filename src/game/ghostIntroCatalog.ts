@@ -25,7 +25,7 @@ export const GHOST_LEVEL_INTRO_DESCRIPTIONS = Object.freeze({
   prankster:
     'Şakacı Hayalet geldi! İlk ortaya çıktığında size küçük bir oyun oynar, sonra tekrar bataklığa dalar. Gözünüzü ayırmayın; ne zaman geri döneceğini kestirmek kolay değil!',
   wealthy:
-    'Zengin Hayalet sahnede! Yakalamayı başarırsanız size 1 ile 4 arasında coin bırakabilir. Ama kesenin ağzı her zaman açık değil; büyük ödüller daha nadir!',
+    'Zengin Hayalet sahnede! Yakalamayı başarırsanız 0, 1 veya 2 coin bırakabilir. Bazen kesesi boş çıkar; 2 coin daha nadir!',
   boss_rare:
     'Büyük karşılaşma başladı! Nadir Hayalet tam 50 dokunuşta yok olur. Her saldırısı 1 hayaletin kaçması kadar tehlikelidir. Saldırılarını durdurun, yoksa kaçan hayalet sayınız artar. Bu sefer şaka yapmıyor!',
   boss_giant:
