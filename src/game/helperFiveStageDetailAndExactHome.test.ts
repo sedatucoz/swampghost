@@ -131,9 +131,9 @@ test('all 6 newly added advanced helpers match their exact 5-stage titles and at
     },
     helper_dragon: {
       s1: 'Temel Ejderha Hayaleti',
-      a1: 'Küçük Ateş Topu',
+      a1: 'Sürekli Küçük Ateş Topu',
       s5: 'Efsanevi Ejderha Hayaleti',
-      a5: 'Efsanevi Ejderha Ateşi',
+      a5: 'Sürekli Efsanevi Ejderha Ateşi',
     },
   };
 
@@ -150,7 +150,11 @@ test('all 6 newly added advanced helpers match their exact 5-stage titles and at
     for (const s of profile.stages) {
       assert.equal(s.status, 'locked');
       assert.ok(s.specialEffects.length > 0);
-      assert.ok(s.cadenceLabel.includes('sn'));
+      if (id === 'helper_dragon') {
+        assert.equal(s.cadenceLabel, 'Sürekli Saldırı');
+      } else {
+        assert.ok(s.cadenceLabel.includes('sn'));
+      }
     }
   }
 });

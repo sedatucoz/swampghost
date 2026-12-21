@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Crown, RefreshCw, WifiOff, X } from 'lucide-react';
 import {
-  DIFFICULTY_ORDER,
+  ACTIVE_DIFFICULTY_ORDER,
+  type ActiveDifficultyId,
   DIFFICULTY_PROFILES,
   type DifficultyId,
+  normalizeActiveDifficultyId,
 } from '../game/difficulty';
 import {
   fetchDifficultyLeaderboard,
@@ -99,124 +101,205 @@ function GoldenTrophyEmblem({ className = 'w-11 h-11' }: { className?: string })
   );
 }
 
-/** Cute Swamp Ghost holding a golden trophy on a stone pedestal (empty leaderboard state matching reference) */
+/** Multi-ghost Swamp Ghost champion trophy celebration illustration matching reference (100% local SVG, zero external images) */
 function EmptyLeaderboardGhostTrophy() {
   return (
     <div className="relative flex flex-col items-center justify-center" aria-hidden="true">
       <svg
-        viewBox="0 0 180 156"
-        className="w-32 h-28 sm:w-36 sm:h-32 drop-shadow-[0_10px_22px_rgba(0,0,0,0.62)]"
+        viewBox="0 0 280 185"
+        className="w-[232px] h-[154px] sm:w-[258px] sm:h-[172px] drop-shadow-[0_10px_20px_rgba(0,0,0,0.65)]"
       >
         <defs>
-          <radialGradient id="lb-empty-aura" cx="50%" cy="48%" r="48%">
+          <radialGradient id="lb-empty-aura" cx="50%" cy="46%" r="48%">
             <stop offset="0%" stopColor="#A855F7" stopOpacity="0.34" />
-            <stop offset="65%" stopColor="#6B21A8" stopOpacity="0.1" />
+            <stop offset="55%" stopColor="#6D28D9" stopOpacity="0.14" />
             <stop offset="100%" stopColor="#1B1228" stopOpacity="0" />
           </radialGradient>
-          <linearGradient id="lb-ghost-body" x1="55" y1="30" x2="108" y2="118" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#E6F4EE" />
-            <stop offset="55%" stopColor="#B9D8CC" />
-            <stop offset="100%" stopColor="#7EA496" />
+          <linearGradient id="lb-green-ghost" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#8DE2A8" />
+            <stop offset="58%" stopColor="#58AE7E" />
+            <stop offset="100%" stopColor="#3B7D5A" />
           </linearGradient>
-          <linearGradient id="lb-cap-grad" x1="56" y1="24" x2="96" y2="48" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#9E89B4" />
-            <stop offset="100%" stopColor="#5D4B72" />
+          <linearGradient id="lb-champ-skin" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#FFE1B8" />
+            <stop offset="100%" stopColor="#DFA472" />
           </linearGradient>
-          <linearGradient id="lb-cup-gold" x1="100" y1="48" x2="148" y2="104" gradientUnits="userSpaceOnUse">
+          <linearGradient id="lb-cup-gold" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stopColor="#FFF7BE" />
-            <stop offset="48%" stopColor="#FACC15" />
+            <stop offset="46%" stopColor="#FACC15" />
             <stop offset="100%" stopColor="#B45309" />
           </linearGradient>
-          <linearGradient id="lb-stone-top" x1="48" y1="112" x2="132" y2="136" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#8A8AA0" />
-            <stop offset="100%" stopColor="#4A4A5E" />
+          <linearGradient id="lb-stone-top" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#9A9AB2" />
+            <stop offset="100%" stopColor="#4A4A60" />
           </linearGradient>
         </defs>
 
         {/* Ambient mystic halo */}
-        <circle cx="90" cy="76" r="68" fill="url(#lb-empty-aura)" />
+        <ellipse cx="140" cy="92" rx="108" ry="74" fill="url(#lb-empty-aura)" />
 
-        {/* Sparkle stars */}
-        <path d="M104 20L106.5 26.5L113 29L106.5 31.5L104 38L101.5 31.5L95 29L101.5 26.5Z" fill="#FEF08A" />
-        <path d="M36 74L38 78.5L42.5 80.5L38 82.5L36 87L34 82.5L29.5 80.5L34 78.5Z" fill="#FDE68A" />
-        <path d="M148 56L149.8 60L153.8 61.8L149.8 63.6L148 67.6L146.2 63.6L142.2 61.8L146.2 60Z" fill="#FEF08A" />
+        {/* Sparkle stars around the trophy & ghosts */}
+        <path d="M126 16L129 24L137 27L129 30L126 38L123 30L115 27L123 24Z" fill="#FEF08A" />
+        <path d="M168 24L170.5 30.5L177 33L170.5 35.5L168 42L165.5 35.5L159 33L165.5 30.5Z" fill="#FDE047" />
+        <path d="M62 48L64.5 54L70.5 56.5L64.5 59L62 65L59.5 59L53.5 56.5L59.5 54Z" fill="#FEF08A" />
+        <path d="M222 54L224.8 61L232 63.8L224.8 66.5L222 73.5L219.2 66.5L212 63.8L219.2 61Z" fill="#FDE047" />
+        <circle cx="88" cy="34" r="2.2" fill="#FEF08A" />
+        <circle cx="242" cy="86" r="2.2" fill="#FDE047" />
+        <circle cx="38" cy="96" r="2.4" fill="#FEF08A" />
 
-        {/* Stone Pedestal */}
-        <ellipse cx="90" cy="134" rx="46" ry="12" fill="#140D20" opacity="0.65" />
-        <path
-          d="M46 122L56 114H124L134 122L129 134H51L46 122Z"
-          fill="url(#lb-stone-top)"
-          stroke="#27243A"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-        <path d="M51 122H129" stroke="#B6B6CC" strokeWidth="1.5" opacity="0.55" />
+        {/* Ground shadow */}
+        <ellipse cx="140" cy="166" rx="104" ry="13" fill="#0F091B" opacity="0.65" />
 
-        {/* Cute Swamp Ghost */}
-        <path
-          d="M55 68C55 44 70 33 84 34C98 35 109 47 109 68C109 86 112 104 107 115C102 120 96 114 91 117C85 120 79 114 73 117C66 120 57 116 51 112C54 102 55 86 55 68Z"
-          fill="url(#lb-ghost-body)"
-          stroke="#23303B"
-          strokeWidth="2.6"
-          strokeLinejoin="round"
-        />
-        {/* Little nightcap/hood */}
-        <path
-          d="M56 54C56 36 72 28 88 32C99 35 105 43 106 49C95 45 73 45 56 54Z"
-          fill="url(#lb-cap-grad)"
-          stroke="#23303B"
-          strokeWidth="2.4"
-          strokeLinejoin="round"
-        />
-        {/* Cute eyes & happy smile */}
-        <ellipse cx="75" cy="64" rx="4.2" ry="6" fill="#1D2230" />
-        <ellipse cx="92" cy="63" rx="4.2" ry="6" fill="#1D2230" />
-        <circle cx="76.5" cy="61.5" r="1.4" fill="#FFFFFF" />
-        <circle cx="93.5" cy="60.5" r="1.4" fill="#FFFFFF" />
-        <path d="M79 75C82 79 88 79 91 75" fill="none" stroke="#1D2230" strokeWidth="2.4" strokeLinecap="round" />
-
-        {/* Golden Trophy held proudly on the right */}
-        <g transform="translate(94, 48) rotate(8)">
+        {/* Tall Cheering Swamp Ghost (Back-Right) */}
+        <g transform="translate(174, 38)">
           <path
-            d="M11 10C4 10 3 18 7 23C10 26 14 25 16 23"
-            fill="none"
-            stroke="url(#lb-cup-gold)"
-            strokeWidth="4"
-            strokeLinecap="round"
+            d="M22 10C14 14 10 26 10 42L4 30C1 26 -3 29 -1 34L10 56L10 92C16 97 26 97 36 92L38 56L48 36C51 31 46 27 42 32L36 42C36 25 32 13 24 6C23 2 21 6 22 10Z"
+            fill="url(#lb-green-ghost)"
+            stroke="#162922"
+            strokeWidth="2.5"
+            strokeLinejoin="round"
           />
+          <path d="M18 32Q20 28 22 32M27 32Q29 28 31 32" stroke="#15241E" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+          <path d="M19 39Q24.5 46 30 39Z" fill="#15241E" />
+          <ellipse cx="14" cy="37" rx="2.6" ry="1.6" fill="#FDA4AF" opacity="0.7" />
+          <ellipse cx="34" cy="37" rx="2.6" ry="1.6" fill="#FDA4AF" opacity="0.7" />
+        </g>
+
+        {/* Left Cheering Swamp Ghost */}
+        <g transform="translate(44, 68)">
           <path
-            d="M39 10C46 10 47 18 43 23C40 26 36 25 34 23"
-            fill="none"
-            stroke="url(#lb-cup-gold)"
-            strokeWidth="4"
-            strokeLinecap="round"
+            d="M28 8C16 10 10 22 10 38L1 27C-2 24 -6 28 -3 33L9 50C8 64 5 76 12 81C19 85 26 80 34 83C41 85 48 80 46 66L45 48L55 34C58 30 54 26 50 30L43 38C43 22 38 7 28 8Z"
+            fill="url(#lb-green-ghost)"
+            stroke="#162922"
+            strokeWidth="2.5"
+            strokeLinejoin="round"
           />
+          <circle cx="22" cy="34" r="3" fill="#15241E" />
+          <circle cx="34" cy="34" r="3" fill="#15241E" />
+          <circle cx="23" cy="32.8" r="1" fill="#FFFFFF" />
+          <circle cx="35" cy="32.8" r="1" fill="#FFFFFF" />
+          <path d="M24 41Q28 47 33 41Z" fill="#15241E" />
+        </g>
+
+        {/* Stone Champion Pedestal (Center) */}
+        <g transform="translate(106, 128)">
+          <rect x="6" y="0" width="56" height="10" rx="2" fill="url(#lb-stone-top)" stroke="#232036" strokeWidth="2.4" />
+          <rect x="10" y="10" width="48" height="14" fill="#6F7088" stroke="#232036" strokeWidth="2.4" />
+          <rect x="2" y="24" width="64" height="12" rx="2" fill="url(#lb-stone-top)" stroke="#232036" strokeWidth="2.4" />
+          <path d="M12 17H56M22 10V24M44 10V24" stroke="#36354C" strokeWidth="1.5" opacity="0.6" />
+        </g>
+
+        {/* Crowned Swamp Champion standing on pedestal holding golden trophy */}
+        <g transform="translate(104, 24)">
+          {/* Swamp leafy cloak behind */}
           <path
-            d="M11 6H39V16C39 25 33 32 25 32C17 32 11 25 11 16V6Z"
-            fill="url(#lb-cup-gold)"
-            stroke="#451A03"
+            d="M24 58L14 100L34 94L52 102L46 58Z"
+            fill="#2E6B47"
+            stroke="#14291E"
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          {/* Muscular torso */}
+          <path
+            d="M24 52H48L44 82H28Z"
+            fill="url(#lb-champ-skin)"
+            stroke="#29170D"
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          {/* Left raised arm holding golden trophy */}
+          <path
+            d="M24 56C14 54 10 46 10 38L18 36C19 42 22 46 27 48"
+            fill="url(#lb-champ-skin)"
+            stroke="#29170D"
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          {/* Right arm holding swamp staff */}
+          <path
+            d="M48 56C56 58 60 66 56 74L48 72C50 67 49 63 45 62"
+            fill="url(#lb-champ-skin)"
+            stroke="#29170D"
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          {/* Swamp Staff */}
+          <path d="M58 46L34 102" stroke="#3B2314" strokeWidth="3.5" strokeLinecap="round" />
+          <circle cx="60" cy="44" r="6" fill="#3B3A4E" stroke="#181524" strokeWidth="2" />
+          <circle cx="60" cy="44" r="2.5" fill="#5EEAD4" />
+          {/* Head & big triumphant grin */}
+          <rect x="25" y="27" width="22" height="24" rx="8" fill="url(#lb-champ-skin)" stroke="#29170D" strokeWidth="2.4" />
+          <path d="M29 36L34 38L29 39Z" fill="#FFFFFF" stroke="#29170D" strokeWidth="1.4" />
+          <path d="M43 36L38 38L43 39Z" fill="#FFFFFF" stroke="#29170D" strokeWidth="1.4" />
+          <path d="M30 43Q36 49 42 43Z" fill="#FFFFFF" stroke="#29170D" strokeWidth="1.6" />
+          {/* Swamp King Crown */}
+          <path
+            d="M23 28L20 15L29 21L36 12L43 21L52 15L49 28Z"
+            fill="#4B9A69"
+            stroke="#162922"
             strokeWidth="2.3"
             strokeLinejoin="round"
           />
-          <path d="M17 10V18C17 21 19 24 21 26" fill="none" stroke="#FEF9C3" strokeWidth="2.2" strokeLinecap="round" />
-          <rect x="21" y="31" width="8" height="9" rx="1.8" fill="url(#lb-cup-gold)" stroke="#451A03" strokeWidth="2" />
-          <path
-            d="M13 40H37L40 48H10L13 40Z"
-            fill="#9A5316"
-            stroke="#451A03"
-            strokeWidth="2.2"
-            strokeLinejoin="round"
-          />
+          <circle cx="36" cy="22" r="2.2" fill="#FDE047" />
+          <circle cx="28" cy="24" r="1.6" fill="#67E8F9" />
+          <circle cx="44" cy="24" r="1.6" fill="#67E8F9" />
+
+          {/* gleaming Golden Trophy raised high on left */}
+          <g transform="translate(-14, -4) rotate(-10)">
+            <path d="M12 12C6 12 4 19 8 24C11 27 15 26 17 24" fill="none" stroke="url(#lb-cup-gold)" strokeWidth="3.6" strokeLinecap="round" />
+            <path d="M38 12C44 12 46 19 42 24C39 27 35 26 33 24" fill="none" stroke="url(#lb-cup-gold)" strokeWidth="3.6" strokeLinecap="round" />
+            <path d="M12 8H38V18C38 26 32 32 25 32C18 32 12 26 12 18V8Z" fill="url(#lb-cup-gold)" stroke="#451A03" strokeWidth="2.3" strokeLinejoin="round" />
+            <path d="M17 12V19C17 22 19 25 21 26.5" fill="none" stroke="#FEF9C3" strokeWidth="2.2" strokeLinecap="round" />
+            <rect x="21.5" y="31" width="7" height="8" rx="1.5" fill="url(#lb-cup-gold)" stroke="#451A03" strokeWidth="2" />
+            <path d="M14 39H36L39 46H11L14 39Z" fill="#9A5316" stroke="#451A03" strokeWidth="2.2" strokeLinejoin="round" />
+          </g>
         </g>
 
-        {/* Ghost little arm hugging trophy */}
-        <path
-          d="M99 80C106 79 112 83 111 89C109 94 101 93 96 90"
-          fill="url(#lb-ghost-body)"
-          stroke="#23303B"
-          strokeWidth="2.3"
-          strokeLinecap="round"
-        />
+        {/* Cute Small Front-Left Swamp Ghost */}
+        <g transform="translate(80, 108)">
+          <path
+            d="M24 4C11 4 4 14 4 28C4 39 7 48 16 49C22 50 28 49 34 48C42 47 44 38 44 28C44 14 37 4 24 4Z"
+            fill="url(#lb-green-ghost)"
+            stroke="#162922"
+            strokeWidth="2.4"
+          />
+          <circle cx="18" cy="24" r="4.2" fill="#15241E" />
+          <circle cx="31" cy="24" r="4.2" fill="#15241E" />
+          <circle cx="19.5" cy="22.2" r="1.4" fill="#FFFFFF" />
+          <circle cx="32.5" cy="22.2" r="1.4" fill="#FFFFFF" />
+          <path d="M21 32Q24.5 36 28 32" stroke="#15241E" strokeWidth="2.1" strokeLinecap="round" fill="none" />
+          <ellipse cx="12" cy="29" rx="2.5" ry="1.5" fill="#FDA4AF" opacity="0.7" />
+          <ellipse cx="36" cy="29" rx="2.5" ry="1.5" fill="#FDA4AF" opacity="0.7" />
+        </g>
+
+        {/* Cute Chubby Front-Right Swamp Ghost */}
+        <g transform="translate(158, 114)">
+          <path
+            d="M24 4C12 4 4 16 4 30C4 43 13 51 24 51C36 51 44 43 44 30C44 16 36 4 24 4Z"
+            fill="url(#lb-green-ghost)"
+            stroke="#162922"
+            strokeWidth="2.4"
+          />
+          <path d="M16 22Q18 18 20 22M28 22Q30 18 32 22" stroke="#15241E" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+          <path d="M19 28Q24 34 29 28Z" fill="#15241E" />
+        </g>
+
+        {/* Speedy Goggled Swamp Ghost (Right) */}
+        <g transform="translate(194, 88)">
+          <path
+            d="M26 10C13 10 6 20 6 35C6 48 12 56 26 56C40 56 46 48 46 35C46 20 39 10 26 10Z"
+            fill="url(#lb-green-ghost)"
+            stroke="#162922"
+            strokeWidth="2.4"
+          />
+          {/* Red headband + aviator goggles */}
+          <path d="M8 22Q26 15 44 22L54 18L50 26L44 25" fill="#DC2626" stroke="#450A0A" strokeWidth="1.8" strokeLinejoin="round" />
+          <circle cx="19" cy="21" r="6" fill="#93C5FD" stroke="#292524" strokeWidth="2.2" />
+          <circle cx="33" cy="21" r="6" fill="#93C5FD" stroke="#292524" strokeWidth="2.2" />
+          <circle cx="18" cy="33" r="2.6" fill="#15241E" />
+          <circle cx="31" cy="33" r="2.6" fill="#15241E" />
+          <path d="M21 39Q25 43 29 39" stroke="#15241E" strokeWidth="2" strokeLinecap="round" fill="none" />
+        </g>
       </svg>
     </div>
   );
@@ -224,7 +307,7 @@ function EmptyLeaderboardGhostTrophy() {
 
 function GoogleMulticolorLogo() {
   return (
-    <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
       <path
         fill="#EA4335"
         d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
@@ -253,14 +336,16 @@ export function LeaderboardModal({
   onClose,
   onSignIn,
 }: LeaderboardModalProps) {
-  const [activeTab, setActiveTab] = useState<DifficultyId>(initialDifficulty);
+  const [activeTab, setActiveTab] = useState<ActiveDifficultyId>(() =>
+    normalizeActiveDifficultyId(initialDifficulty)
+  );
   const [loading, setLoading] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [result, setResult] = useState<LeaderboardResult | null>(null);
 
   useEffect(() => {
     if (open) {
-      setActiveTab(initialDifficulty);
+      setActiveTab(normalizeActiveDifficultyId(initialDifficulty));
     }
   }, [open, initialDifficulty]);
 
@@ -311,10 +396,10 @@ export function LeaderboardModal({
       ariaLabelledBy="leaderboard-modal-title"
       testId="leaderboard-modal"
       zIndexClass="z-40"
-      maxWidthClass="max-w-[min(96vw,480px)]"
-      ribbonTopSpacingClass="pt-12"
+      maxWidthClass="max-w-[min(95vw,440px)]"
+      ribbonTopSpacingClass="pt-11"
       onBackdropClick={onClose}
-      topLeftControls={<GoldenTrophyEmblem className="w-11 h-11 sm:w-12 sm:h-12" />}
+      topLeftControls={<GoldenTrophyEmblem className="w-10 h-10 sm:w-11 sm:h-11" />}
       topRightControls={
         <>
           <button
@@ -324,7 +409,7 @@ export function LeaderboardModal({
             aria-label="Sıralamayı Yenile"
             title="Yenile"
             disabled={loading}
-            className="w-9 h-9 rounded-full border-2 border-[#e5b55c] bg-gradient-to-b from-[#7a35be] via-[#592194] to-[#3a1368] text-[#fde68a] shadow-[0_3px_10px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,232,163,0.42)] flex items-center justify-center cursor-pointer disabled:opacity-50"
+            className="w-9 h-9 rounded-full border-2 border-[#f1c46b] bg-gradient-to-b from-[#8b3fd4] via-[#5e229a] to-[#3a1266] text-[#fef08a] shadow-[0_3px_10px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,240,180,0.48)] hover:brightness-110 active:translate-y-[1px] flex items-center justify-center cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
@@ -334,7 +419,7 @@ export function LeaderboardModal({
             onClick={onClose}
             aria-label="Sıralamayı Kapat"
             title="Kapat"
-            className="w-9 h-9 rounded-full border-2 border-[#e5b55c] bg-gradient-to-b from-[#7a35be] via-[#592194] to-[#3a1368] text-[#fff6d6] shadow-[0_3px_10px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,232,163,0.42)] flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-full border-2 border-[#f1c46b] bg-gradient-to-b from-[#8b3fd4] via-[#5e229a] to-[#3a1266] text-[#fff6d6] shadow-[0_3px_10px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,240,180,0.48)] hover:brightness-110 active:translate-y-[1px] flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4 stroke-[2.8]" aria-hidden="true" />
           </button>
@@ -345,39 +430,67 @@ export function LeaderboardModal({
       bottomFooter={
         <div
           data-testid="leaderboard-player-status-bar"
-          className="w-full rounded-xl border-[1.5px] border-[#c8964c]/85 bg-gradient-to-b from-[#39244f]/95 via-[#2a1a3d]/96 to-[#1d122c]/98 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px] sm:text-xs shadow-[inset_0_1px_0_rgba(255,228,168,0.2)]"
+          className="w-full rounded-[15px] border-[2px] border-[#c88c42] bg-gradient-to-b from-[#663e1e] via-[#482a13] to-[#2f1a0b] px-3.5 py-2.5 flex flex-col gap-1.5 text-[12px] sm:text-[13px] shadow-[0_6px_16px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,224,158,0.32)]"
         >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="font-bold uppercase tracking-wide text-[#e2d4f7] truncate">
-              SENİN DURUMUN ({activeUpperLabel}):
-            </span>
-            <span
-              data-testid="leaderboard-player-rank"
-              className="font-mono-num font-black text-[#fff6d6] whitespace-nowrap"
-            >
-              {result?.playerRank
-                ? `#${result.playerRank}${playerInTop100 ? '' : ' (İlk 100 dışı)'}`
-                : isSignedIn
-                ? 'Henüz skor yok'
-                : 'Misafir'}
-            </span>
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-baseline gap-1.5 min-w-0">
+              <span className="font-mono-num font-black uppercase tracking-wide text-[#f6deb2] truncate">
+                SENİN DURUMUN ({activeUpperLabel}):
+              </span>
+              <span
+                data-testid="leaderboard-player-rank"
+                className="font-mono-num font-extrabold text-[#fff7dc] whitespace-nowrap"
+              >
+                {result?.playerRank
+                  ? `#${result.playerRank}${playerInTop100 ? '' : ' (İlk 100 dışı)'}`
+                  : isSignedIn
+                  ? 'Henüz skor yok'
+                  : 'Misafir'}
+              </span>
+            </div>
           </div>
-          <div className="font-mono-num text-[#e2d4f7] whitespace-nowrap">
-            En İyi:{' '}
-            <span data-testid="leaderboard-player-best" className="font-black text-[#fde047]">
-              {formatScore(effectiveBestScore)}
-            </span>
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-mono-num text-[#f6deb2] whitespace-nowrap">
+              En İyi:{' '}
+              <span
+                data-testid="leaderboard-player-best"
+                className="font-black text-[#fde047] drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]"
+              >
+                {formatScore(effectiveBestScore)}
+              </span>
+            </div>
+
+            {!isSignedIn && (
+              <button
+                type="button"
+                data-testid="leaderboard-google-signin-btn"
+                disabled={signingIn}
+                onClick={async () => {
+                  setSigningIn(true);
+                  try {
+                    await onSignIn();
+                  } finally {
+                    setSigningIn(false);
+                  }
+                }}
+                className="inline-flex min-h-[28px] items-center justify-center gap-1.5 rounded-lg border border-[#e8b85c]/80 bg-gradient-to-b from-[#6e2eb6] to-[#3f166f] px-2.5 py-1 text-[10.5px] font-extrabold text-[#fff6d6] shadow hover:brightness-110 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <GoogleMulticolorLogo />
+                <span>{signingIn ? 'Bağlanıyor...' : 'Google ile Giriş'}</span>
+              </button>
+            )}
           </div>
         </div>
       }
     >
-      {/* 5 Difficulty Category Selector Cards (NO score multipliers) */}
+      {/* 3 Large Side-by-Side Difficulty Tabs (KOLAY · NORMAL · USTA) */}
       <div
         role="tablist"
         aria-label="Zorluk sıralaması sekmeleri"
-        className="grid grid-cols-5 gap-1 pt-1"
+        className="grid grid-cols-3 gap-2.5 pt-2"
       >
-        {DIFFICULTY_ORDER.map((diffId) => {
+        {ACTIVE_DIFFICULTY_ORDER.map((diffId) => {
           const prof = DIFFICULTY_PROFILES[diffId];
           const selected = activeTab === diffId;
           return (
@@ -388,19 +501,19 @@ export function LeaderboardModal({
               aria-selected={selected}
               data-testid={`leaderboard-tab-${diffId}`}
               onClick={() => setActiveTab(diffId)}
-              className={`relative min-h-[46px] sm:min-h-[50px] rounded-xl px-0.5 py-1.5 flex flex-col items-center justify-center text-center cursor-pointer border-2 ${
+              className={`relative min-h-[54px] sm:min-h-[60px] rounded-[14px] px-2 py-2 flex flex-col items-center justify-center text-center cursor-pointer border-2 transition-all ${
                 selected
-                  ? 'border-[#fde68a] bg-gradient-to-b from-[#fcd34d] via-[#d99316] to-[#9a5c09] text-[#281302] shadow-[0_0_14px_rgba(250,204,21,0.5),inset_0_1px_0_rgba(255,253,230,0.7)]'
-                  : 'border-[#c8964c]/80 bg-gradient-to-b from-[#3d2858] via-[#2c1d44] to-[#1f1433] text-[#f5ecff] shadow-[inset_0_1px_0_rgba(255,228,168,0.18)]'
+                  ? 'border-[#fff2a6] bg-gradient-to-b from-[#ffeb70] via-[#e8a315] to-[#a66008] text-[#261102] shadow-[0_0_20px_rgba(250,204,21,0.68),inset_0_2px_0_rgba(255,254,235,0.88)]'
+                  : 'border-[#c8964c]/85 bg-gradient-to-b from-[#331f52] via-[#261640] to-[#1b0f30] text-[#f8f2ff] hover:brightness-115 shadow-[inset_0_1px_0_rgba(255,228,168,0.2)]'
               }`}
             >
               {selected && (
                 <Crown
-                  className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-4 h-4 text-[#fde047] fill-[#facc15] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+                  className="absolute -top-3 left-1/2 -translate-x-1/2 w-5 h-5 text-[#fde047] fill-[#facc15] drop-shadow-[0_2px_3px_rgba(0,0,0,0.9)]"
                   aria-hidden="true"
                 />
               )}
-              <span className="text-[9.5px] min-[385px]:text-[10px] sm:text-[11.5px] font-black tracking-[-0.03em] leading-tight uppercase whitespace-nowrap">
+              <span className="font-sans text-[13.5px] sm:text-[15px] font-black tracking-[0.04em] leading-none uppercase whitespace-nowrap">
                 {prof.label.toLocaleUpperCase('tr-TR')}
               </span>
             </button>
@@ -408,39 +521,29 @@ export function LeaderboardModal({
         })}
       </div>
 
-      {/* Google Sign-In Prompt Card (when guest / signed out) */}
-      {!isSignedIn && (
-        <SwampOrnateCard testId="leaderboard-signin-card" className="px-3.5 py-3 text-center">
-          <p className="text-[12px] sm:text-[12.5px] font-semibold text-[#efe6ff] leading-snug">
-            Skorlarının online sıralamada görünmesi için Google hesabınla giriş yap.
-          </p>
-          <div className="mt-2.5 flex justify-center">
-            <button
-              type="button"
-              data-testid="leaderboard-google-signin-btn"
-              disabled={signingIn}
-              onClick={async () => {
-                setSigningIn(true);
-                try {
-                  await onSignIn();
-                } finally {
-                  setSigningIn(false);
-                }
-              }}
-              className="inline-flex min-h-[38px] items-center justify-center gap-2 rounded-xl border-2 border-[#e5b55c] bg-gradient-to-b from-[#6a2ca8] via-[#4f1d86] to-[#36115f] px-4 py-1.5 text-[12.5px] font-extrabold text-[#fff6d6] shadow-[0_4px_12px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,232,163,0.35)] cursor-pointer disabled:opacity-60"
-            >
-              <GoogleMulticolorLogo />
-              <span>{signingIn ? 'Bağlanıyor...' : 'Google ile Giriş Yap'}</span>
-            </button>
-          </div>
-        </SwampOrnateCard>
-      )}
-
-      {/* Main Results Panel (Scrollable when scores exist; Ghost+Trophy illustration when empty) */}
+      {/* Main Ornate Dark Purple Center Box with Gold Frame & 4 Purple Corner Crystals */}
       <SwampOrnateCard
         testId="leaderboard-results-panel"
-        className="px-3 py-3 min-h-[220px] sm:min-h-[250px] flex flex-col justify-center"
+        className="relative px-3.5 py-4 min-h-[280px] sm:min-h-[320px] flex flex-col justify-center border-[#d6a352]"
       >
+        {/* 4 Tiny Purple Corner Crystals matching the reference */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-1.5 -left-1.5 w-3 h-3 rotate-45 rounded-[2px] border border-[#fde68a]/85 bg-gradient-to-br from-[#f3d1ff] via-[#a855f7] to-[#581c87] shadow-[0_0_8px_rgba(192,132,252,0.85)]"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-1.5 -right-1.5 w-3 h-3 rotate-45 rounded-[2px] border border-[#fde68a]/85 bg-gradient-to-br from-[#f3d1ff] via-[#a855f7] to-[#581c87] shadow-[0_0_8px_rgba(192,132,252,0.85)]"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-1.5 -left-1.5 w-3 h-3 rotate-45 rounded-[2px] border border-[#fde68a]/85 bg-gradient-to-br from-[#f3d1ff] via-[#a855f7] to-[#581c87] shadow-[0_0_8px_rgba(192,132,252,0.85)]"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-1.5 -right-1.5 w-3 h-3 rotate-45 rounded-[2px] border border-[#fde68a]/85 bg-gradient-to-br from-[#f3d1ff] via-[#a855f7] to-[#581c87] shadow-[0_0_8px_rgba(192,132,252,0.85)]"
+        />
+
         {loading ? (
           <div className="py-12 text-center text-sm font-mono-num font-bold text-[#e5d8fa]">
             Sıralama yükleniyor...
@@ -465,13 +568,13 @@ export function LeaderboardModal({
         ) : !result || result.entries.length === 0 ? (
           <div
             data-testid="leaderboard-empty"
-            className="py-6 sm:py-8 px-2 text-center flex flex-col items-center"
+            className="py-4 sm:py-6 px-2 text-center flex flex-col items-center"
           >
             <EmptyLeaderboardGhostTrophy />
-            <p className="mt-2 font-display text-[17px] sm:text-[19px] font-black text-[#fff6d6] drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)]">
+            <p className="mt-2 font-display text-[20px] sm:text-[23px] font-black text-[#fff8e1] drop-shadow-[0_2px_5px_rgba(0,0,0,0.8)]">
               Henüz Kayıtlı Skor Yok
             </p>
-            <p className="mt-1 text-[12px] sm:text-[13px] font-semibold text-[#d7c8ef] max-w-xs leading-snug">
+            <p className="mt-1.5 text-[12.5px] sm:text-[13.5px] font-semibold text-[#dfd2f5] max-w-[290px] leading-snug">
               {activeUpperLabel} zorluğunda ilk online rekoru sen kaydet!
             </p>
           </div>
@@ -539,3 +642,4 @@ export function LeaderboardModal({
     </SwampOrnateModalShell>
   );
 }
+

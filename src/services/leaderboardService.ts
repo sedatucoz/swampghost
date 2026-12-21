@@ -24,6 +24,7 @@ import {
   type DifficultyId,
   getDifficultyMultiplier,
   getDifficultyProfile,
+  normalizeActiveDifficultyId,
   resolveDifficultyId,
 } from '../game/difficulty';
 import {
@@ -136,7 +137,7 @@ export function getExplicitStoredDifficulty(): DifficultyId | null {
   try {
     const raw = window.localStorage.getItem(SELECTED_DIFFICULTY_KEY);
     if (!raw) return null;
-    return resolveDifficultyId(raw);
+    return normalizeActiveDifficultyId(raw);
   } catch {
     return null;
   }
@@ -148,7 +149,7 @@ export function getStoredDifficulty(): DifficultyId {
 
 export function setStoredDifficulty(difficulty: DifficultyId): void {
   try {
-    window.localStorage.setItem(SELECTED_DIFFICULTY_KEY, resolveDifficultyId(difficulty));
+    window.localStorage.setItem(SELECTED_DIFFICULTY_KEY, normalizeActiveDifficultyId(difficulty));
   } catch {
     // Ignore storage errors
   }

@@ -125,7 +125,7 @@ export type GhostLifecycle =
 
 export type GhostMovementMode = 'emerge' | 'approach';
 
-export type ApproachStage = 'approaching' | 'holding' | 'retreating';
+export type ApproachStage = 'approaching' | 'holding' | 'striking' | 'retreating';
 
 export interface ApproachMotion {
   /** 0 = emerging at distant swamp horizon, 1 = front foreground edge */
@@ -140,7 +140,7 @@ export interface ApproachMotion {
   swayFreq: number;
   /** Phase offset for organic sway & bob */
   swayPhase: number;
-  /** Live perspective scale factor (~0.44 far -> ~1.5+ foreground) */
+  /** Live perspective scale factor (~0.425 far -> ~1.24 foreground) */
   perspectiveScale: number;
   /** Live projected screen X */
   screenX: number;
@@ -158,12 +158,18 @@ export interface ApproachMotion {
   originX?: number;
   /** Distant swamp emergence origin Y (px) for perspective trailing wake convergence */
   originY?: number;
-  /** Current 3-stage approach lifecycle: back-to-front travel -> front hold -> smooth swamp retreat */
+  /** Current 4-stage approach lifecycle: back-to-front travel -> front hold -> lunge strike -> visual swamp sink */
   approachStage?: ApproachStage;
-  /** Elapsed foreground hold time at final size/position before retreating (seconds) */
+  /** Elapsed foreground hold time at final size/position before lunge strike (seconds) */
   holdTimer?: number;
-  /** Configured fair foreground hold duration before retreat starts (seconds) */
+  /** Configured fair foreground hold duration before lunge strike starts (seconds) */
   holdDuration?: number;
+  /** Elapsed brief foreground attack lunge timer (seconds) */
+  strikeTimer?: number;
+  /** Configured foreground attack lunge duration (seconds) */
+  strikeDuration?: number;
+  /** True once the foreground strike impact has fired strictly once */
+  strikeLanded?: boolean;
   /** Elapsed smooth retreat/submerge animation time back into the swamp (seconds) */
   retreatTimer?: number;
   /** Configured smooth retreat/submerge animation duration (seconds) */
@@ -318,6 +324,8 @@ export interface GhostEntity {
   isIntroDemoGhost?: boolean;
   /** True once a real MISS has been processed for this ghost (prevents duplicate miss triggers) */
   missHandled?: boolean;
+  /** True when spawned during active Magic Lantern so it completes natural swamp emergence before freezing */
+  lanternAllowEmerge?: boolean;
   /** True when this ghost is a multi-hit Swamp King Boss encounter */
   isBoss?: boolean;
   /** Distinguishes standard ghosts, Level 15+ Special 4-tap Rare encounters, and defeated-Boss regular forms */
@@ -804,6 +812,8 @@ export interface TapResult {
     ghostId: number;
     ghostKind: GhostKind;
     helperId: HelperId;
+    leveledUpTo?: number;
+    bossDefeated?: boolean;
   };
   /** True when this real hit/kill was executed by Efsanevi Anka Hayaleti's 3-second auto-attack */
   phoenixAutoAttack?: boolean;
@@ -854,6 +864,12 @@ export interface CompletedLevelStats {
 
 export interface GameState {
   phase: GamePhase;
+  /** True when the level arena is loaded and frozen behind the OYUNA BAŞLA? confirmation popup */
+  awaitingStartConfirm?: boolean;
+  /** True after level-complete retreat starts until LevelCompleteModal closes/advances (blocks premature next-level spawns & timer drain) */
+  awaitingLevelCompleteModal?: boolean;
+  /** Globally unique monotonic engine instance ID preventing completionId collisions across canvas remounts */
+  engineInstanceId?: number;
   /** Locked difficulty level for the active run (editable on title screen) */
   difficulty: DifficultyId;
   /** Monotonic run counter distinguishing consecutive finished rounds */
@@ -970,6 +986,8 @@ export interface GameState {
   levelDuration: number;
   /** Countdown remaining to complete the current level */
   timeRemaining: number;
+  /** Remaining duration (seconds) of the 1.5–2.0s level start preparation pause (0 ghosts, paused timer) */
+  levelPrepTimer: number;
   /** Remaining duration (seconds) of the short level-up celebration transition */
   levelTransitionTimer: number;
   /** Remaining duration (seconds) of the 2s level-complete ghost retreat window (inputs locked, 0 spawns) */

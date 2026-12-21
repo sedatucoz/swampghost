@@ -677,7 +677,7 @@ test('Stage 7: Backward-compatible wallet persistence & per-stage idempotency ne
 });
 
 test('Stage 7: 5-stage Dragon real gameplay attacks scale cadence & targets, award real score/combo, and stop on helper switch', () => {
-  const expectedIntervals = [6.0, 5.5, 5.2, 4.9, 4.5];
+  const expectedIntervals = [0.95, 0.85, 0.75, 0.65, 0.55];
   const expectedTargetCounts = [1, 2, 3, 4, 5];
 
   for (let lvl = 1; lvl <= 5; lvl += 1) {
@@ -694,8 +694,8 @@ test('Stage 7: 5-stage Dragon real gameplay attacks scale cadence & targets, awa
     const rng = makeDeterministicRng(900 + lvl);
     const state = createInitialState(430, 900, 0, 'normal');
     startGame(state, rng, 1, 'normal', false);
-    setActiveHelperCompanion(state, DRAGON_HELPER_ID, lvl, true);
     ensureActiveGhosts(state, 5, rng);
+    setActiveHelperCompanion(state, DRAGON_HELPER_ID, lvl, true);
 
     const caughtBefore = state.caughtCount;
     const scoreBefore = state.score;

@@ -1,7 +1,21 @@
 export type DifficultyId = 'very_easy' | 'easy' | 'normal' | 'hard' | 'master';
 
-export const DEFAULT_DIFFICULTY: DifficultyId = 'easy';
+/** The 3 active player-facing difficulty tiers (KOLAY, NORMAL default, USTA). */
+export type ActiveDifficultyId = 'easy' | 'normal' | 'master';
 
+export const DEFAULT_DIFFICULTY: ActiveDifficultyId = 'normal';
+
+/** Player-facing 3-tier difficulty list used across Home, Settings, Leaderboard, and Guides. */
+export const ACTIVE_DIFFICULTY_ORDER: readonly ActiveDifficultyId[] = [
+  'easy',
+  'normal',
+  'master',
+];
+
+/**
+ * Full internal storage & engine compatibility key list preserving legacy saves
+ * and per-difficulty records across all historical keys.
+ */
 export const DIFFICULTY_ORDER: readonly DifficultyId[] = [
   'very_easy',
   'easy',
@@ -87,13 +101,13 @@ export interface DifficultyProfile {
 export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
   very_easy: {
     id: 'very_easy',
-    label: 'BEBEK',
-    leaderboardTitle: 'Bebek Sıralaması',
+    label: 'KOLAY',
+    leaderboardTitle: 'Kolay Sıralaması',
     collectionName: 'scores_very_easy',
     profileBestField: 'bestVeryEasy',
     shortTag: 'x1',
     description:
-      'Oyunu öğrenmek isteyen oyuncular için. Yavaş hayaletler, uzun tepki süresi ve çok yavaş zorluk artışı.',
+      'Çocuklar ve yeni başlayanlar için yavaş, öngörülebilir hayaletler ve geniş yakalama süresi.',
     multiplier: 1.0,
     xpTargetMultiplier: 1.0,
     spawnIntervalRange: [3.0, 4.0],
@@ -127,12 +141,13 @@ export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
   },
   easy: {
     id: 'easy',
-    label: 'ÇOCUK',
-    leaderboardTitle: 'Çocuk Sıralaması',
+    label: 'KOLAY',
+    leaderboardTitle: 'Kolay Sıralaması',
     collectionName: 'scores_easy',
     profileBestField: 'bestEasy',
     shortTag: 'x1.25',
-    description: 'Yeni oyuncular için dengeli başlangıç ve rahat oyun temposu.',
+    description:
+      'Çocuklar ve yeni başlayanlar için yavaş, öngörülebilir hayaletler ve geniş yakalama süresi.',
     multiplier: 1.25,
     xpTargetMultiplier: 1.05,
     spawnIntervalRange: [2.6, 3.6],
@@ -166,13 +181,13 @@ export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
   },
   normal: {
     id: 'normal',
-    label: 'ERGEN',
-    leaderboardTitle: 'Ergen Sıralaması',
+    label: 'NORMAL',
+    leaderboardTitle: 'Normal Sıralaması',
     collectionName: 'scores_normal',
     profileBestField: 'bestNormal',
     shortTag: 'x1.5',
     description:
-      'Standart oyun deneyimi. Sakin başlangıç, dengeli hayalet sıklığı ve orta hızda tempo artışı.',
+      'Varsayılan dengeli oyun deneyimi. Dengeli hayalet akışı ve kararlı tempo artışı.',
     multiplier: 1.5,
     xpTargetMultiplier: 1.2,
     spawnIntervalRange: [2.3, 3.2],
@@ -195,7 +210,7 @@ export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
     emergeTimingScale: 1.08,
     targetScoreScale: 1.4,
     baseLevelDurationSec: 40,
-    maxEscapedGhosts: 30,
+    maxEscapedGhosts: 20,
     bossAttack: {
       cooldownSec: 3.6,
       windupSec: 0.76,
@@ -206,13 +221,13 @@ export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
   },
   hard: {
     id: 'hard',
-    label: 'YETİŞKİN',
-    leaderboardTitle: 'Yetişkin Sıralaması',
+    label: 'NORMAL',
+    leaderboardTitle: 'Normal Sıralaması',
     collectionName: 'scores_hard',
     profileBestField: 'bestHard',
     shortTag: 'x2',
     description:
-      'Hızlı yükselen tempo, daha kısa tepki süresi ve ilerledikçe artan eş zamanlı hayaletler.',
+      'Varsayılan dengeli oyun deneyimi. Sakin başlangıç, dengeli hayalet akışı ve kararlı tempo artışı.',
     multiplier: 2.0,
     xpTargetMultiplier: 1.5,
     spawnIntervalRange: [1.55, 2.2],
@@ -287,21 +302,22 @@ export const DIFFICULTY_PROFILES: Record<DifficultyId, DifficultyProfile> = {
 };
 
 /**
- * Authoritative 5 fixed difficulty display names (Title Case) used consistently
+ * Authoritative 3-tier difficulty display names (Title Case) used consistently
  * across UI, shop locks, notifications, quests, stats, and reports.
+ * Legacy internal keys ('very_easy', 'hard') resolve cleanly to Kolay / Normal.
  */
 export const DIFFICULTY_DISPLAY_NAMES: Readonly<Record<DifficultyId, string>> = Object.freeze({
-  very_easy: 'Bebek',
-  easy: 'Çocuk',
-  normal: 'Ergen',
-  hard: 'Yetişkin',
+  very_easy: 'Kolay',
+  easy: 'Kolay',
+  normal: 'Normal',
+  hard: 'Normal',
   master: 'Usta',
 });
 
 /**
  * Backwards-compatible legacy key/label map so pre-migration player saves
- * referencing older labels ("Çok Kolay", "Kolay", "Normal", "Zor") load cleanly
- * without losing any progress, scores, or unlocks.
+ * referencing older labels ("Bebek", "Çocuk", "Ergen", "Yetişkin", "Çok Kolay", "Zor")
+ * load cleanly without losing any progress, scores, or unlocks.
  */
 const LEGACY_DIFFICULTY_ALIASES: Readonly<Record<string, DifficultyId>> = Object.freeze({
   very_easy: 'very_easy',
@@ -338,6 +354,17 @@ export function resolveDifficultyId(value: unknown): DifficultyId {
     if (mapped) return mapped;
   }
   return DEFAULT_DIFFICULTY;
+}
+
+/**
+ * Maps any historical or incoming difficulty key onto the 3 active player-facing
+ * difficulties: KOLAY ('easy'), NORMAL ('normal', default), USTA ('master').
+ */
+export function normalizeActiveDifficultyId(value: unknown): ActiveDifficultyId {
+  const resolved = resolveDifficultyId(value);
+  if (resolved === 'very_easy' || resolved === 'easy') return 'easy';
+  if (resolved === 'master') return 'master';
+  return 'normal';
 }
 
 export function getDifficultyDisplayName(difficulty: DifficultyId): string {

@@ -61,7 +61,74 @@ function formatTurkishDecimal(value: number): string {
     : rounded.toFixed(1).replace('.', ',');
 }
 
-export function formatHelperStageCadence(attackIntervalSec: number): string {
+export interface DragonFeatureBullet {
+  readonly title: string;
+  readonly description: string;
+}
+
+export interface DragonUpgradePriceLine {
+  readonly label: string;
+  readonly priceTry: string;
+}
+
+export const DRAGON_INFO_PROFILE = Object.freeze({
+  heading: 'Ejderha Hayaleti – Efsanevi Sürekli Saldırı Gücü',
+  intro:
+    'Ejderha, sıradan yardımcı hayaletlerden farklı olarak sürekli saldırı gerçekleştiren özel ve güçlü bir yardımcıdır. Saldırmak için belirli aralıklarla yeniden beklemez. Oyuncunun yanında kaldığı sürece saldırı sistemini kesintisiz sürdürür.',
+  featuresTitle: 'Ejderhayı özel yapan özellikler',
+  features: Object.freeze<readonly DragonFeatureBullet[]>([
+    Object.freeze({
+      title: 'Sürekli saldırı',
+      description:
+        'Ejderha, normal yardımcılar gibi belirli bir saldırı aralığını beklemez. Sürekli saldırı özelliğiyle hayaletlere karşı kesintisiz destek sağlar.',
+    }),
+    Object.freeze({
+      title: 'Güçlü yardımcı',
+      description:
+        'Oyuncunun bataklıktaki hayaletlerle mücadelesinde sürekli saldırı desteği sunar.',
+    }),
+    Object.freeze({
+      title: '5 geliştirme seviyesi',
+      description:
+        'Her seviye, Ejderhanın mevcut geliştirme sistemindeki ilerlemesini temsil eder.',
+    }),
+    Object.freeze({
+      title: 'Geliştirme seçenekleri',
+      description:
+        'Seviyelere göre ayrı ayrı geliştirme yapılabilir ya da tüm geliştirme seviyelerini kapsayan özel paket tercih edilebilir.',
+    }),
+    Object.freeze({
+      title: 'Kalıcı özel yardımcı',
+      description:
+        'Satın alma sonrasında oyuncunun yardımcı hayaletleri arasında kullanılabilir ve diğer açılmış yardımcılar arasında geçiş yapılabilir.',
+    }),
+  ]),
+  purchaseOptionsTitle: 'Satın Alma Seçenekleri',
+  starterPackName: 'Ejderha Hayaleti Paketi',
+  starterPackPriceTry: '249,99 TL',
+  fullPackName: 'Tüm Geliştirmeleri Açma Paketi',
+  fullPackPriceTry: '529,99 TL',
+  singleUpgradesTotalTry: '659,96 TL',
+  fullPackSavingsTry: '129,97 TL',
+  singleUpgradePrices: Object.freeze<readonly DragonUpgradePriceLine[]>([
+    Object.freeze({ label: 'Seviye 1 → 2', priceTry: '99,99 TL' }),
+    Object.freeze({ label: 'Seviye 2 → 3', priceTry: '139,99 TL' }),
+    Object.freeze({ label: 'Seviye 3 → 4', priceTry: '179,99 TL' }),
+    Object.freeze({ label: 'Seviye 4 → 5', priceTry: '239,99 TL' }),
+  ]),
+  fullPackBenefitNote:
+    'Tüm Geliştirmeleri Açma Paketi, Seviye 2, 3, 4 ve 5 geliştirmelerinin tamamını tek seferde açar. Seviyeleri ayrı ayrı almak toplam 659,96 TL tutarken bu paket 529,99 TL ile 129,97 TL avantaj sağlar.',
+  playerQuote:
+    '“Ejderha sıradan bir yardımcı hayalet değildir. Efsanevi sürekli saldırı özelliği sayesinde saldırmak için beklemez; bataklıktaki mücadelen boyunca kesintisiz destek sağlar. Beş geliştirme seviyesiyle Ejderhanı ilerletebilir, istersen tüm seviyeleri tek seferde açarak en gelişmiş hâliyle kullanabilirsin. Daha güçlü ve sürekli bir yardımcı arıyorsan Ejderha senin için özel olarak tasarlandı.”',
+});
+
+export function formatHelperStageCadence(
+  attackIntervalSec: number,
+  helperId?: CatalogHelperId
+): string {
+  if (helperId === DRAGON_HELPER_ID) {
+    return 'Sürekli Saldırı';
+  }
   return `Her ${formatTurkishDecimal(attackIntervalSec)} sn`;
 }
 
@@ -192,7 +259,7 @@ export function buildHelperFiveStageProfile(
       spritePath: spec.spritePath,
       attackTitle: spec.attackTitle,
       tagline: spec.tagline,
-      cadenceLabel: formatHelperStageCadence(spec.attackIntervalSec),
+      cadenceLabel: formatHelperStageCadence(spec.attackIntervalSec, helperId),
       targetSummary: formatHelperStageTargetSummary(spec.maxTargets, spec.primaryHits),
       areaEffectLabel: formatHelperStageAreaEffect(spec),
       specialEffects: extractHelperStageSpecialEffects(spec, helperId),

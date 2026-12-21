@@ -118,6 +118,21 @@ export interface DailyLoginState {
   readonly totalClaims: number;
 }
 
+export interface DifficultyInventorySlice {
+  /** Consumable charge inventory (0..9) for each of the 5 Active Abilities on this difficulty */
+  readonly abilityCharges: AbilityChargesMap;
+  /** Helper Ghost IDs owned strictly on this difficulty */
+  readonly ownedHelperIds: readonly string[];
+  /** Upgrade level (1..5) for each Helper Ghost owned strictly on this difficulty */
+  readonly helperLevels: Readonly<Record<string, number>>;
+  /** Currently equipped Helper Ghost ID (or null) strictly on this difficulty */
+  readonly equippedHelperId: string | null;
+  /** Persistent player ON/OFF toggle for the active helper ghost on this difficulty */
+  readonly helperEnabled: boolean;
+  /** Permanently revealed/unlocked catalog helper silhouettes strictly on this difficulty */
+  readonly unlockedCatalogHelperIds: readonly string[];
+}
+
 export interface GoldWalletState {
   readonly version: 1;
   /** Shared live gold balance across all 5 difficulties */
@@ -126,15 +141,15 @@ export interface GoldWalletState {
   readonly totalEarned: number;
   /** Lifetime cumulative gold spent in the shop */
   readonly totalSpent: number;
-  /** Permanently owned shop item IDs (helpers and effects; legacy acc_* IDs preserved harmlessly) */
+  /** Permanently owned shop item IDs (helpers reflect activeDifficulty; effects shared) */
   readonly ownedItemIds: readonly string[];
-  /** Consumable charge inventory (0..9) for each of the 5 Active Abilities */
+  /** Consumable charge inventory (0..9) for activeDifficulty's 5 Active Abilities */
   readonly abilityCharges: AbilityChargesMap;
-  /** Upgrade level (1..5) for each owned Helper Ghost */
+  /** Upgrade level (1..5) for each owned Helper Ghost on activeDifficulty */
   readonly helperLevels: Readonly<Record<string, number>>;
-  /** Currently selected Helper Ghost ID (or null) — strictly at most 1 active helper */
+  /** Currently selected Helper Ghost ID (or null) on activeDifficulty — strictly at most 1 active helper */
   readonly equippedHelperId: string | null;
-  /** Persistent player ON/OFF toggle for the active helper ghost (defaults to true) */
+  /** Persistent player ON/OFF toggle for the active helper ghost on activeDifficulty (defaults to true) */
   readonly helperEnabled?: boolean;
   /** Legacy field preserved empty for save-data compatibility (wearable accessories removed) */
   readonly equippedAccessories: Readonly<Partial<Record<AccessorySubgroup, string>>>;
@@ -146,8 +161,12 @@ export interface GoldWalletState {
   readonly claimedRewardKeys: readonly string[];
   /** Highest stars rewarded per difficulty & level (format: `${diff}:${level}`) for anti-farming star-delta logic */
   readonly rewardedLevelStars: Readonly<Record<string, 0 | 1 | 2 | 3>>;
-  /** Permanently revealed/unlocked catalog helper silhouettes (never re-locks once unlocked) */
+  /** Permanently revealed/unlocked catalog helper silhouettes for activeDifficulty */
   readonly unlockedCatalogHelperIds?: readonly string[];
+  /** Active difficulty whose isolated inventory & helper progression is projected onto top-level fields */
+  readonly activeDifficulty?: DifficultyId;
+  /** Isolated per-difficulty inventories & helper progression across all 5 difficulties */
+  readonly difficultyInventories?: Readonly<Record<DifficultyId, DifficultyInventorySlice>>;
   /** Daily login streak & last claimed date */
   readonly dailyLogin: DailyLoginState;
 }
@@ -322,8 +341,183 @@ export function calculateLevelMilestoneGold(
 // Wallet Creation, Normalization & Atomic Persistence
 // ============================================================================
 
-export function createInitialGoldWallet(openingBalance = 0): GoldWalletState {
+export function isHelperOwnedItemId(itemId: string): boolean {
+  return (
+    isPhoenixHelperId(itemId) ||
+    isCatalogHelperId(itemId) ||
+    isHelperId(itemId) ||
+    getShopCatalogItem(itemId)?.category === 'helper'
+  );
+}
+
+export function createEmptyDifficultyInventorySlice(): DifficultyInventorySlice {
+  return {
+    abilityCharges: createEmptyAbilityCharges(),
+    ownedHelperIds: [],
+    helperLevels: {},
+    equippedHelperId: null,
+    helperEnabled: true,
+    unlockedCatalogHelperIds: [],
+  };
+}
+
+function normalizeDifficultyInventorySlice(raw: unknown): DifficultyInventorySlice {
+  if (!raw || typeof raw !== 'object') {
+    return createEmptyDifficultyInventorySlice();
+  }
+  const obj = raw as Record<string, unknown>;
+  const ownedHelperSet = new Set<string>();
+  const rawHelpers = Array.isArray(obj.ownedHelperIds) ? obj.ownedHelperIds : [];
+  for (const id of rawHelpers) {
+    if (typeof id === 'string' && id.length > 0 && id.length <= 64 && isHelperOwnedItemId(id)) {
+      ownedHelperSet.add(id);
+    }
+  }
+  const ownedHelperIds = Array.from(ownedHelperSet);
+
+  const helperLevels: Record<string, number> = {};
+  const rawLevels =
+    obj.helperLevels && typeof obj.helperLevels === 'object'
+      ? (obj.helperLevels as Record<string, unknown>)
+      : {};
+  for (const id of ownedHelperIds) {
+    if (id === DRAGON_HELPER_ID) {
+      helperLevels[id] = clampDragonEvolutionLevel(Number(rawLevels[id]) || 1);
+      continue;
+    }
+    if (isPhoenixHelperId(id)) {
+      helperLevels[id] = 1;
+      continue;
+    }
+    if (isCatalogHelperId(id)) {
+      helperLevels[id] = clampCatalogHelperEvolutionLevel(Number(rawLevels[id]) || 1);
+      continue;
+    }
+    const parsedLv = Math.floor(Number(rawLevels[id]) || 1);
+    helperLevels[id] = Math.max(1, Math.min(HELPER_MAX_LEVEL, parsedLv));
+  }
+
+  const equippedHelperId =
+    typeof obj.equippedHelperId === 'string' && ownedHelperSet.has(obj.equippedHelperId)
+      ? obj.equippedHelperId
+      : null;
+
+  const helperEnabled = typeof obj.helperEnabled === 'boolean' ? obj.helperEnabled : true;
+
+  const rawUnlocked = Array.isArray(obj.unlockedCatalogHelperIds)
+    ? obj.unlockedCatalogHelperIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  const unlockedCatalogHelperIds = syncPermanentCatalogHelperUnlocks(
+    rawUnlocked,
+    1,
+    ownedHelperIds
+  );
+
+  return {
+    abilityCharges: normalizeAbilityCharges(obj.abilityCharges),
+    ownedHelperIds,
+    helperLevels,
+    equippedHelperId,
+    helperEnabled,
+    unlockedCatalogHelperIds,
+  };
+}
+
+function createEmptyDifficultyInventoriesMap(): Record<DifficultyId, DifficultyInventorySlice> {
+  const map = {} as Record<DifficultyId, DifficultyInventorySlice>;
+  for (const diff of DIFFICULTY_ORDER) {
+    map[diff] = createEmptyDifficultyInventorySlice();
+  }
+  return map;
+}
+
+/**
+ * Extracts the active difficulty's isolated inventory & helper snapshot from the wallet's
+ * top-level projected fields and writes it back into `difficultyInventories[activeDifficulty]`.
+ */
+export function syncActiveDifficultySlice(wallet: GoldWalletState): GoldWalletState {
+  const activeDiff = resolveDifficultyId(wallet.activeDifficulty ?? DEFAULT_DIFFICULTY);
+  const ownedHelperIds = wallet.ownedItemIds.filter((id) => isHelperOwnedItemId(id));
+  const slice = normalizeDifficultyInventorySlice({
+    abilityCharges: wallet.abilityCharges,
+    ownedHelperIds,
+    helperLevels: wallet.helperLevels,
+    equippedHelperId: wallet.equippedHelperId,
+    helperEnabled: wallet.helperEnabled !== false,
+    unlockedCatalogHelperIds: wallet.unlockedCatalogHelperIds ?? [],
+  });
+  const baseMap = createEmptyDifficultyInventoriesMap();
+  if (wallet.difficultyInventories) {
+    for (const diff of DIFFICULTY_ORDER) {
+      if (diff !== activeDiff && wallet.difficultyInventories[diff]) {
+        baseMap[diff] = normalizeDifficultyInventorySlice(wallet.difficultyInventories[diff]);
+      }
+    }
+  }
+  baseMap[activeDiff] = slice;
+  return {
+    ...wallet,
+    activeDifficulty: activeDiff,
+    difficultyInventories: baseMap,
+  };
+}
+
+export function getDifficultyInventorySlice(
+  wallet: GoldWalletState,
+  difficulty: DifficultyId
+): DifficultyInventorySlice {
+  const safeDiff = resolveDifficultyId(difficulty);
+  const synced = syncActiveDifficultySlice(wallet);
+  return synced.difficultyInventories?.[safeDiff] ?? createEmptyDifficultyInventorySlice();
+}
+
+/**
+ * Switches the active difficulty projection on the wallet:
+ * 1. Snapshots the outgoing difficulty's inventory & helpers into its isolated slice.
+ * 2. Loads ONLY the target difficulty's isolated items, helpers, levels, unlocks, and active helper.
+ * Shared account-level Gold balance, history, effects, and daily login state remain intact.
+ */
+export function switchGoldWalletDifficulty(
+  wallet: GoldWalletState,
+  nextDifficulty: DifficultyId,
+  options?: {
+    readonly storage?: WalletStorageLike | null;
+    readonly persist?: boolean;
+  }
+): GoldWalletState {
+  const safeNext = resolveDifficultyId(nextDifficulty);
+  const synced = syncActiveDifficultySlice(wallet);
+  if (synced.activeDifficulty === safeNext) {
+    return synced;
+  }
+  const targetSlice =
+    synced.difficultyInventories?.[safeNext] ?? createEmptyDifficultyInventorySlice();
+  const nonHelperOwned = synced.ownedItemIds.filter((id) => !isHelperOwnedItemId(id));
+  const nextOwnedItemIds = Array.from(new Set([...nonHelperOwned, ...targetSlice.ownedHelperIds]));
+
+  const nextWallet: GoldWalletState = {
+    ...synced,
+    activeDifficulty: safeNext,
+    ownedItemIds: nextOwnedItemIds,
+    abilityCharges: { ...targetSlice.abilityCharges },
+    helperLevels: { ...targetSlice.helperLevels },
+    equippedHelperId: targetSlice.equippedHelperId,
+    helperEnabled: targetSlice.helperEnabled,
+    unlockedCatalogHelperIds: [...targetSlice.unlockedCatalogHelperIds],
+  };
+
+  if (options?.persist !== false) {
+    saveGoldWallet(nextWallet, options?.storage);
+  }
+  return nextWallet;
+}
+
+export function createInitialGoldWallet(
+  openingBalance = 0,
+  activeDifficulty: DifficultyId = DEFAULT_DIFFICULTY
+): GoldWalletState {
   const safeBalance = Math.max(0, Math.floor(Number.isFinite(openingBalance) ? openingBalance : 0));
+  const safeDiff = resolveDifficultyId(activeDifficulty);
   const history: GoldTransactionEntry[] =
     safeBalance > 0
       ? [
@@ -355,6 +549,8 @@ export function createInitialGoldWallet(openingBalance = 0): GoldWalletState {
     claimedRewardKeys: [],
     rewardedLevelStars: {},
     unlockedCatalogHelperIds: [],
+    activeDifficulty: safeDiff,
+    difficultyInventories: createEmptyDifficultyInventoriesMap(),
     dailyLogin: {
       lastClaimDate: null,
       streakDay: 0,
@@ -404,9 +600,12 @@ function sanitizeTransaction(raw: unknown): GoldTransactionEntry | null {
   };
 }
 
-export function normalizeGoldWallet(raw: unknown): GoldWalletState {
+export function normalizeGoldWallet(
+  raw: unknown,
+  preferredDifficulty: DifficultyId = DEFAULT_DIFFICULTY
+): GoldWalletState {
   if (!raw || typeof raw !== 'object') {
-    return createInitialGoldWallet(0);
+    return createInitialGoldWallet(0, preferredDifficulty);
   }
   const obj = raw as Record<string, unknown>;
   const balance = Math.max(0, Math.floor(Number(obj.balance) || 0));
@@ -534,6 +733,35 @@ export function normalizeGoldWallet(raw: unknown): GoldWalletState {
       ? rawEquippedEffect
       : null;
 
+  const activeDifficulty =
+    typeof obj.activeDifficulty === 'string'
+      ? resolveDifficultyId(obj.activeDifficulty)
+      : resolveDifficultyId(preferredDifficulty);
+
+  const activeSlice = normalizeDifficultyInventorySlice({
+    abilityCharges,
+    ownedHelperIds: ownedList.filter((id) => isHelperOwnedItemId(id)),
+    helperLevels,
+    equippedHelperId,
+    helperEnabled,
+    unlockedCatalogHelperIds,
+  });
+
+  // Safe migration & per-difficulty normalization:
+  // - Existing v2 saves with `difficultyInventories` preserve every other difficulty cleanly.
+  // - Legacy flat saves without `difficultyInventories` migrate existing items/helpers safely
+  //   into `activeDifficulty` and initialize the remaining 4 difficulties fresh without wiping data.
+  const difficultyInventories = createEmptyDifficultyInventoriesMap();
+  if (obj.difficultyInventories && typeof obj.difficultyInventories === 'object') {
+    const rawMap = obj.difficultyInventories as Record<string, unknown>;
+    for (const diff of DIFFICULTY_ORDER) {
+      if (diff !== activeDifficulty && rawMap[diff]) {
+        difficultyInventories[diff] = normalizeDifficultyInventorySlice(rawMap[diff]);
+      }
+    }
+  }
+  difficultyInventories[activeDifficulty] = activeSlice;
+
   return {
     version: 1,
     balance,
@@ -550,6 +778,8 @@ export function normalizeGoldWallet(raw: unknown): GoldWalletState {
     claimedRewardKeys: claimedKeys,
     rewardedLevelStars,
     unlockedCatalogHelperIds,
+    activeDifficulty,
+    difficultyInventories,
     dailyLogin: {
       lastClaimDate,
       streakDay,
@@ -560,22 +790,29 @@ export function normalizeGoldWallet(raw: unknown): GoldWalletState {
 
 export function loadGoldWallet(
   fallbackOpeningBalance = 0,
-  storage?: WalletStorageLike | null
+  storage?: WalletStorageLike | null,
+  activeDifficulty: DifficultyId = DEFAULT_DIFFICULTY
 ): GoldWalletState {
+  const safeActiveDifficulty = resolveDifficultyId(activeDifficulty);
   const store =
     storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
   if (!store) {
-    return createInitialGoldWallet(fallbackOpeningBalance);
+    return createInitialGoldWallet(fallbackOpeningBalance, safeActiveDifficulty);
   }
   try {
     const raw = store.getItem(GOLD_WALLET_STORAGE_KEY);
     if (!raw) {
-      const initial = createInitialGoldWallet(fallbackOpeningBalance);
+      const initial = createInitialGoldWallet(fallbackOpeningBalance, safeActiveDifficulty);
       saveGoldWallet(initial, store);
       return initial;
     }
     const parsed = JSON.parse(raw);
-    const normalized = normalizeGoldWallet(parsed);
+    let normalized = normalizeGoldWallet(parsed, safeActiveDifficulty);
+    if (normalized.activeDifficulty !== safeActiveDifficulty) {
+      normalized = switchGoldWalletDifficulty(normalized, safeActiveDifficulty, {
+        persist: false,
+      });
+    }
     // Never lose existing coins if legacy profile has higher balance before any spending occurred
     if (
       normalized.totalSpent === 0 &&
@@ -590,7 +827,7 @@ export function loadGoldWallet(
     }
     return normalized;
   } catch {
-    return createInitialGoldWallet(fallbackOpeningBalance);
+    return createInitialGoldWallet(fallbackOpeningBalance, safeActiveDifficulty);
   }
 }
 
@@ -1221,7 +1458,11 @@ export function purchaseCatalogItem(
   }
 
   const isAbility = item.category === 'ability' && isAbilityId(item.id);
-  const purchaseKey = `owned_buy:${item.id}`;
+  const activeDiff = resolveDifficultyId(wallet.activeDifficulty ?? DEFAULT_DIFFICULTY);
+  const purchaseKey =
+    item.category === 'helper'
+      ? `owned_buy:${activeDiff}:${item.id}`
+      : `owned_buy:${item.id}`;
   const reqKey = options?.requestId ? `req_buy:${options.requestId}` : null;
 
   if (isAbility) {
@@ -1239,7 +1480,7 @@ export function purchaseCatalogItem(
     }
   } else if (
     wallet.ownedItemIds.includes(item.id) ||
-    wallet.claimedRewardKeys.includes(purchaseKey)
+    (item.category !== 'helper' && wallet.claimedRewardKeys.includes(purchaseKey))
   ) {
     return {
       ok: false,
@@ -1299,7 +1540,7 @@ export function purchaseCatalogItem(
         ...wallet.claimedRewardKeys,
       ].slice(0, MAX_CLAIMED_REWARD_KEYS);
 
-      const nextWallet: GoldWalletState = {
+      const nextWallet: GoldWalletState = syncActiveDifficultySlice({
         ...wallet,
         balance: nextBalance,
         totalSpent: wallet.totalSpent + item.price,
@@ -1309,7 +1550,7 @@ export function purchaseCatalogItem(
         },
         history: [entry, ...wallet.history].slice(0, MAX_GOLD_HISTORY_ENTRIES),
         claimedRewardKeys: nextKeys,
-      };
+      });
 
       if (options?.persist !== false) {
         const saved = saveGoldWallet(nextWallet, options?.storage);
@@ -1364,7 +1605,7 @@ export function purchaseCatalogItem(
         ? item.id
         : wallet.equippedEffectId;
 
-    const nextWallet: GoldWalletState = {
+    const nextWallet: GoldWalletState = syncActiveDifficultySlice({
       ...wallet,
       balance: nextBalance,
       totalSpent: wallet.totalSpent + item.price,
@@ -1375,7 +1616,7 @@ export function purchaseCatalogItem(
       equippedEffectId: nextEquippedEffectId,
       history: [entry, ...wallet.history].slice(0, MAX_GOLD_HISTORY_ENTRIES),
       claimedRewardKeys: nextKeys,
-    };
+    });
 
     // Atomic persistence check: if persistence fails, roll back completely (zero corruption)
     if (options?.persist !== false) {
@@ -1430,13 +1671,13 @@ export function consumeAbilityCharge(
     return { ok: false, remainingCharges: 0, wallet };
   }
   const remainingCharges = Math.max(0, current - 1);
-  const nextWallet: GoldWalletState = {
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
     ...wallet,
     abilityCharges: {
       ...wallet.abilityCharges,
       [abilityId]: remainingCharges,
     },
-  };
+  });
   if (options?.persist !== false) {
     saveGoldWallet(nextWallet, options?.storage);
   }
@@ -1504,14 +1745,14 @@ export function grantAbilityChargeToWallet(
     addedCount,
     atMaxStack: false,
     blockedByAdmin: false,
-    wallet: {
+    wallet: syncActiveDifficultySlice({
       ...wallet,
       abilityCharges: {
         ...wallet.abilityCharges,
         [abilityId]: nextCharges,
       },
       history: [entry, ...wallet.history].slice(0, MAX_GOLD_HISTORY_ENTRIES),
-    },
+    }),
   };
 }
 
@@ -1737,13 +1978,13 @@ export function purchaseAbilityPack(
   }
 
   const nextCharges = Math.min(ABILITY_MAX_CHARGES, current + safeCount);
-  const nextWallet: GoldWalletState = {
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
     ...workingWallet,
     abilityCharges: {
       ...workingWallet.abilityCharges,
       [abilityId]: nextCharges,
     },
-  };
+  });
 
   if (options?.storage !== undefined) {
     const saved = saveGoldWallet(nextWallet, options.storage);
@@ -1907,7 +2148,8 @@ export function upgradeOwnedHelper(
   inFlightUpgradeItems.add(item.id);
   try {
     const nextLevel = currentLevel + 1;
-    const upgradeKey = `upgrade:${item.id}:L${nextLevel}`;
+    const activeDiff = resolveDifficultyId(wallet.activeDifficulty ?? DEFAULT_DIFFICULTY);
+    const upgradeKey = `upgrade:${activeDiff}:${item.id}:L${nextLevel}`;
     if (wallet.claimedRewardKeys.includes(upgradeKey)) {
       return {
         ok: false,
@@ -1933,7 +2175,7 @@ export function upgradeOwnedHelper(
       itemId: item.id,
     };
 
-    const nextWallet: GoldWalletState = {
+    const nextWallet: GoldWalletState = syncActiveDifficultySlice({
       ...wallet,
       balance: nextBalance,
       totalSpent: wallet.totalSpent + cost,
@@ -1946,7 +2188,7 @@ export function upgradeOwnedHelper(
         0,
         MAX_CLAIMED_REWARD_KEYS
       ),
-    };
+    });
 
     if (options?.persist !== false) {
       const saved = saveGoldWallet(nextWallet, options?.storage);
@@ -2022,10 +2264,10 @@ export function toggleEquipShopItem(
     const already = wallet.equippedHelperId === itemId;
     const replacedItemIds =
       !already && wallet.equippedHelperId ? [wallet.equippedHelperId] : [];
-    const nextWallet: GoldWalletState = {
+    const nextWallet: GoldWalletState = syncActiveDifficultySlice({
       ...wallet,
       equippedHelperId: already ? null : itemId,
-    };
+    });
     if (options?.persist !== false) {
       saveGoldWallet(nextWallet, options?.storage);
     }
@@ -2061,10 +2303,10 @@ export function toggleEquipShopItem(
     if (!already && wallet.equippedHelperId) {
       replacedItemIds = [wallet.equippedHelperId];
     }
-    nextWallet = {
+    nextWallet = syncActiveDifficultySlice({
       ...wallet,
       equippedHelperId: already ? null : item.id,
-    };
+    });
   } else if (item.category === 'effect') {
     const already = wallet.equippedEffectId === item.id;
     equipped = !already;
@@ -2160,10 +2402,10 @@ export function selectActiveHelper(
       };
     }
   }
-  const nextWallet: GoldWalletState = {
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
     ...wallet,
     equippedHelperId: helperId,
-  };
+  });
   if (options?.persist !== false) {
     saveGoldWallet(nextWallet, options?.storage);
   }
@@ -2183,10 +2425,10 @@ export function setWalletHelperEnabled(
   }
 ): { readonly ok: boolean; readonly enabled: boolean; readonly wallet: GoldWalletState } {
   const safeEnabled = Boolean(enabled);
-  const nextWallet: GoldWalletState = {
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
     ...wallet,
     helperEnabled: safeEnabled,
-  };
+  });
   if (!options?.isAdminTest && options?.persist !== false) {
     saveGoldWallet(nextWallet, options?.storage);
   }
@@ -2318,7 +2560,7 @@ export function grantVerifiedPhoenixHelper(
         ].slice(0, MAX_GOLD_HISTORY_ENTRIES)
       : wallet.history;
 
-  const nextWallet: GoldWalletState = {
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
     ...wallet,
     balance: nextBalance,
     totalEarned: nextTotalEarned,
@@ -2329,7 +2571,7 @@ export function grantVerifiedPhoenixHelper(
     helperEnabled: alreadyOwned ? isWalletHelperEnabled(wallet) : true,
     history: nextHistory,
     claimedRewardKeys: nextClaimedKeys,
-  };
+  });
 
   if (params.persist !== false) {
     saveGoldWallet(nextWallet, params.storage);
@@ -2497,7 +2739,7 @@ export function grantVerifiedDragonStarterPack(
         ].slice(0, MAX_GOLD_HISTORY_ENTRIES)
       : wallet.history;
 
-  const nextWallet: GoldWalletState = {
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
     ...wallet,
     balance: nextBalance,
     totalEarned: nextTotalEarned,
@@ -2509,7 +2751,7 @@ export function grantVerifiedDragonStarterPack(
     helperEnabled: alreadyOwned ? isWalletHelperEnabled(wallet) : true,
     history: nextHistory,
     claimedRewardKeys: nextClaimedKeys,
-  };
+  });
 
   if (params.persist !== false) {
     saveGoldWallet(nextWallet, params.storage);
@@ -2634,7 +2876,7 @@ export function grantVerifiedDragonEvolution(
         ].slice(0, MAX_GOLD_HISTORY_ENTRIES)
       : wallet.history;
 
-  const nextWallet: GoldWalletState = {
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
     ...wallet,
     balance: nextBalance,
     totalEarned: nextTotalEarned,
@@ -2646,7 +2888,7 @@ export function grantVerifiedDragonEvolution(
     },
     history: nextHistory,
     claimedRewardKeys: nextClaimedKeys,
-  };
+  });
 
   if (params.persist !== false) {
     saveGoldWallet(nextWallet, params.storage);
@@ -2684,10 +2926,10 @@ export function syncWalletCatalogHelperUnlocks(
   ) {
     return wallet;
   }
-  const nextWallet: GoldWalletState = {
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
     ...wallet,
     unlockedCatalogHelperIds: next,
-  };
+  });
   if (!options?.isAdminTest && options?.persist !== false) {
     saveGoldWallet(nextWallet, options?.storage);
   }
@@ -2819,7 +3061,8 @@ export function purchaseCatalogHelperWithGold(
   }
 
   const ts = options?.timestampMs ?? Date.now();
-  const purchaseKey = `owned_buy:${helper.id}`;
+  const activeDiff = resolveDifficultyId(wallet.activeDifficulty ?? DEFAULT_DIFFICULTY);
+  const purchaseKey = `owned_buy:${activeDiff}:${helper.id}`;
   const spendRes = spendGoldFromWallet(wallet, {
     amount: goldPrice,
     label: `Yardımcı Hayalet: ${helper.name}`,
@@ -2844,7 +3087,7 @@ export function purchaseCatalogHelperWithGold(
     lockContext.playerMaxLevel,
     [...spendRes.wallet.ownedItemIds, helper.id]
   );
-  const nextWallet: GoldWalletState = {
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
     ...spendRes.wallet,
     ownedItemIds: [...spendRes.wallet.ownedItemIds, helper.id],
     helperLevels: {
@@ -2853,7 +3096,7 @@ export function purchaseCatalogHelperWithGold(
     },
     equippedHelperId: spendRes.wallet.equippedHelperId ?? helper.id,
     unlockedCatalogHelperIds: nextUnlocked,
-  };
+  });
 
   if (options?.persist !== false) {
     const saved = saveGoldWallet(nextWallet, options?.storage);
@@ -2900,7 +3143,7 @@ export function grantPurchasedCatalogHelperToWallet(
     helper.unlockLevel,
     [...wallet.ownedItemIds, helper.id]
   );
-  const nextWallet: GoldWalletState = {
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
     ...wallet,
     ownedItemIds: [...wallet.ownedItemIds, helper.id],
     helperLevels: {
@@ -2909,7 +3152,7 @@ export function grantPurchasedCatalogHelperToWallet(
     },
     equippedHelperId: wallet.equippedHelperId ?? helper.id,
     unlockedCatalogHelperIds: nextUnlocked,
-  };
+  });
   if (options?.persist !== false) {
     const saved = saveGoldWallet(nextWallet, options?.storage);
     if (!saved && (options?.storage || typeof window !== 'undefined')) {

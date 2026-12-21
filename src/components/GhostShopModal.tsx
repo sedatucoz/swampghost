@@ -1,10 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpCircle,
   Check,
-  ChevronDown,
   ChevronLeft,
-  ChevronUp,
   Clock,
   Crown,
   Flame,
@@ -12,21 +9,17 @@ import {
   Heart,
   Info,
   Lock,
-  Package,
   Power,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Star,
-  Tag,
-  Zap,
+  X,
 } from 'lucide-react';
 import {
   ABILITY_DEFINITIONS,
   ABILITY_IDS,
   ABILITY_MAX_CHARGES,
-  getAbilityCooldownSec,
-  getAbilityMaxUsesPerLevel,
   type AbilityId,
 } from '../game/abilities';
 import {
@@ -52,7 +45,6 @@ import {
 } from '../game/crystalAndShopSystem';
 import {
   DEFAULT_DIFFICULTY,
-  DIFFICULTY_PROFILES,
   type DifficultyId,
 } from '../game/difficulty';
 import {
@@ -60,13 +52,10 @@ import {
   type CatalogHelperId,
   clampCatalogHelperEvolutionLevel,
   type DailyDealQuantity,
-  DRAGON_EVOLUTION_STAGES,
   DRAGON_HELPER_ID,
   DRAGON_MAX_EVOLUTION_LEVEL,
-  DRAGON_STARTER_PACK_CONFIG,
   evaluateShopPurchaseLock,
   getCatalogHelperDefinition,
-  getCatalogHelperStage,
   getDragonEvolutionStage,
   getLegendaryPremiumPackHelpers,
   getSortedCatalogHelpers,
@@ -95,18 +84,11 @@ import {
   type ServerBillingStatusResponse,
 } from '../game/googlePlayBilling';
 import {
-  getHelperDifficultySupportPercent,
   getHelperSpritePath,
   type HelperId,
-  PHOENIX_BONUS_DIAMONDS_AMOUNT,
-  PHOENIX_BONUS_EACH_ABILITY_COUNT,
-  PHOENIX_BONUS_GOLD_AMOUNT,
   PHOENIX_HELPER_ID,
 } from '../game/helperCompanion';
-import {
-  formatPhoenixQuotaCompact,
-  PHOENIX_DAILY_QUOTA_SECONDS,
-} from '../game/phoenixDailyQuota';
+import { PHOENIX_DAILY_QUOTA_SECONDS } from '../game/phoenixDailyQuota';
 import {
   CHEST_DEFINITIONS,
   type ChestDropRateRow,
@@ -114,15 +96,9 @@ import {
   type TreasureChestType,
 } from '../game/progressionSystem';
 import {
-  formatHelperTapRange,
-  getHelperLevelSpec,
-  getHelperShopEffectiveInterval,
-  getHelperUpgradeCost,
   getShopCatalogByCategory,
-  HELPER_MAX_LEVEL,
   type ShopCatalogItem,
   type ShopItemCategory,
-  SHOP_RARITY_META,
 } from '../game/shopCatalog';
 import {
   CrystalPackArt,
@@ -134,6 +110,11 @@ import {
 } from './ShopItemArt';
 import { PhoenixGhostArt } from './PhoenixGhostArt';
 import { HelperEvolutionDetailModal } from './HelperEvolutionDetailModal';
+import {
+  ClassicHelperDetailModal,
+  LockedHelperInfoModal,
+  PhoenixDetailModal,
+} from './ShopSpecialGhostModals';
 
 export type PremiumShopTabId =
   | 'magic_items'
@@ -235,16 +216,16 @@ interface ShopToastState {
   readonly message: string;
 }
 
-/** Exact 4 premium shop categories — Eşyalar & Sandıklar merged per user specification */
+/** Exact 4 premium shop categories — Altın ve Kristal moved to the LAST tab per specification */
 export const PREMIUM_SHOP_TABS: readonly {
   readonly id: PremiumShopTabId;
   readonly label: string;
   readonly shortLabel: string;
 }[] = [
-  { id: 'crystals', label: 'Altın ve Kristal', shortLabel: 'Altın ve Kristal' },
-  { id: 'special_offers', label: 'Özel Hayaletler', shortLabel: 'Özel Hayaletler' },
-  { id: 'magic_items', label: 'Eşyalar ve Sandıklar', shortLabel: 'Eşyalar ve Sandıklar' },
+  { id: 'special_offers', label: 'Özel Hayaletler', shortLabel: 'Hayaletler' },
+  { id: 'magic_items', label: 'Eşyalar ve Sandıklar', shortLabel: 'Eşya & Sandık' },
   { id: 'daily_deals', label: 'Fırsatlar', shortLabel: 'Fırsatlar' },
+  { id: 'crystals', label: 'Altın ve Kristal', shortLabel: 'Altın & Kristal' },
 ];
 
 function resolveInitialPremiumTab(
@@ -252,15 +233,15 @@ function resolveInitialPremiumTab(
 ): PremiumShopTabId {
   if (tab === 'chests') return 'magic_items';
   if (
-    tab === 'crystals' ||
     tab === 'special_offers' ||
     tab === 'magic_items' ||
-    tab === 'daily_deals'
+    tab === 'daily_deals' ||
+    tab === 'crystals'
   ) {
     return tab;
   }
   if (tab === 'helper') return 'special_offers';
-  return 'crystals';
+  return 'special_offers';
 }
 
 function formatNumber(n: number): string {
@@ -292,7 +273,7 @@ export function GhostShopModal({
   progression,
   trustedNowMs,
   selectedDifficulty = DEFAULT_DIFFICULTY,
-  initialTab = 'crystals',
+  initialTab = 'special_offers',
   singleTabOnly = false,
   isAdminTest = false,
   pausedFromGameplay = false,
@@ -347,8 +328,11 @@ export function GhostShopModal({
   const [openRatesChest, setOpenRatesChest] = useState<AnyShopChestType | null>(null);
   const [chestReveal, setChestReveal] = useState<ShopChestRevealItem | null>(null);
   const [chestActionLocked, setChestActionLocked] = useState(false);
-  const [helpersExpanded, setHelpersExpanded] = useState(true);
+  const [specialGhostFilter, setSpecialGhostFilter] = useState<'all' | 'featured' | 'classic'>('all');
   const [inspectedHelperId, setInspectedHelperId] = useState<CatalogHelperId | null>(null);
+  const [inspectedLockedHelperId, setInspectedLockedHelperId] = useState<CatalogHelperId | null>(null);
+  const [inspectedClassicHelperId, setInspectedClassicHelperId] = useState<string | null>(null);
+  const [phoenixDetailOpen, setPhoenixDetailOpen] = useState(false);
   const [purchaseSuccess, setPurchaseSuccess] = useState<{
     readonly cardId: string;
     readonly key: number;
@@ -361,7 +345,6 @@ export function GhostShopModal({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const helpers = useMemo(() => getShopCatalogByCategory('helper'), []);
-  const diffProfile = DIFFICULTY_PROFILES[selectedDifficulty];
 
   const showToast = (tone: ShopToastState['tone'], message: string) => {
     setToast({ tone, message });
@@ -418,15 +401,15 @@ export function GhostShopModal({
       setChestActionLocked(false);
       setPurchaseSuccess(null);
       setInspectedHelperId(null);
+      setInspectedLockedHelperId(null);
+      setInspectedClassicHelperId(null);
+      setPhoenixDetailOpen(false);
       purchaseLockRef.current = false;
       return;
     }
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
       setActiveTab(resolveInitialPremiumTab(initialTab));
-      if (initialTab === 'helper') {
-        setHelpersExpanded(true);
-      }
     }
   }, [open, initialTab]);
 
@@ -436,7 +419,13 @@ export function GhostShopModal({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (inspectedHelperId) {
+        if (phoenixDetailOpen) {
+          setPhoenixDetailOpen(false);
+        } else if (inspectedClassicHelperId) {
+          setInspectedClassicHelperId(null);
+        } else if (inspectedLockedHelperId) {
+          setInspectedLockedHelperId(null);
+        } else if (inspectedHelperId) {
           setInspectedHelperId(null);
         } else if (chestReveal) {
           setChestReveal(null);
@@ -447,7 +436,15 @@ export function GhostShopModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose, chestReveal, inspectedHelperId]);
+  }, [
+    open,
+    onClose,
+    chestReveal,
+    inspectedHelperId,
+    inspectedLockedHelperId,
+    inspectedClassicHelperId,
+    phoenixDetailOpen,
+  ]);
 
   if (!open) return null;
 
@@ -709,145 +706,233 @@ export function GhostShopModal({
       role="dialog"
       aria-modal="true"
       aria-label="Swamp Ghost Premium Mağaza"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#040B0E]/82 backdrop-blur-[5px] p-2 sm:p-4 pointer-events-auto"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#06151C] p-2 sm:p-4 pointer-events-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget && !chestReveal) {
           onClose();
         }
       }}
     >
-      {/* OUTER METALLIC GOLD + DEEP SWAMP PREMIUM FRAME */}
-      <div className="relative w-full max-w-[min(100vw-0.75rem,780px)] max-h-[96dvh] flex flex-col rounded-[22px] p-[2px] bg-gradient-to-b from-[#EED081] via-[#B48A3E] to-[#6B5022] shadow-[0_24px_64px_rgba(0,0,0,0.75)]">
-        <div className="relative flex-1 min-h-0 flex flex-col rounded-[20px] bg-gradient-to-b from-[#0D1E26] via-[#0B191E] to-[#081316] text-[#F2F6F3] overflow-hidden">
-          {/* Subtle top emerald crystal glow ambient */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-[360px] h-[140px] rounded-full bg-[#10B981]/14 blur-3xl"
-          />
+      {/* Full-viewport misty swamp forest background matching FIRSATLAR reference */}
+      <img
+        src="/assets/swamp_modal_ambient_bg.jpg"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center opacity-90 scale-105"
+      />
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
+        <img
+          src="/assets/swamp_modal_forest_bg.jpg"
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className="w-full h-full object-cover object-center sm:w-auto sm:min-w-[min(100vw,640px)] sm:max-w-[820px] opacity-85"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#06181F]/62 via-[#07161E]/72 to-[#040E15]/88" />
+      </div>
 
-          {/* HEADER: Back, Title, Dual Live Balance (Altın + Bataklık Kristali) */}
-          <header className="relative shrink-0 px-3 sm:px-5 pt-3 pb-2.5 border-b border-[#D6AE5A]/25 bg-[#09151B]/90">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <button
-                  type="button"
-                  data-testid="shop-close-btn"
-                  onClick={onClose}
-                  aria-label="Mağazayı Kapat"
-                  className="w-9 h-9 rounded-xl border border-[#D6AE5A]/45 bg-[#12262F] hover:bg-[#193440] active:scale-95 text-[#F6E2A9] flex items-center justify-center transition cursor-pointer shrink-0"
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#EED081] shrink-0" />
-                    <h2 className="text-[13px] sm:text-lg font-extrabold tracking-wide uppercase text-[#F8E7B9] whitespace-nowrap">
-                      {singleTabOnly && activeTab === 'daily_deals' ? (
-                        <span>Fırsatlar</span>
-                      ) : (
-                        <>
-                          <span className="sm:hidden">Mağaza</span>
-                          <span className="hidden sm:inline">Hayalet Mağazası</span>
-                        </>
-                      )}
-                    </h2>
-                  </div>
-                  <p className="text-[10px] sm:text-xs text-[#8FB3A8] truncate">
-                    {singleTabOnly && activeTab === 'daily_deals'
-                      ? 'Günlük indirimler, haftalık teklifler ve özel paketler'
-                      : pausedFromGameplay
-                      ? 'Duraklatıldı · Anında cüzdana işlenir'
-                      : 'Eşyalar, sandıklar ve kristaller'}
-                  </p>
+      {/* TOP HEADER ROW ABOVE WOODEN FRAME (Back button, ✨ FIRSATLAR / MAĞAZA title, Gold & Crystal balances) */}
+      <div className="relative z-10 w-full max-w-[min(100vw-0.75rem,780px)] max-h-[96dvh] flex flex-col">
+        <header className="relative shrink-0 px-1 sm:px-2 pb-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                data-testid="shop-close-btn"
+                onClick={onClose}
+                aria-label="Mağazayı Kapat"
+                className="w-10 h-10 rounded-xl border-2 border-[#B98644] bg-gradient-to-b from-[#55317B] via-[#3A2059] to-[#27143D] hover:brightness-110 active:scale-95 text-[#FDE68A] shadow-[0_4px_12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,236,184,0.35)] flex items-center justify-center transition cursor-pointer shrink-0"
+              >
+                <ChevronLeft className="w-5 h-5 stroke-[2.8]" />
+              </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#FDE047] shrink-0 drop-shadow-[0_0_6px_rgba(250,204,21,0.65)]" />
+                  <h2 className="font-display text-[17px] sm:text-[21px] font-black tracking-[0.04em] uppercase bg-gradient-to-b from-[#FFF9D2] via-[#FACC15] to-[#DE9121] bg-clip-text text-transparent drop-shadow-[0_2px_3px_rgba(0,0,0,0.9)] whitespace-nowrap leading-none">
+                    {singleTabOnly && activeTab === 'daily_deals' ? (
+                      <span>FIRSATLAR</span>
+                    ) : (
+                      <>
+                        <span className="sm:hidden">MAĞAZA</span>
+                        <span className="hidden sm:inline">HAYALET MAĞAZASI</span>
+                      </>
+                    )}
+                  </h2>
                 </div>
-              </div>
-
-              {/* LIVE DUAL CURRENCY HEADER */}
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                {/* Gold Balance */}
-                <div
-                  data-testid="shop-gold-balance"
-                  title="Mevcut Altın Bakiyesi"
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#E5BE67]/50 bg-[#1B1A12]/90 shadow-[inset_0_1px_0_rgba(255,244,200,0.18)]"
-                >
-                  <ShopGoldCoinIcon className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
-                  <span className="font-mono-num text-xs sm:text-sm font-extrabold text-[#FDE68A] tabular-nums">
-                    {formatNumber(displayGold)}
-                  </span>
-                </div>
-
-                {/* Bataklık Kristali Balance */}
-                {singleTabOnly ? (
-                  <div
-                    data-testid="shop-crystal-balance"
-                    title="Bataklık Kristali Bakiyesi"
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#34D399]/55 bg-[#08241E]/95 shadow-[0_0_14px_rgba(16,185,129,0.22)]"
-                  >
-                    <SwampCrystalIcon className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
-                    <span className="font-mono-num text-xs sm:text-sm font-extrabold text-[#A7F3D0] tabular-nums">
-                      {formatNumber(crystalWallet.balance)}
-                    </span>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="shop-crystal-balance"
-                    title="Bataklık Kristali Bakiyesi — Kristal Mağazasına git"
-                    onClick={() => setActiveTab('crystals')}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#34D399]/55 bg-[#08241E]/95 shadow-[0_0_14px_rgba(16,185,129,0.22)] hover:border-[#6EE7B7] transition cursor-pointer"
-                  >
-                    <SwampCrystalIcon className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
-                    <span className="font-mono-num text-xs sm:text-sm font-extrabold text-[#A7F3D0] tabular-nums">
-                      {formatNumber(crystalWallet.balance)}
-                    </span>
-                  </button>
-                )}
+                <p className="mt-0.5 text-[10.5px] sm:text-xs font-medium text-[#CBE3DC] truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                  {singleTabOnly && activeTab === 'daily_deals'
+                    ? 'Günlük indirimler, haftalık teklifler ve özel paketler'
+                    : pausedFromGameplay
+                    ? 'Duraklatıldı · Anında cüzdana işlenir'
+                    : 'Eşyalar, sandıklar ve kristaller'}
+                </p>
               </div>
             </div>
 
-            {isAdminTest && (
-              <div className="mt-2 px-2.5 py-1 rounded-lg bg-[#3B2610]/80 border border-[#F59E0B]/45 text-[11px] text-[#FDE68A] font-semibold">
-                Admin Test Modu aktif — gerçek satın alma ve kalıcı kayıt işlemleri izole edilir.
-              </div>
-            )}
-
-            {/* 4-CATEGORY PREMIUM NAVIGATION BAR (Hidden in Direct Single-Tab Fırsatlar Mode) */}
-            {!singleTabOnly && (
-              <nav
-                aria-label="Mağaza Kategorileri"
-                className="mt-2.5 grid grid-cols-4 gap-1 sm:gap-1.5"
+            {/* LIVE DUAL CURRENCY WOODEN-FRAMED HEADER BADGES */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div
+                data-testid="shop-gold-balance"
+                title="Mevcut Altın Bakiyesi"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border-2 border-[#B98541] bg-gradient-to-b from-[#49321C]/95 to-[#2A1B0E]/95 shadow-[0_4px_10px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,232,174,0.3)]"
               >
-                {PREMIUM_SHOP_TABS.map((tab) => {
-                  const isActive = activeTab === tab.id;
-                  const hasFreeGiftDot =
-                    tab.id === 'daily_deals' && !dailyDeals.freeGift.claimed;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      data-testid={`shop-tab-${tab.id}`}
-                      aria-selected={isActive}
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`relative px-1 sm:px-2 py-1.5 sm:py-2 min-h-[38px] rounded-xl text-[9.5px] sm:text-xs font-extrabold tracking-tight leading-[1.12] text-center flex items-center justify-center transition-all cursor-pointer ${
-                        isActive
-                          ? 'bg-gradient-to-b from-[#E5BE67] to-[#B78B36] text-[#171209] shadow-[0_3px_12px_rgba(229,190,103,0.32)] border border-[#FFF2C6]/65'
-                          : 'bg-[#12262E]/85 text-[#B4CEC6] hover:bg-[#18333D] border border-[#2C4A52]/65'
-                      }`}
-                    >
-                      <span className="hidden sm:inline">{tab.label}</span>
-                      <span className="sm:hidden">{tab.shortLabel}</span>
-                      {hasFreeGiftDot && (
-                        <span
-                          aria-label="Ücretsiz günlük hediye hazır"
-                          className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#34D399] shadow-[0_0_8px_#34D399]"
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </nav>
-            )}
-          </header>
+                <ShopGoldCoinIcon className="w-4 h-4 sm:w-[19px] sm:h-[19px] shrink-0" />
+                <span className="font-mono-num text-xs sm:text-sm font-black text-[#FFF1B8] tabular-nums">
+                  {formatNumber(displayGold)}
+                </span>
+              </div>
+
+              {singleTabOnly ? (
+                <div
+                  data-testid="shop-crystal-balance"
+                  title="Bataklık Kristali Bakiyesi"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border-2 border-[#A6783C] bg-gradient-to-b from-[#2E3828]/95 to-[#17211B]/95 shadow-[0_4px_10px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(167,243,208,0.28)]"
+                >
+                  <SwampCrystalIcon className="w-4 h-4 sm:w-[19px] sm:h-[19px] shrink-0" />
+                  <span className="font-mono-num text-xs sm:text-sm font-black text-[#D1FAE5] tabular-nums">
+                    {formatNumber(crystalWallet.balance)}
+                  </span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="shop-crystal-balance"
+                  title="Bataklık Kristali Bakiyesi — Kristal Mağazasına git"
+                  onClick={() => setActiveTab('crystals')}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border-2 border-[#A6783C] bg-gradient-to-b from-[#2E3828]/95 to-[#17211B]/95 shadow-[0_4px_10px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(167,243,208,0.28)] hover:border-[#6EE7B7] transition cursor-pointer"
+                >
+                  <SwampCrystalIcon className="w-4 h-4 sm:w-[19px] sm:h-[19px] shrink-0" />
+                  <span className="font-mono-num text-xs sm:text-sm font-black text-[#D1FAE5] tabular-nums">
+                    {formatNumber(crystalWallet.balance)}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {isAdminTest && (
+            <div className="mt-2 px-2.5 py-1 rounded-lg bg-[#3B2610]/90 border border-[#F59E0B]/55 text-[11px] text-[#FDE68A] font-semibold">
+              Admin Test Modu aktif — gerçek satın alma ve kalıcı kayıt işlemleri izole edilir.
+            </div>
+          )}
+
+          {/* 4-CATEGORY COMPACT NAVIGATION BAR (Hidden in Direct Single-Tab Fırsatlar Mode) */}
+          {!singleTabOnly && (
+            <nav
+              aria-label="Mağaza Kategorileri"
+              className="mt-2 grid grid-cols-4 gap-1"
+            >
+              {PREMIUM_SHOP_TABS.map((tab) => {
+                const isActive = activeTab === tab.id;
+                const hasFreeGiftDot =
+                  tab.id === 'daily_deals' && !dailyDeals.freeGift.claimed;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={`shop-tab-${tab.id}`}
+                    aria-selected={isActive}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative px-1 sm:px-1.5 py-1 min-h-[30px] sm:min-h-[34px] rounded-lg text-[9.5px] sm:text-[11px] font-extrabold tracking-tight leading-none text-center flex items-center justify-center transition-all cursor-pointer border-[1.5px] ${
+                      isActive
+                        ? 'border-[#FDE68A] bg-gradient-to-b from-[#FCD34D] via-[#DC9719] to-[#A4600A] text-[#281302] shadow-[0_2px_8px_rgba(250,204,21,0.32),inset_0_1px_0_rgba(255,252,224,0.75)]'
+                        : 'border-[#9B7242]/70 bg-gradient-to-b from-[#34224A]/92 to-[#201432]/95 text-[#E5D7FA] hover:brightness-110'
+                    }`}
+                  >
+                    <span className="hidden sm:inline truncate">{tab.label}</span>
+                    <span className="sm:hidden truncate">{tab.shortLabel}</span>
+                    {hasFreeGiftDot && (
+                      <span
+                        aria-label="Ücretsiz günlük hediye hazır"
+                        className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-[#34D399] shadow-[0_0_6px_#34D399]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+        </header>
+
+        {/* CARVED WOODEN-VINE MAIN CONTAINER WITH PEEKING SWAMP GHOST & MUSHROOMS */}
+        <div className="relative flex-1 min-h-0 flex flex-col mt-3 sm:mt-4">
+          {/* Peeking Cute Mint Swamp Ghost + Tiny Glowing Mushrooms sitting on top wooden rim */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 112 52"
+            className="pointer-events-none absolute -top-[34px] left-3 sm:left-5 z-30 w-[96px] h-[44px]"
+            fill="none"
+          >
+            {/* Tiny purple mushrooms right next to ghost */}
+            <rect x="74" y="34" width="4.5" height="9" rx="2" fill="#E9D5FF" stroke="#2E1065" strokeWidth="1.4" />
+            <path d="M68 35 C69 27, 83 27, 84 35 Z" fill="#A855F7" stroke="#2E1065" strokeWidth="1.6" />
+            <rect x="86" y="37" width="3.5" height="6" rx="1.5" fill="#CCFBF1" stroke="#134E4A" strokeWidth="1.2" />
+            <path d="M82 38 C83 32, 92 32, 93 38 Z" fill="#2DD4BF" stroke="#134E4A" strokeWidth="1.4" />
+            {/* Cute smiling mint ghost peeking over the wooden rail */}
+            <path
+              d="M22 44 C20 22, 28 10, 42 10 C56 10, 62 22, 62 44 Z"
+              fill="#7CF0C4"
+              stroke="#13332F"
+              strokeWidth="2.8"
+              strokeLinejoin="round"
+            />
+            <path d="M29 22 C31 16, 36 14, 41 14" stroke="#ECFDF5" strokeWidth="2.4" strokeLinecap="round" opacity="0.7" />
+            <ellipse cx="36" cy="27" rx="3" ry="4.4" fill="#13222B" />
+            <ellipse cx="49" cy="27" rx="3" ry="4.4" fill="#13222B" />
+            <circle cx="37" cy="25.5" r="1.1" fill="#FFFFFF" />
+            <circle cx="50" cy="25.5" r="1.1" fill="#FFFFFF" />
+            <path d="M39 34 Q42.5 38 46 34" stroke="#13222B" strokeWidth="2.2" strokeLinecap="round" />
+            {/* Little hands gripping the frame edge */}
+            <ellipse cx="22" cy="43" rx="5.5" ry="4" fill="#7CF0C4" stroke="#13332F" strokeWidth="2.4" />
+            <ellipse cx="62" cy="43" rx="5.5" ry="4" fill="#7CF0C4" stroke="#13332F" strokeWidth="2.4" />
+          </svg>
+
+          {/* Right-side creeping vine & glowing purple mushroom accent */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 84 42"
+            className="pointer-events-none absolute -top-[24px] right-3 sm:right-5 z-30 w-[76px] h-[38px]"
+            fill="none"
+          >
+            <path d="M6 34 C24 22, 46 24, 72 30" stroke="#4D8B3A" strokeWidth="3.2" strokeLinecap="round" />
+            <ellipse cx="24" cy="24" rx="5" ry="2.6" transform="rotate(-18 24 24)" fill="#70B64B" stroke="#1C3816" strokeWidth="1.2" />
+            <rect x="52" y="21" width="5.5" height="11" rx="2.2" fill="#E9D5FF" stroke="#2E1065" strokeWidth="1.5" />
+            <path d="M42 23 C45 10, 65 10, 68 23 Z" fill="#C084FC" stroke="#2E1065" strokeWidth="1.8" />
+            <circle cx="52" cy="16" r="1.8" fill="#FAF5FF" />
+            <circle cx="60" cy="18" r="1.4" fill="#FAF5FF" />
+          </svg>
+
+          <div
+            data-testid="shop-main-panel"
+            className="swamp-shop-curtain-bg relative flex-1 min-h-0 flex flex-col rounded-[24px] border-[4px] border-[#C89444] text-[#F2F6F3] shadow-[0_24px_60px_rgba(0,0,0,0.85),0_0_0_2.5px_#241108,inset_0_0_0_2px_rgba(253,224,71,0.34)] overflow-hidden"
+          >
+            {/* Decorative Scalloped Purple Curtain Awning with Gold Trim */}
+            <div
+              aria-hidden="true"
+              className="swamp-shop-awning-scallop relative shrink-0 h-4 w-full"
+            >
+              <div className="absolute inset-x-0 -bottom-2 flex justify-around px-1">
+                {Array.from({ length: 12 }).map((_, idx) => (
+                  <span
+                    key={idx}
+                    className={`h-2.5 w-6 rounded-b-full border-b-2 border-[#E5B55C] ${
+                      idx % 2 === 0 ? 'bg-[#6B21A8]' : 'bg-[#4C1D95]'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+            {/* Subtle top emerald-violet glow ambient */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-16 left-1/2 -translate-x-1/2 w-[380px] h-[140px] rounded-full bg-[#A855F7]/18 blur-3xl"
+            />
+            {/* Corner gold rivets */}
+            <span aria-hidden="true" className="pointer-events-none absolute top-5 left-2 w-2 h-2 rounded-full bg-[#FDE047] border border-[#3B210B] z-20 shadow-[0_0_4px_rgba(250,204,21,0.75)]" />
+            <span aria-hidden="true" className="pointer-events-none absolute top-5 right-2 w-2 h-2 rounded-full bg-[#FDE047] border border-[#3B210B] z-20 shadow-[0_0_4px_rgba(250,204,21,0.75)]" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-2 left-2 w-2 h-2 rounded-full bg-[#FDE047] border border-[#3B210B] z-20" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-2 right-2 w-2 h-2 rounded-full bg-[#FDE047] border border-[#3B210B] z-20" />
 
           {/* TOAST BANNER */}
           {toast && (
@@ -874,36 +959,42 @@ export function GhostShopModal({
             className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-3 space-y-3"
           >
             {/* ============================================================
-                MERGED TAB: EŞYALAR VE SANDIKLAR (Single-Unit Items + All Chests)
+                MERGED TAB: EŞYALAR VE SANDIKLAR (Unified 3×3 Reference Grid System)
                ============================================================ */}
             {activeTab === 'magic_items' && (
               <div data-testid="shop-panel-magic-items" className="space-y-4">
+                {/* SECTION 1: EŞYALAR (3×3 Grid matching Opportunities visual system) */}
                 <section className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2 px-1">
                     <div>
-                      <h3 className="text-xs sm:text-sm font-extrabold text-[#F8E7B9]">
+                      <h3 className="font-display text-[13px] sm:text-[15px] font-black text-[#FFF2C2] leading-tight">
                         Sihirli Eşyalar
                       </h3>
-                      <p className="text-[11px] sm:text-xs text-[#9ABAB0]">
-                        Tekli satın alım · Envanterine anında eklenir (En fazla {ABILITY_MAX_CHARGES} stok).
+                      <p className="text-[10px] font-semibold text-[#9EC7BE]">
+                        Oyun içi anlık yetenek stokları
                       </p>
                     </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#122C34] border border-[#2E545F] text-[#A7F3D0] shrink-0">
-                      {diffProfile.label}
+                    <span className="inline-flex items-center gap-1 rounded-xl border border-[#B98644]/65 bg-[#141D2E]/95 px-2.5 py-1 text-[10px] font-extrabold text-[#FDE68A] shrink-0">
+                      <span>Tekli · Maks. {ABILITY_MAX_CHARGES}</span>
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div
+                    data-testid="items-3x3-grid"
+                    className="grid grid-cols-3 gap-1.5 sm:gap-2.5"
+                  >
                     {ABILITY_IDS.map((abilityId) => {
                       const def = ABILITY_DEFINITIONS[abilityId];
                       const currentStock = goldWallet.abilityCharges[abilityId] ?? 0;
-                      const singlePack = getMagicItemPackOptions(abilityId)[0];
-                      const cooldownSec = getAbilityCooldownSec(abilityId, selectedDifficulty);
-                      const maxUses = getAbilityMaxUsesPerLevel(abilityId, selectedDifficulty);
+                      const packOptions = getMagicItemPackOptions(abilityId);
+                      const chosenPack = packOptions[0];
                       const isFull = currentStock >= ABILITY_MAX_CHARGES;
-                      const canAfford = goldWallet.balance >= singlePack.goldPrice;
-                      const fitsCapacity = currentStock + 1 <= ABILITY_MAX_CHARGES;
-                      const lockRule = GOLD_SHOP_DUAL_LOCKS[`${abilityId}_1x`];
+                      const fitsCapacity =
+                        currentStock + chosenPack.packSize <= ABILITY_MAX_CHARGES;
+                      const canAfford = goldWallet.balance >= chosenPack.goldPrice;
+                      const lockRule =
+                        GOLD_SHOP_DUAL_LOCKS[`${abilityId}_${chosenPack.packSize}x`] ??
+                        GOLD_SHOP_DUAL_LOCKS[`${abilityId}_1x`];
                       const lockEval = lockRule
                         ? evaluateShopPurchaseLock({
                             paymentCurrency: 'gold',
@@ -917,86 +1008,99 @@ export function GhostShopModal({
                       const disabled = isFull || !fitsCapacity;
                       const fxKey = `magic-${abilityId}`;
                       const fxActive = isPurchaseFxActive(fxKey);
+                      const accessibleItemName =
+                        abilityId === 'ability_gold_magnet'
+                          ? 'Altın Mıknatısı'
+                          : def.name;
+                      const hasPackDiscount =
+                        chosenPack.savingsPercent > 0 &&
+                        chosenPack.originalGoldPrice > chosenPack.goldPrice;
 
                       return (
                         <article
                           key={abilityId}
                           data-testid={`magic-item-card-${abilityId}`}
-                          className={`relative rounded-2xl border border-[#D6AE5A]/30 bg-gradient-to-b from-[#132931]/95 to-[#0D1E25]/95 p-3 flex flex-col justify-between gap-2.5 shadow-[0_6px_18px_rgba(0,0,0,0.3)] ${
+                          title={`${accessibleItemName} · ${def.description}`}
+                          className={`swamp-deal-card-gold relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
                             fxActive ? 'shop-purchase-success-card' : ''
                           }`}
                         >
                           {renderPurchaseSuccessBadge(fxKey)}
-                          <div className="flex items-start gap-2.5">
-                            <div
-                              className={`w-14 h-14 rounded-xl border border-[#E5BE67]/35 bg-[#0A181F] p-1.5 shrink-0 flex items-center justify-center ${
-                                fxActive ? 'shop-purchase-icon-shine' : ''
-                              }`}
+
+                          {/* Top Meta Strip: Stock & Unit Badge */}
+                          <div className="w-full flex items-center justify-between gap-1 min-h-[16px]">
+                            <span
+                              data-testid={`magic-stock-${abilityId}`}
+                              aria-label={`${accessibleItemName} stok: ${currentStock}`}
+                              className="font-mono-num text-[9px] sm:text-[10px] font-black px-1.5 py-[1px] rounded-md bg-[#122624]/95 border border-[#34D399]/55 text-[#A7F3D0] tabular-nums"
                             >
-                              <ShopItemArt itemId={abilityId} className="w-full h-full" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-1.5">
-                                <h4 className="text-xs sm:text-sm font-extrabold text-[#F8E7B9] truncate">
-                                  {abilityId === 'ability_gold_magnet'
-                                    ? 'Altın Mıknatısı Stoğu'
-                                    : def.name}
-                                </h4>
-                                <span
-                                  data-testid={`magic-stock-${abilityId}`}
-                                  className="font-mono-num text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-[#0B2A24] border border-[#34D399]/40 text-[#A7F3D0] shrink-0"
-                                >
-                                  Stok: {currentStock}
-                                </span>
-                              </div>
-                              <p className="mt-1 text-[11px] leading-snug text-[#B7D0C8]">
-                                {def.description}
-                              </p>
-                              <div className="mt-1.5 flex items-center gap-2 text-[10px] text-[#83A79E]">
-                                <span className="inline-flex items-center gap-0.5">
-                                  <Clock className="w-3 h-3" /> {cooldownSec}sn bekleme
-                                </span>
-                                <span>·</span>
-                                <span className="inline-flex items-center gap-0.5">
-                                  <Zap className="w-3 h-3" /> Bölüm başı {maxUses} kullanım
-                                </span>
-                              </div>
-                            </div>
+                              x{currentStock}
+                            </span>
+                            {hasPackDiscount ? (
+                              <span className="rounded-md border border-[#FDBA74]/80 bg-gradient-to-b from-[#F97316] to-[#B9380C] px-1 py-[1px] font-mono-num text-[8.5px] sm:text-[9.5px] font-black text-[#FFF7ED] tabular-nums">
+                                -%{chosenPack.savingsPercent}
+                              </span>
+                            ) : (
+                              <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-tight text-[#FDE68A]/85">
+                                {chosenPack.packSize}x
+                              </span>
+                            )}
                           </div>
 
-                          {/* Single-Unit Direct Purchase Button (No 2x/3x Pack Discounts) */}
+                          {/* Framed Square Icon Pedestal */}
+                          <div
+                            className={`w-12 h-12 sm:w-16 sm:h-16 rounded-xl border-2 border-[#C89A54]/85 bg-gradient-to-b from-[#2A2338] to-[#161220] p-1 sm:p-1.5 flex items-center justify-center shadow-[inset_0_2px_6px_rgba(0,0,0,0.65),0_4px_8px_rgba(0,0,0,0.35)] ${
+                              fxActive ? 'shop-purchase-icon-shine' : ''
+                            }`}
+                          >
+                            <ShopItemArt itemId={abilityId} className="w-full h-full" />
+                          </div>
+
+                          {/* Concise Item Title */}
+                          <h4 className="w-full text-center text-[10px] sm:text-[11.5px] font-extrabold text-[#FFF9E6] leading-tight line-clamp-2 min-h-[24px] sm:min-h-[28px] flex items-center justify-center px-0.5">
+                            {accessibleItemName}
+                          </h4>
+
+                          {/* Glossy Gold Action Button */}
                           <button
                             type="button"
-                            data-testid={`buy-pack-${abilityId}-1x`}
+                            data-testid={`buy-pack-${abilityId}-${chosenPack.packSize}x`}
+                            aria-label={`${accessibleItemName} (${chosenPack.packSize}x) satın al - ${formatNumber(chosenPack.goldPrice)} altın`}
                             disabled={disabled}
                             onClick={() => {
                               if (isDualLocked && lockEval?.reason) {
                                 showToast('warn', lockEval.reason);
                                 return;
                               }
-                              handleBuyMagicPack(abilityId, 1);
+                              handleBuyMagicPack(abilityId, chosenPack.packSize);
                             }}
-                            className={`w-full rounded-xl px-3 py-2 border text-xs font-extrabold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                            className={`w-full rounded-xl px-1.5 py-1.5 min-h-[32px] sm:min-h-[36px] text-[10.5px] sm:text-xs font-black transition cursor-pointer flex items-center justify-center gap-1 ${
                               disabled || isDualLocked
-                                ? 'bg-[#0D1A20] border-[#263C44] text-[#6B8580] cursor-not-allowed'
+                                ? 'bg-[#171E24] border border-[#32434C] text-[#7D9492] cursor-not-allowed'
                                 : canAfford
-                                ? 'bg-gradient-to-b from-[#1A3841] to-[#11262D] hover:from-[#224A56] hover:to-[#17343D] border-[#E5BE67]/55 text-[#FFF4D6] active:scale-[0.98]'
-                                : 'bg-[#172128] border-[#4A3B28] text-[#B9A78A] hover:border-[#8C6E3B]'
+                                ? 'swamp-theme-btn-gold'
+                                : 'border border-[#C8964C]/70 bg-gradient-to-b from-[#5F4526] to-[#3A2815] text-[#FFE8B3] opacity-90'
                             }`}
                           >
                             {isDualLocked && lockRule ? (
                               <>
-                                <Lock className="w-3.5 h-3.5 text-[#FBBF24]" />
-                                <span>Kilitli · Sv.{lockRule.requiredLevel}</span>
+                                <Lock className="w-3 h-3 text-[#FBBF24] shrink-0" />
+                                <span className="font-mono-num text-[10px]">Sv.{lockRule.requiredLevel}</span>
                               </>
                             ) : isFull ? (
-                              <span>Stok Dolu ({ABILITY_MAX_CHARGES}/{ABILITY_MAX_CHARGES})</span>
+                              <span className="text-[10.5px]">Dolu</span>
+                            ) : !fitsCapacity ? (
+                              <span className="text-[10px]">Sınır ({ABILITY_MAX_CHARGES})</span>
                             ) : (
                               <>
-                                <span>Satın Al</span>
-                                <ShopGoldCoinIcon className="w-3.5 h-3.5" />
-                                <span className="font-mono-num text-[#FDE68A]">
-                                  {formatNumber(singlePack.goldPrice)}
+                                {hasPackDiscount && (
+                                  <span className="hidden sm:inline font-mono-num text-[10px] font-bold line-through opacity-75 tabular-nums">
+                                    {formatNumber(chosenPack.originalGoldPrice)}
+                                  </span>
+                                )}
+                                <ShopGoldCoinIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span className="font-mono-num tabular-nums">
+                                  {formatNumber(chosenPack.goldPrice)}
                                 </span>
                               </>
                             )}
@@ -1007,178 +1111,222 @@ export function GhostShopModal({
                   </div>
                 </section>
 
-                {/* SECTION 2: SANDIKLAR (Merged directly under Sihirli Eşyalar) */}
-                <section data-testid="shop-panel-chests" className="space-y-3 pt-1 border-t border-[#D6AE5A]/20">
-                  <div className="flex items-center justify-between gap-2 px-1 pt-1">
-                    <h3 className="text-xs sm:text-sm font-extrabold text-[#F8E7B9]">
-                      Sandıklar
-                    </h3>
-                    <span className="text-[10px] font-bold text-[#9ABAB0]">
-                      Şeffaf ödül olasılıkları
-                    </span>
-                  </div>
-                  {/* Summary Bar */}
-                  <div className="rounded-2xl border border-[#D6AE5A]/30 bg-[#10242C]/90 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Package className="w-4 h-4 text-[#EED081] shrink-0" />
-                    <div className="text-xs">
-                      <span className="font-extrabold text-[#F8E7B9]">
-                        Toplam Sandığın: {totalOwnedShopChests}
-                      </span>
-                      <span className="ml-2 text-[11px] text-[#9ABAB0]">
-                        (Normal: {ownedNormalChests} · Altın: {ownedGoldChests} · Özel:{' '}
-                        {ownedSpecialChests} · Nadir: {ownedRareChests} · Haftalık:{' '}
-                        {ownedWeeklyChests})
-                      </span>
+                {/* SECTION 2: SANDIKLAR (3×3 Grid consistent with Items & Opportunities) */}
+                <section
+                  data-testid="shop-panel-chests"
+                  className="space-y-2.5 pt-3 border-t border-[#D6AE5A]/28"
+                >
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <div>
+                      <h3 className="font-display text-[13px] sm:text-[15px] font-black text-[#FFF2C2] leading-tight">
+                        Hazine Sandıkları
+                      </h3>
+                      <p className="text-[10px] font-semibold text-[#9EC7BE]">
+                        Altın ve kristal sandıkları · Oranlar için (i) dokun
+                      </p>
                     </div>
-                  </div>
-                  {totalOwnedShopChests > 3 && (
-                    <button
-                      type="button"
-                      data-testid="shop-open-all-chests-btn"
-                      disabled={chestActionLocked}
-                      onClick={handleOpenAllOwnedChests}
-                      className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#E5BE67] to-[#C89B3C] text-[#1A1308] text-xs font-extrabold shadow-[0_3px_12px_rgba(229,190,103,0.3)] hover:brightness-105 active:scale-95 transition cursor-pointer"
-                    >
-                      Tüm Sandıkları Aç ({totalOwnedShopChests})
-                    </button>
-                  )}
-                </div>
-
-                {/* Chest Cards Grid (Includes owned Normal Chests + all 4 Shop Chest Offers) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {ownedNormalChests > 0 && (() => {
-                    const normalDef = CHEST_DEFINITIONS.normal;
-                    const normalRates = getChestRates('normal');
-                    const normalRatesVisible = openRatesChest === 'normal';
-                    return (
-                      <article
-                        key="normal"
-                        data-testid="shop-chest-card-normal"
-                        className="relative rounded-2xl border border-[#D6AE5A]/35 bg-gradient-to-b from-[#132932]/95 to-[#0B1B22]/95 p-3 flex flex-col justify-between gap-2.5"
+                    {totalOwnedShopChests > 3 && (
+                      <button
+                        type="button"
+                        data-testid="shop-open-all-chests-btn"
+                        disabled={chestActionLocked}
+                        onClick={handleOpenAllOwnedChests}
+                        className="px-2.5 py-1.5 rounded-xl swamp-theme-btn-gold text-[10.5px] font-black cursor-pointer shrink-0"
                       >
-                        <div className="flex items-start gap-2.5">
-                          <div className="w-14 h-14 rounded-xl border border-[#E5BE67]/35 bg-[#09161C] p-1 shrink-0 flex items-center justify-center">
-                            <ShopChestArt chestType="gold" className="w-full h-full opacity-90" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-1.5">
-                              <h3 className="text-xs sm:text-sm font-extrabold text-[#F8E7B9] truncate">
-                                {normalDef.name}
-                              </h3>
-                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-[#142F38] border border-[#3B6B7A] text-[#BAE6FD] shrink-0">
-                                Oyun Ödülü
-                              </span>
-                            </div>
-                            <p className="mt-0.5 text-[11px] leading-snug text-[#B6D0C8]">
-                              {normalDef.subtitle}
-                            </p>
-                            <div className="mt-1.5 flex items-center justify-between gap-2">
-                              <span
-                                data-testid="shop-chest-owned-normal"
-                                className="font-mono-num text-[10px] font-bold text-[#9AC2B7]"
-                              >
-                                Sende: {ownedNormalChests} adet
-                              </span>
-                              <button
-                                type="button"
-                                data-testid="shop-chest-rates-toggle-normal"
-                                onClick={() =>
-                                  setOpenRatesChest(normalRatesVisible ? null : 'normal')
-                                }
-                                className="inline-flex items-center gap-1 text-[10px] font-bold text-[#EED081] hover:underline cursor-pointer"
-                              >
-                                <Info className="w-3 h-3" />
-                                {normalRatesVisible ? 'Oranları Gizle' : 'Açılış Oranları'}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
+                        Tümünü Aç ({totalOwnedShopChests})
+                      </button>
+                    )}
+                  </div>
 
-                        {normalRatesVisible && (
-                          <div
-                            data-testid="shop-chest-rates-normal"
-                            className="rounded-xl bg-[#08151B] border border-[#2C4E58] p-2 space-y-1"
-                          >
-                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#EED081]">
-                              Şeffaf Ödül Olasılıkları (%100)
-                            </p>
-                            {normalRates.map((row) => (
-                              <div
-                                key={row.label}
-                                className="flex items-center justify-between text-[10px] text-[#C8DDD6]"
-                              >
-                                <span>{row.label}</span>
-                                <span className="font-mono-num font-bold text-[#6EE7B7]">
-                                  %{row.chancePercent}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Full-width Readable Drop Rates Drawer (Opens cleanly when user taps any chest's Info icon) */}
+                  {openRatesChest && (() => {
+                    const activeRates = getChestRates(openRatesChest);
+                    const activeChestName =
+                      openRatesChest === 'normal'
+                        ? CHEST_DEFINITIONS.normal.name
+                        : SHOP_CHEST_OFFERS.find((o) => o.chestType === openRatesChest)?.name ??
+                          'Sandık';
+                    return (
+                      <div
+                        data-testid={`shop-chest-rates-${openRatesChest}`}
+                        className="rounded-xl border border-[#5EEAD4]/55 bg-[#0A2029]/96 p-2.5 space-y-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.45)]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-extrabold text-[#CCFBF1] flex items-center gap-1.5">
+                            <Info className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                            {activeChestName} — Açılış Oranları
+                          </span>
                           <button
                             type="button"
-                            data-testid="shop-open-chest-normal"
-                            disabled={chestActionLocked}
-                            onClick={() => handleOpenSingleChest('normal')}
-                            className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-b from-[#EED081] to-[#C29336] text-[#1A1308] text-xs font-extrabold hover:brightness-105 active:scale-95 transition cursor-pointer"
+                            aria-label="Oranları kapat"
+                            onClick={() => setOpenRatesChest(null)}
+                            className="w-6 h-6 rounded-lg bg-[#12303B] border border-[#5EEAD4]/40 text-[#CCFBF1] flex items-center justify-center cursor-pointer"
                           >
-                            Aç ({ownedNormalChests})
+                            <X className="w-3.5 h-3.5" />
                           </button>
-                          {ownedNormalChests > 3 && (
-                            <button
-                              type="button"
-                              data-testid="shop-open-all-chest-normal"
-                              disabled={chestActionLocked}
-                              onClick={() => handleOpenAllChestsOfType('normal')}
-                              className="flex-1 py-2 px-2.5 rounded-xl bg-gradient-to-b from-[#34D399] to-[#059669] text-[#04241B] text-xs font-extrabold hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap"
-                            >
-                              Tümünü Aç ({ownedNormalChests})
-                            </button>
-                          )}
                         </div>
-                      </article>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                          {activeRates.map((row) => (
+                            <div
+                              key={row.label}
+                              className="flex items-center justify-between gap-2 rounded-lg bg-[#07161D] border border-[#244956] px-2 py-1 text-[10.5px] text-[#D7ECE5]"
+                            >
+                              <span className="truncate font-semibold">{row.label}</span>
+                              <span className="font-mono-num font-black text-[#6EE7B7] shrink-0">
+                                %{row.chancePercent}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     );
                   })()}
 
-                  {SHOP_CHEST_OFFERS.map((offer) => {
-                    const owned = ownedChestCountForType(offer.chestType);
-                    const rates = getChestRates(offer.chestType);
-                    const ratesVisible = openRatesChest === offer.chestType;
-                    const isCrystal = offer.currency === 'crystal';
-                    const chestLockRule = !isCrystal ? GOLD_SHOP_DUAL_LOCKS[offer.id] : undefined;
-                    const chestLockEval = chestLockRule
-                      ? evaluateShopPurchaseLock({
-                          paymentCurrency: 'gold',
-                          requiredLevel: chestLockRule.requiredLevel,
-                          requiredDifficulty: chestLockRule.requiredDifficulty,
-                          playerMaxLevel,
-                          unlockedDifficulties,
-                        })
-                      : null;
-                    const chestLocked = Boolean(chestLockEval && !chestLockEval.allowed);
-                    const canAfford = isCrystal
-                      ? crystalWallet.balance >= offer.price
-                      : goldWallet.balance >= offer.price;
-                    const fxKey = `chest-${offer.chestType}`;
-                    const fxActive = isPurchaseFxActive(fxKey);
+                  {/* 3×3 Chest Cards Grid */}
+                  <div
+                    data-testid="chests-3x3-grid"
+                    className="grid grid-cols-3 gap-1.5 sm:gap-2.5"
+                  >
+                    {ownedNormalChests > 0 && (() => {
+                      const normalDef = CHEST_DEFINITIONS.normal;
+                      const normalRatesVisible = openRatesChest === 'normal';
+                      return (
+                        <article
+                          key="normal"
+                          data-testid="shop-chest-card-normal"
+                          title={normalDef.name}
+                          className="swamp-deal-card-gold relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2"
+                        >
+                          <div className="w-full flex items-center justify-between gap-1 min-h-[18px]">
+                            <span
+                              data-testid="shop-chest-owned-normal"
+                              className="font-mono-num text-[9px] sm:text-[10px] font-black px-1.5 py-[1px] rounded-md bg-[#0B2A24]/95 border border-[#34D399]/55 text-[#A7F3D0] tabular-nums"
+                            >
+                              x{ownedNormalChests}
+                            </span>
+                            <button
+                              type="button"
+                              data-testid="shop-chest-rates-toggle-normal"
+                              aria-label={`${normalDef.name} açılış oranları`}
+                              onClick={() =>
+                                setOpenRatesChest(normalRatesVisible ? null : 'normal')
+                              }
+                              className={`w-5 h-5 rounded-full border flex items-center justify-center transition cursor-pointer ${
+                                normalRatesVisible
+                                  ? 'bg-[#2DD4BF] border-[#CCFBF1] text-[#052329]'
+                                  : 'bg-[#12202A]/90 border-[#EED081]/55 text-[#FDE68A] hover:brightness-115'
+                              }`}
+                            >
+                              <Info className="w-3 h-3" />
+                            </button>
+                          </div>
 
-                    return (
-                      <article
-                        key={offer.chestType}
-                        data-testid={`shop-chest-card-${offer.chestType}`}
-                        className={`relative rounded-2xl border border-[#D6AE5A]/35 bg-gradient-to-b from-[#132932]/95 to-[#0B1B22]/95 p-3 flex flex-col justify-between gap-2.5 ${
-                          fxActive ? 'shop-purchase-success-card' : ''
-                        }`}
-                      >
-                        {renderPurchaseSuccessBadge(fxKey)}
-                        <div className="flex items-start gap-2.5">
+                          <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl border-2 border-[#C89A54]/85 bg-gradient-to-b from-[#2A2338] to-[#161220] p-1 flex items-center justify-center shadow-[inset_0_2px_6px_rgba(0,0,0,0.65)]">
+                            <ShopChestArt chestType="gold" className="w-full h-full opacity-95" />
+                          </div>
+
+                          <h4 className="w-full text-center text-[10px] sm:text-[11.5px] font-extrabold text-[#FFF9E6] leading-tight line-clamp-2 min-h-[24px] sm:min-h-[28px] flex items-center justify-center px-0.5">
+                            {normalDef.name}
+                          </h4>
+
+                          <div className="w-full space-y-1">
+                            <button
+                              type="button"
+                              data-testid="shop-open-chest-normal"
+                              disabled={chestActionLocked}
+                              onClick={() => handleOpenSingleChest('normal')}
+                              className="w-full py-1.5 px-1.5 min-h-[32px] sm:min-h-[36px] rounded-xl swamp-theme-btn-gold text-[10.5px] sm:text-xs font-black cursor-pointer"
+                            >
+                              Aç ({ownedNormalChests})
+                            </button>
+                            {ownedNormalChests > 3 && (
+                              <button
+                                type="button"
+                                data-testid="shop-open-all-chest-normal"
+                                disabled={chestActionLocked}
+                                onClick={() => handleOpenAllChestsOfType('normal')}
+                                className="w-full py-1 px-1.5 rounded-lg swamp-theme-btn-teal text-[9.5px] sm:text-[10.5px] font-black cursor-pointer"
+                              >
+                                Tümünü Aç
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })()}
+
+                    {SHOP_CHEST_OFFERS.map((offer) => {
+                      const owned = ownedChestCountForType(offer.chestType);
+                      const ratesVisible = openRatesChest === offer.chestType;
+                      const isCrystal = offer.currency === 'crystal';
+                      const chestLockRule = !isCrystal ? GOLD_SHOP_DUAL_LOCKS[offer.id] : undefined;
+                      const chestLockEval = chestLockRule
+                        ? evaluateShopPurchaseLock({
+                            paymentCurrency: 'gold',
+                            requiredLevel: chestLockRule.requiredLevel,
+                            requiredDifficulty: chestLockRule.requiredDifficulty,
+                            playerMaxLevel,
+                            unlockedDifficulties,
+                          })
+                        : null;
+                      const chestLocked = Boolean(chestLockEval && !chestLockEval.allowed);
+                      const canAfford = isCrystal
+                        ? crystalWallet.balance >= offer.price
+                        : goldWallet.balance >= offer.price;
+                      const fxKey = `chest-${offer.chestType}`;
+                      const fxActive = isPurchaseFxActive(fxKey);
+
+                      return (
+                        <article
+                          key={offer.chestType}
+                          data-testid={`shop-chest-card-${offer.chestType}`}
+                          title={`${offer.name} · ${offer.subtitle}`}
+                          className={`relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
+                            isCrystal ? 'swamp-deal-card-crystal' : 'swamp-deal-card-gold'
+                          } ${fxActive ? 'shop-purchase-success-card' : ''}`}
+                        >
+                          {renderPurchaseSuccessBadge(fxKey)}
+
+                          <div className="w-full flex items-center justify-between gap-1 min-h-[18px]">
+                            {owned > 0 ? (
+                              <span
+                                data-testid={`shop-chest-owned-${offer.chestType}`}
+                                className="font-mono-num text-[9px] sm:text-[10px] font-black px-1.5 py-[1px] rounded-md bg-[#0B2A24]/95 border border-[#34D399]/55 text-[#A7F3D0] tabular-nums"
+                              >
+                                x{owned}
+                              </span>
+                            ) : offer.badge ? (
+                              <span className="rounded-md bg-[#0D2E38]/95 border border-[#5EEAD4]/45 px-1 py-[1px] text-[8px] sm:text-[9px] font-black text-[#99F6E4] uppercase">
+                                {offer.badge}
+                              </span>
+                            ) : (
+                              <span className="text-[8px] sm:text-[9px] font-black text-[#FDE68A]/80 uppercase">
+                                {isCrystal ? 'KRİSTAL' : 'ALTIN'}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              data-testid={`shop-chest-rates-toggle-${offer.chestType}`}
+                              aria-label={`${offer.name} açılış oranları`}
+                              onClick={() =>
+                                setOpenRatesChest(ratesVisible ? null : offer.chestType)
+                              }
+                              className={`w-5 h-5 rounded-full border flex items-center justify-center transition cursor-pointer ${
+                                ratesVisible
+                                  ? 'bg-[#2DD4BF] border-[#CCFBF1] text-[#052329]'
+                                  : 'bg-[#12202A]/90 border-[#EED081]/55 text-[#FDE68A] hover:brightness-115'
+                              }`}
+                            >
+                              <Info className="w-3 h-3" />
+                            </button>
+                          </div>
+
                           <div
-                            className={`w-14 h-14 rounded-xl border border-[#E5BE67]/35 bg-[#09161C] p-1 shrink-0 flex items-center justify-center ${
-                              fxActive ? 'shop-purchase-icon-shine' : ''
-                            }`}
+                            className={`w-12 h-12 sm:w-16 sm:h-16 rounded-xl border-2 p-1 flex items-center justify-center shadow-[inset_0_2px_6px_rgba(0,0,0,0.65),0_4px_8px_rgba(0,0,0,0.35)] ${
+                              isCrystal
+                                ? 'border-[#5EEAD4]/65 bg-gradient-to-b from-[#173642] to-[#0E222B]'
+                                : 'border-[#C89A54]/85 bg-gradient-to-b from-[#2A2338] to-[#161220]'
+                            } ${fxActive ? 'shop-purchase-icon-shine' : ''}`}
                           >
                             <ShopChestArt
                               chestType={
@@ -1187,79 +1335,16 @@ export function GhostShopModal({
                               className="w-full h-full"
                             />
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-1.5">
-                              <h3 className="text-xs sm:text-sm font-extrabold text-[#F8E7B9] truncate">
-                                {offer.name}
-                              </h3>
-                              {offer.badge && (
-                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-[#0C332B] border border-[#34D399]/45 text-[#6EE7B7] shrink-0">
-                                  {offer.badge}
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-0.5 text-[11px] leading-snug text-[#B6D0C8]">
-                              {offer.subtitle}
-                            </p>
-                            <div className="mt-1.5 flex items-center justify-between gap-2">
-                              <span
-                                data-testid={`shop-chest-owned-${offer.chestType}`}
-                                className="font-mono-num text-[10px] font-bold text-[#9AC2B7]"
-                              >
-                                Sende: {owned} adet
-                              </span>
-                              <button
-                                type="button"
-                                data-testid={`shop-chest-rates-toggle-${offer.chestType}`}
-                                onClick={() =>
-                                  setOpenRatesChest(ratesVisible ? null : offer.chestType)
-                                }
-                                className="inline-flex items-center gap-1 text-[10px] font-bold text-[#EED081] hover:underline cursor-pointer"
-                              >
-                                <Info className="w-3 h-3" />
-                                {ratesVisible ? 'Oranları Gizle' : 'Açılış Oranları'}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
 
-                        {/* Transparent Drop Rates Table (Visible Before Opening) */}
-                        {ratesVisible && (
-                          <div
-                            data-testid={`shop-chest-rates-${offer.chestType}`}
-                            className="rounded-xl bg-[#08151B] border border-[#2C4E58] p-2 space-y-1"
-                          >
-                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#EED081]">
-                              Şeffaf Ödül Olasılıkları (%100)
-                            </p>
-                            {rates.map((row) => (
-                              <div
-                                key={row.label}
-                                className="flex items-center justify-between text-[10px] text-[#C8DDD6]"
-                              >
-                                <span>{row.label}</span>
-                                <span className="font-mono-num font-bold text-[#6EE7B7]">
-                                  %{row.chancePercent}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
+                          <h4 className="w-full text-center text-[10px] sm:text-[11.5px] font-extrabold text-[#FFF9E6] leading-tight line-clamp-2 min-h-[24px] sm:min-h-[28px] flex items-center justify-center px-0.5">
+                            {offer.name}
+                          </h4>
 
-                        <div className="space-y-1.5">
-                          {chestLocked && chestLockEval?.reason && (
-                            <p
-                              data-testid={`shop-chest-lock-${offer.chestType}`}
-                              className="text-[10px] font-bold text-[#FDE68A] inline-flex items-center gap-1"
-                            >
-                              <Lock className="w-3 h-3 shrink-0" />
-                              <span>{chestLockEval.reason}</span>
-                            </p>
-                          )}
-                          <div className="flex items-center gap-1.5">
+                          <div className="w-full space-y-1">
                             <button
                               type="button"
                               data-testid={`shop-buy-chest-${offer.chestType}`}
+                              aria-label={`${offer.name} satın al - ${formatNumber(offer.price)} ${isCrystal ? 'kristal' : 'altın'}`}
                               onClick={() => {
                                 if (chestLocked) {
                                   showToast(
@@ -1271,106 +1356,116 @@ export function GhostShopModal({
                                 }
                                 handleBuyChest(offer);
                               }}
-                              className={`flex-1 py-2 px-2.5 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.98] ${
+                              className={`w-full py-1.5 px-1.5 min-h-[32px] sm:min-h-[36px] rounded-xl text-[10.5px] sm:text-xs font-black flex items-center justify-center gap-1 transition cursor-pointer ${
                                 chestLocked
-                                  ? 'bg-[#122026] border-[#2C424B] text-[#7D9793]'
+                                  ? 'bg-[#122026] border border-[#2C424B] text-[#7D9793]'
                                   : canAfford
                                   ? isCrystal
-                                    ? 'bg-gradient-to-b from-[#0E4A3B] to-[#08342A] border-[#34D399]/65 text-[#ECFDF5] hover:brightness-110'
-                                    : 'bg-gradient-to-b from-[#2A3927] to-[#1A291C] border-[#E5BE67]/60 text-[#FEF3C7] hover:brightness-110'
-                                  : 'bg-[#142027] border-[#3B4B52] text-[#8DA3A0]'
+                                    ? 'swamp-theme-btn-teal'
+                                    : 'swamp-theme-btn-gold'
+                                  : isCrystal
+                                  ? 'border border-[#4FC4BD]/65 bg-gradient-to-b from-[#1B4A52] to-[#113038] text-[#CCFBF1] opacity-90'
+                                  : 'border border-[#C8964C]/70 bg-gradient-to-b from-[#5F4526] to-[#3A2815] text-[#FFE8B3] opacity-90'
                               }`}
                             >
                               {chestLocked ? (
                                 <>
-                                  <Lock className="w-3.5 h-3.5" />
-                                  <span>Kilitli</span>
+                                  <Lock className="w-3 h-3 shrink-0" />
+                                  <span className="font-mono-num text-[10px]">
+                                    {chestLockRule ? `Sv.${chestLockRule.requiredLevel}` : 'Kilitli'}
+                                  </span>
                                 </>
                               ) : (
                                 <>
-                                  <span>Satın Al</span>
                                   {isCrystal ? (
-                                    <SwampCrystalIcon className="w-3.5 h-3.5" />
+                                    <SwampCrystalIcon className="w-3.5 h-3.5 shrink-0" />
                                   ) : (
-                                    <ShopGoldCoinIcon className="w-3.5 h-3.5" />
+                                    <ShopGoldCoinIcon className="w-3.5 h-3.5 shrink-0" />
                                   )}
-                                  <span className="font-mono-num">{formatNumber(offer.price)}</span>
+                                  <span className="font-mono-num tabular-nums">{formatNumber(offer.price)}</span>
                                 </>
                               )}
                             </button>
 
                             {owned > 0 && (
-                              <button
-                                type="button"
-                                data-testid={`shop-open-chest-${offer.chestType}`}
-                                disabled={chestActionLocked}
-                                onClick={() => handleOpenSingleChest(offer.chestType)}
-                                className="px-3 py-2 rounded-xl bg-gradient-to-b from-[#EED081] to-[#C29336] text-[#1A1308] text-xs font-extrabold hover:brightness-105 active:scale-95 transition cursor-pointer shrink-0"
-                              >
-                                Aç ({owned})
-                              </button>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  data-testid={`shop-open-chest-${offer.chestType}`}
+                                  disabled={chestActionLocked}
+                                  onClick={() => handleOpenSingleChest(offer.chestType)}
+                                  className="flex-1 py-1 px-1.5 rounded-lg bg-gradient-to-b from-[#FFE268] to-[#C87A10] border border-[#592D07] text-[#241003] text-[9.5px] sm:text-[10.5px] font-black hover:brightness-105 active:scale-95 transition cursor-pointer"
+                                >
+                                  Aç ({owned})
+                                </button>
+                                {owned > 3 && (
+                                  <button
+                                    type="button"
+                                    data-testid={`shop-open-all-chest-${offer.chestType}`}
+                                    disabled={chestActionLocked}
+                                    onClick={() => handleOpenAllChestsOfType(offer.chestType)}
+                                    className="px-1.5 py-1 rounded-lg bg-gradient-to-b from-[#34D399] to-[#059669] text-[#04241B] text-[9.5px] sm:text-[10.5px] font-black hover:brightness-105 active:scale-95 transition cursor-pointer"
+                                  >
+                                    Tümü
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
-
-                          {owned > 3 && (
-                            <button
-                              type="button"
-                              data-testid={`shop-open-all-chest-${offer.chestType}`}
-                              disabled={chestActionLocked}
-                              onClick={() => handleOpenAllChestsOfType(offer.chestType)}
-                              className="w-full py-1.5 px-3 rounded-xl bg-gradient-to-b from-[#34D399] to-[#059669] text-[#04241B] text-xs font-extrabold shadow-[0_3px_10px_rgba(16,185,129,0.28)] hover:brightness-105 active:scale-[0.98] transition cursor-pointer"
-                            >
-                              Tümünü Aç ({owned})
-                            </button>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
+                        </article>
+                      );
+                    })}
+                  </div>
                 </section>
               </div>
             )}
 
             {/* ============================================================
-                TAB 3: GÜNLÜK FIRSATLAR (Strictly Separate From Daily Login!)
+                TAB 3: FIRSATLAR (Reference-Matched 3×3 Grid Layout)
                ============================================================ */}
-            {activeTab === 'daily_deals' && (
-              <div data-testid="shop-panel-daily-deals" className="space-y-3">
-                <div className="rounded-2xl border border-[#D6AE5A]/30 bg-[#10242C]/90 px-3 py-2.5 flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs sm:text-sm font-extrabold text-[#F8E7B9]">
-                      Günün Bataklık Fırsatları
-                    </h3>
-                    <p className="text-[11px] text-[#9ABAB0]">
-                      Günlük giriş ödüllerinden bağımsızdır · Her gün 00:00 UTC yenilenir.
-                    </p>
-                  </div>
-                  <div
-                    data-testid="daily-deals-countdown"
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#09181F] border border-[#34D399]/35 font-mono-num text-[11px] font-bold text-[#A7F3D0] shrink-0"
-                  >
-                    <Clock className="w-3.5 h-3.5 text-[#34D399]" />
-                    {formatCountdown(Math.max(0, dailyDeals.nextResetMs - trustedNowMs))}
-                  </div>
-                </div>
+            {activeTab === 'daily_deals' && (() => {
+              const timedSpecialOffers = specialOffers.filter((o) => o.endsAtMs !== null);
+              const collectorOffers = specialOffers.filter((o) => o.endsAtMs === null);
 
-                {/* MIXED DAILY DEALS (Single-Unit Gold & Crystal Daily Discounts — No 2x/3x Multi-Buy) */}
-                {dailyDeals.mixedOffers.length > 0 && onPurchaseDailyMixedDeal && (
-                  <section
-                    data-testid="daily-mixed-deals-section"
-                    className="space-y-2"
-                  >
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-[11px] font-extrabold text-[#F8E7B9]">
-                        Karışık Altın &amp; Kristal Fırsatları
-                      </span>
-                      <span className="text-[10px] font-bold text-[#6EE7B7]">
-                        Tekli Günlük İndirim
-                      </span>
+              return (
+                <div data-testid="shop-panel-daily-deals" className="space-y-3">
+                  {/* Reference Banner: Günün Bataklık Fırsatları + Glowing Turquoise Countdown */}
+                  <div className="relative rounded-2xl border-2 border-[#B98644]/85 bg-gradient-to-b from-[#233249]/96 via-[#19283B]/98 to-[#122030]/98 px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-[0_6px_16px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,232,174,0.28)]">
+                    <div className="min-w-0">
+                      <h3 className="font-display text-[13.5px] sm:text-[15.5px] font-black text-[#FFF2C2] leading-tight">
+                        Günün Bataklık Fırsatları
+                      </h3>
+                      <p className="mt-0.5 text-[10px] sm:text-[11px] font-medium text-[#C5DDD7] leading-snug">
+                        Günlük giriş ödüllerinden bağımsızdır • Her gün 00:00 UTC yenilenir.
+                      </p>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {dailyDeals.mixedOffers.map((offer) => {
+                    <div
+                      data-testid="daily-deals-countdown"
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gradient-to-b from-[#0E3F43] to-[#09292E] border-2 border-[#4EE8D8] font-mono-num text-[11px] sm:text-[12.5px] font-black text-[#D4FFF9] shadow-[0_0_12px_rgba(45,212,191,0.32)] shrink-0 tabular-nums"
+                    >
+                      <Clock className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                      <span>{formatCountdown(Math.max(0, dailyDeals.nextResetMs - trustedNowMs))}</span>
+                    </div>
+                  </div>
+
+                  {/* Reference Sub-header Row */}
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <span className="text-[11.5px] sm:text-[13px] font-black text-[#FDE68A] tracking-tight">
+                      Karışık Altın &amp; Kristal Fırsatları
+                    </span>
+                    <span className="text-[10.5px] sm:text-[11.5px] font-extrabold text-[#5EEAD4]">
+                      Tekli Günlük İndirim
+                    </span>
+                  </div>
+
+                  {/* UNIFIED 3×3 OPPORTUNITIES GRID (9 Symmetrical Cards: 3 Mixed + 3 Daily Slots + 3 Weekly Offers) */}
+                  <section
+                    data-testid="opportunities-3x3-grid"
+                    className="grid grid-cols-3 gap-1.5 sm:gap-2.5"
+                  >
+                    {/* ROW 1: 3 MIXED DAILY DEALS (Crystal + Gold Reference Cards) */}
+                    {onPurchaseDailyMixedDeal &&
+                      dailyDeals.mixedOffers.map((offer) => {
                         const isGold = offer.currency === 'gold';
                         const pricing = offer.pricingByQty[1];
                         const soldOut = offer.remainingToday <= 0;
@@ -1384,54 +1479,60 @@ export function GhostShopModal({
                           <article
                             key={offer.id}
                             data-testid={`daily-mixed-deal-card-${offer.id}`}
-                            className={`relative rounded-2xl border p-3 flex flex-col justify-between gap-2.5 ${
-                              isGold
-                                ? 'border-[#E5BE67]/50 bg-gradient-to-b from-[#252315]/95 to-[#161812]/95'
-                                : 'border-[#38BDF8]/45 bg-gradient-to-b from-[#10293B]/95 to-[#0B1A28]/95'
+                            data-deal-currency={offer.currency}
+                            title={`${offer.title} · ${offer.description}`}
+                            className={`relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
+                              isGold ? 'swamp-deal-card-gold' : 'swamp-deal-card-crystal'
                             } ${fxActive ? 'shop-purchase-success-card' : ''}`}
                           >
                             {renderPurchaseSuccessBadge(fxKey)}
-                            <div>
-                              <div className="flex items-center justify-between gap-1">
-                                <span
-                                  className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase ${
-                                    isGold ? 'text-[#FDE68A]' : 'text-[#7DD3FC]'
-                                  }`}
-                                >
-                                  {isGold ? (
-                                    <ShopGoldCoinIcon className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <SwampCrystalIcon className="w-3.5 h-3.5" />
-                                  )}
-                                  {isGold ? 'Altın Fırsatı' : 'Kristal Fırsatı'}
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded bg-[#7C2D12] text-[#FDE68A] text-[10px] font-black">
-                                  -%{pricing.effectiveCombinedDiscountPercent}
-                                </span>
-                              </div>
 
-                              <div className="mt-2 flex items-center gap-2">
-                                <div className="w-10 h-10 rounded-lg bg-[#0D1A1F] border border-[#D6AE5A]/30 p-1 shrink-0 flex items-center justify-center">
-                                  {offer.rewardKind === 'rare_item_chest' ? (
-                                    <ShopChestArt chestType="rare_item" className="w-full h-full" />
-                                  ) : offer.abilityId ? (
-                                    <ShopItemArt itemId={offer.abilityId} className="w-full h-full" />
-                                  ) : null}
-                                </div>
-                                <div className="min-w-0">
-                                  <h4 className="text-xs font-extrabold text-[#FEF3C7] leading-tight truncate">
-                                    {offer.title}
-                                  </h4>
-                                  <p className="mt-0.5 text-[10px] text-[#9ABAB0] leading-snug line-clamp-2">
-                                    {offer.description}
-                                  </p>
-                                </div>
-                              </div>
+                            {/* Top Label + Orange Discount Pill */}
+                            <div className="w-full flex items-center justify-between gap-0.5 min-h-[16px]">
+                              <span
+                                className={`inline-flex items-center gap-0.5 text-[6.5px] sm:text-[9px] font-black uppercase tracking-[-0.02em] sm:tracking-tight whitespace-nowrap ${
+                                  isGold ? 'text-[#FDE68A]' : 'text-[#7AF2E8]'
+                                }`}
+                              >
+                                {isGold ? (
+                                  <ShopGoldCoinIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                                ) : (
+                                  <SwampCrystalIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                                )}
+                                <span>
+                                  {isGold ? 'ALTIN FIRSATI' : 'KRİSTAL FIRSATI'}
+                                </span>
+                              </span>
+                              <span className="rounded-md border border-[#FDBA74]/85 bg-gradient-to-b from-[#F97316] to-[#B9380C] px-1 py-[1px] font-mono-num text-[8px] sm:text-[9.5px] font-black text-[#FFF7ED] shadow-[0_2px_5px_rgba(0,0,0,0.45)] shrink-0 tabular-nums">
+                                -%{pricing.effectiveCombinedDiscountPercent}
+                              </span>
                             </div>
 
+                            {/* Framed Square Art */}
+                            <div
+                              className={`w-12 h-12 sm:w-16 sm:h-16 rounded-xl border-2 p-1 sm:p-1.5 flex items-center justify-center shadow-[inset_0_2px_6px_rgba(0,0,0,0.65),0_4px_8px_rgba(0,0,0,0.35)] ${
+                                isGold
+                                  ? 'border-[#C89A54]/85 bg-gradient-to-b from-[#2A2338] to-[#171321]'
+                                  : 'border-[#5EEAD4]/65 bg-gradient-to-b from-[#173642] to-[#0E222B]'
+                              }`}
+                            >
+                              {offer.rewardKind === 'rare_item_chest' ? (
+                                <ShopChestArt chestType="rare_item" className="w-full h-full" />
+                              ) : offer.abilityId ? (
+                                <ShopItemArt itemId={offer.abilityId} className="w-full h-full" />
+                              ) : null}
+                            </div>
+
+                            {/* Title */}
+                            <h4 className="w-full text-center text-[10px] sm:text-[11.5px] font-extrabold text-[#FFF9E6] leading-tight line-clamp-2 min-h-[24px] sm:min-h-[28px] flex items-center justify-center px-0.5">
+                              {offer.title}
+                            </h4>
+
+                            {/* Glossy Reference CTA Button with Strikethrough Original Price */}
                             <button
                               type="button"
                               data-testid={`buy-daily-mixed-${offer.id}`}
+                              aria-label={`${offer.title} - ${formatNumber(pricing.finalTotalPrice)} ${isGold ? 'altın' : 'kristal'}`}
                               disabled={soldOut}
                               onClick={() => {
                                 runDirectPurchase(() => {
@@ -1442,31 +1543,33 @@ export function GhostShopModal({
                                   }
                                 });
                               }}
-                              className={`w-full py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                              className={`w-full min-h-[32px] sm:min-h-[36px] py-1.5 px-1 rounded-xl text-[10.5px] sm:text-xs font-black flex items-center justify-center gap-0.5 sm:gap-1 transition cursor-pointer ${
                                 soldOut
-                                  ? 'bg-[#172024] border border-[#2D3F46] text-[#6E8683] cursor-not-allowed'
+                                  ? 'bg-[#172026] border border-[#31444E] text-[#7D9492] cursor-not-allowed'
+                                  : isGold
+                                  ? canAfford
+                                    ? 'swamp-theme-btn-gold'
+                                    : 'border border-[#C8964C]/70 bg-gradient-to-b from-[#5F4526] to-[#3A2815] text-[#FFE8B3] opacity-90'
                                   : canAfford
-                                  ? isGold
-                                    ? 'bg-gradient-to-b from-[#EED081] to-[#C29336] text-[#1A1308] hover:brightness-105 active:scale-95'
-                                    : 'bg-gradient-to-b from-[#10B981] to-[#047857] text-[#ECFDF5] hover:brightness-110 active:scale-95'
-                                  : 'bg-[#19262C] border border-[#3E4F55] text-[#9EB2AE]'
+                                  ? 'swamp-theme-btn-teal'
+                                  : 'border border-[#4FC4BD]/65 bg-gradient-to-b from-[#1B4A52] to-[#113038] text-[#CCFBF1] opacity-90'
                               }`}
                             >
                               {soldOut ? (
-                                'Bugün Alındı ✓'
+                                <span>Alındı ✓</span>
                               ) : (
                                 <>
                                   {pricing.originalTotalPrice > pricing.finalTotalPrice && (
-                                    <span className="font-mono-num text-[10px] line-through opacity-75">
+                                    <span className="font-mono-num text-[9px] sm:text-[10.5px] font-bold line-through opacity-75 tabular-nums">
                                       {formatNumber(pricing.originalTotalPrice)}
                                     </span>
                                   )}
                                   {isGold ? (
-                                    <ShopGoldCoinIcon className="w-3.5 h-3.5" />
+                                    <ShopGoldCoinIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                                   ) : (
-                                    <SwampCrystalIcon className="w-3.5 h-3.5" />
+                                    <SwampCrystalIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                                   )}
-                                  <span className="font-mono-num">
+                                  <span className="font-mono-num text-[11px] sm:text-[13px] font-black tabular-nums">
                                     {formatNumber(pricing.finalTotalPrice)}
                                   </span>
                                 </>
@@ -1475,190 +1578,178 @@ export function GhostShopModal({
                           </article>
                         );
                       })}
-                    </div>
-                  </section>
-                )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {/* SLOT 1: GÜNÜN ÜCRETSİZ HEDİYESİ */}
-                  <article
-                    data-testid="daily-deal-free-gift"
-                    className={`relative rounded-2xl border border-[#34D399]/45 bg-gradient-to-b from-[#0E2F29]/95 to-[#091E1B]/95 p-3 flex flex-col justify-between gap-3 ${
-                      isPurchaseFxActive('daily-free') ? 'shop-purchase-success-card' : ''
-                    }`}
-                  >
-                    {renderPurchaseSuccessBadge('daily-free')}
-                    <div>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase text-[#6EE7B7]">
-                          <Gift className="w-3.5 h-3.5" /> Ücretsiz Hediye
-                        </span>
-                        <span className="text-[10px] font-bold text-[#A7F3D0]">1x / Gün</span>
-                      </div>
-                      <h4 className="mt-1.5 text-sm font-extrabold text-[#ECFDF5]">
-                        {dailyDeals.freeGift.title}
-                      </h4>
-                      <p className="mt-1 text-[11px] leading-snug text-[#B4DDD1]">
-                        {dailyDeals.freeGift.subtitle}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="claim-daily-free-gift-btn"
-                      disabled={dailyDeals.freeGift.claimed}
-                      onClick={() => {
-                        runDirectPurchase(() => {
-                          const res = onClaimDailyFreeGift();
-                          showToast(res.ok ? 'success' : 'info', res.message);
-                          if (res.ok) {
-                            triggerPurchaseSuccess('daily-free', 'Hediye Alındı!');
-                          }
-                        });
-                      }}
-                      className={`w-full py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-                        dailyDeals.freeGift.claimed
-                          ? 'bg-[#102624] border border-[#274B44] text-[#6B968B] cursor-not-allowed'
-                          : 'bg-gradient-to-b from-[#34D399] to-[#059669] text-[#04241B] shadow-[0_3px_12px_rgba(16,185,129,0.32)] hover:brightness-105 active:scale-95'
+                    {/* ROW 2: 3 DAILY SLOTS (Ücretsiz Hediye + Günün İndirimi + Kristal Fırsatı) */}
+                    {/* SLOT 1: ÜCRETSİZ HEDİYE */}
+                    <article
+                      data-testid="daily-deal-free-gift"
+                      title={dailyDeals.freeGift.title}
+                      className={`swamp-deal-card-crystal relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 !border-[#34D399]/80 ${
+                        isPurchaseFxActive('daily-free') ? 'shop-purchase-success-card' : ''
                       }`}
                     >
-                      {dailyDeals.freeGift.claimed ? 'Bugün Alındı ✓' : 'Ücretsiz Al'}
-                    </button>
-                  </article>
-
-                  {/* SLOT 2: GÜNÜN İNDİRİMİ (Direct 1-tap Gold purchase) */}
-                  <article
-                    data-testid="daily-deal-discount"
-                    className={`relative rounded-2xl border border-[#E5BE67]/45 bg-gradient-to-b from-[#252416]/95 to-[#171913]/95 p-3 flex flex-col justify-between gap-3 ${
-                      isPurchaseFxActive('daily-discount') ? 'shop-purchase-success-card' : ''
-                    }`}
-                  >
-                    {renderPurchaseSuccessBadge('daily-discount')}
-                    <div>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase text-[#FDE68A]">
-                          <Tag className="w-3.5 h-3.5" /> Günün İndirimi
+                      {renderPurchaseSuccessBadge('daily-free')}
+                      <div className="w-full flex items-center justify-between gap-1 min-h-[16px]">
+                        <span className="text-[7.5px] sm:text-[9px] font-black uppercase text-[#6EE7B7] truncate">
+                          GÜNLÜK HEDİYE
                         </span>
-                        <span className="px-1.5 py-0.5 rounded bg-[#7C2D12] text-[#FDE68A] text-[10px] font-black">
+                        <span className="rounded-md bg-[#0A382C] border border-[#34D399]/60 px-1 py-[1px] text-[8px] font-black text-[#A7F3D0]">
+                          0
+                        </span>
+                      </div>
+                      <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl bg-gradient-to-b from-[#103830] to-[#08211C] border-2 border-[#34D399]/65 flex items-center justify-center shadow-[inset_0_2px_6px_rgba(0,0,0,0.55)]">
+                        <Gift className="w-7 h-7 sm:w-9 sm:h-9 text-[#6EE7B7]" />
+                      </div>
+                      <h4 className="w-full text-center text-[10px] sm:text-[11.5px] font-extrabold text-[#ECFDF5] leading-tight line-clamp-2 min-h-[24px] sm:min-h-[28px] flex items-center justify-center px-0.5">
+                        {dailyDeals.freeGift.title}
+                      </h4>
+                      <button
+                        type="button"
+                        data-testid="claim-daily-free-gift-btn"
+                        aria-label={`${dailyDeals.freeGift.title} - Ücretsiz al`}
+                        disabled={dailyDeals.freeGift.claimed}
+                        onClick={() => {
+                          runDirectPurchase(() => {
+                            const res = onClaimDailyFreeGift();
+                            showToast(res.ok ? 'success' : 'info', res.message);
+                            if (res.ok) {
+                              triggerPurchaseSuccess('daily-free', 'Hediye Alındı!');
+                            }
+                          });
+                        }}
+                        className={`w-full min-h-[32px] sm:min-h-[36px] py-1.5 px-1.5 rounded-xl text-[10.5px] sm:text-xs font-black transition cursor-pointer ${
+                          dailyDeals.freeGift.claimed
+                            ? 'bg-[#102624] border border-[#274B44] text-[#6B968B] cursor-not-allowed'
+                            : 'swamp-theme-btn-teal'
+                        }`}
+                      >
+                        {dailyDeals.freeGift.claimed ? 'Alındı ✓' : 'Ücretsiz'}
+                      </button>
+                    </article>
+
+                    {/* SLOT 2: GÜNÜN İNDİRİMİ */}
+                    <article
+                      data-testid="daily-deal-discount"
+                      title={dailyDeals.discount.title}
+                      className={`swamp-deal-card-gold relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
+                        isPurchaseFxActive('daily-discount') ? 'shop-purchase-success-card' : ''
+                      }`}
+                    >
+                      {renderPurchaseSuccessBadge('daily-discount')}
+                      <div className="w-full flex items-center justify-between gap-0.5 min-h-[16px]">
+                        <span className="inline-flex items-center gap-0.5 text-[6.5px] sm:text-[9px] font-black uppercase tracking-[-0.02em] sm:tracking-tight text-[#FDE68A] whitespace-nowrap">
+                          <ShopGoldCoinIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                          <span>ALTIN FIRSATI</span>
+                        </span>
+                        <span className="rounded-md border border-[#FDBA74]/85 bg-gradient-to-b from-[#F97316] to-[#B9380C] px-1 py-[1px] font-mono-num text-[8px] sm:text-[9.5px] font-black text-[#FFF7ED] shrink-0">
                           -%{dailyDeals.discount.discountPercent}
                         </span>
                       </div>
-                      <div className="mt-2 flex items-center gap-2">
-                        <div
-                          className={`w-11 h-11 rounded-lg bg-[#0D1A1F] border border-[#E5BE67]/30 p-1 shrink-0 ${
-                            isPurchaseFxActive('daily-discount') ? 'shop-purchase-icon-shine' : ''
-                          }`}
-                        >
-                          <ShopItemArt
-                            itemId={dailyDeals.discount.abilityId}
-                            className="w-full h-full"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <h4 className="text-xs sm:text-sm font-extrabold text-[#FEF3C7] leading-tight">
-                            {dailyDeals.discount.title}
-                          </h4>
-                          <div className="mt-1 flex items-center gap-1.5 font-mono-num">
-                            <span className="text-[11px] line-through text-[#9A8B6F]">
+                      <div
+                        className={`w-12 h-12 sm:w-16 sm:h-16 rounded-xl bg-gradient-to-b from-[#2A2338] to-[#171321] border-2 border-[#C89A54]/85 p-1 sm:p-1.5 flex items-center justify-center shadow-[inset_0_2px_6px_rgba(0,0,0,0.65)] ${
+                          isPurchaseFxActive('daily-discount') ? 'shop-purchase-icon-shine' : ''
+                        }`}
+                      >
+                        <ShopItemArt
+                          itemId={dailyDeals.discount.abilityId}
+                          className="w-full h-full"
+                        />
+                      </div>
+                      <h4 className="w-full text-center text-[10px] sm:text-[11.5px] font-extrabold text-[#FFF9E6] leading-tight line-clamp-2 min-h-[24px] sm:min-h-[28px] flex items-center justify-center px-0.5">
+                        {dailyDeals.discount.title}
+                      </h4>
+                      <button
+                        type="button"
+                        data-testid="buy-daily-discount-btn"
+                        aria-label={`${dailyDeals.discount.title} - ${formatNumber(dailyDeals.discount.discountedGoldPrice)} altın`}
+                        disabled={dailyDeals.discount.claimed}
+                        onClick={() => {
+                          runDirectPurchase(() => {
+                            const res = onPurchaseDailyDiscount();
+                            showToast(res.ok ? 'success' : 'warn', res.message);
+                            if (res.ok) {
+                              triggerPurchaseSuccess('daily-discount', 'Satın Alındı!');
+                            }
+                          });
+                        }}
+                        className={`w-full min-h-[32px] sm:min-h-[36px] py-1.5 px-1 rounded-xl text-[10.5px] sm:text-xs font-black flex items-center justify-center gap-0.5 sm:gap-1 transition cursor-pointer ${
+                          dailyDeals.discount.claimed
+                            ? 'bg-[#1D1E19] border border-[#3E3C2F] text-[#7A7763] cursor-not-allowed'
+                            : 'swamp-theme-btn-gold'
+                        }`}
+                      >
+                        {dailyDeals.discount.claimed ? (
+                          'Alındı ✓'
+                        ) : (
+                          <>
+                            <span className="font-mono-num text-[9px] sm:text-[10px] font-bold line-through opacity-75 tabular-nums">
                               {formatNumber(dailyDeals.discount.originalGoldPrice)}
                             </span>
-                            <span className="inline-flex items-center gap-0.5 text-xs font-extrabold text-[#FDE68A]">
-                              <ShopGoldCoinIcon className="w-3.5 h-3.5" />
+                            <ShopGoldCoinIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                            <span className="font-mono-num tabular-nums">
                               {formatNumber(dailyDeals.discount.discountedGoldPrice)}
                             </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="buy-daily-discount-btn"
-                      disabled={dailyDeals.discount.claimed}
-                      onClick={() => {
-                        runDirectPurchase(() => {
-                          const res = onPurchaseDailyDiscount();
-                          showToast(res.ok ? 'success' : 'warn', res.message);
-                          if (res.ok) {
-                            triggerPurchaseSuccess('daily-discount', 'Satın Alındı!');
-                          }
-                        });
-                      }}
-                      className={`w-full py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-                        dailyDeals.discount.claimed
-                          ? 'bg-[#1D1E19] border border-[#3E3C2F] text-[#7A7763] cursor-not-allowed'
-                          : 'bg-gradient-to-b from-[#EED081] to-[#C29336] text-[#1A1308] hover:brightness-105 active:scale-95'
+                          </>
+                        )}
+                      </button>
+                    </article>
+
+                    {/* SLOT 3: GÜNÜN KRİSTAL FIRSATI */}
+                    <article
+                      data-testid="daily-deal-crystal"
+                      title={dailyDeals.crystalDeal.title}
+                      className={`swamp-deal-card-crystal relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
+                        isPurchaseFxActive('daily-crystal') ? 'shop-purchase-success-card' : ''
                       }`}
                     >
-                      {dailyDeals.discount.claimed ? 'Satın Alındı ✓' : 'İndirimli Al'}
-                    </button>
-                  </article>
-
-                  {/* SLOT 3: GÜNÜN ÖZEL FIRSATI (Direct 1-tap Crystal purchase) */}
-                  <article
-                    data-testid="daily-deal-crystal"
-                    className={`relative rounded-2xl border border-[#38BDF8]/45 bg-gradient-to-b from-[#10283B]/95 to-[#0B1A28]/95 p-3 flex flex-col justify-between gap-3 ${
-                      isPurchaseFxActive('daily-crystal') ? 'shop-purchase-success-card' : ''
-                    }`}
-                  >
-                    {renderPurchaseSuccessBadge('daily-crystal')}
-                    <div>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase text-[#7DD3FC]">
-                          <Flame className="w-3.5 h-3.5" /> Günün Özel Fırsatı
+                      {renderPurchaseSuccessBadge('daily-crystal')}
+                      <div className="w-full flex items-center justify-between gap-1 min-h-[16px]">
+                        <span className="inline-flex items-center gap-0.5 text-[7.5px] sm:text-[9px] font-black uppercase text-[#7AF2E8] truncate">
+                          <SwampCrystalIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                          <span className="truncate">KRİSTAL FIRSATI</span>
                         </span>
-                        <span className="text-[10px] font-bold text-[#6EE7B7]">Kristal</span>
                       </div>
-                      <h4 className="mt-1.5 text-sm font-extrabold text-[#E0F2FE]">
+                      <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl bg-gradient-to-b from-[#173642] to-[#0E222B] border-2 border-[#5EEAD4]/65 p-1 sm:p-1.5 flex items-center justify-center shadow-[inset_0_2px_6px_rgba(0,0,0,0.65)]">
+                        <ShopChestArt chestType="special" className="w-full h-full" />
+                      </div>
+                      <h4 className="w-full text-center text-[10px] sm:text-[11.5px] font-extrabold text-[#FFF9E6] leading-tight line-clamp-2 min-h-[24px] sm:min-h-[28px] flex items-center justify-center px-0.5">
                         {dailyDeals.crystalDeal.title}
                       </h4>
-                      <p className="mt-1 text-[11px] leading-snug text-[#B4D4E6]">
-                        {dailyDeals.crystalDeal.description}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="buy-daily-crystal-deal-btn"
-                      disabled={dailyDeals.crystalDeal.claimed}
-                      onClick={() => {
-                        runDirectPurchase(() => {
-                          const res = onPurchaseDailyCrystalDeal();
-                          showToast(res.ok ? 'success' : 'warn', res.message);
-                          if (res.ok) {
-                            triggerPurchaseSuccess('daily-crystal', 'Satın Alındı!');
-                          }
-                        });
-                      }}
-                      className={`w-full py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                        dailyDeals.crystalDeal.claimed
-                          ? 'bg-[#12202C] border border-[#2C4252] text-[#6E899E] cursor-not-allowed'
-                          : 'bg-gradient-to-b from-[#10B981] to-[#047857] text-[#ECFDF5] shadow-[0_3px_12px_rgba(16,185,129,0.28)] hover:brightness-110 active:scale-95'
-                      }`}
-                    >
-                      {dailyDeals.crystalDeal.claimed ? (
-                        'Bugün Alındı ✓'
-                      ) : (
-                        <>
-                          <SwampCrystalIcon className="w-3.5 h-3.5" />
-                          <span>{formatNumber(dailyDeals.crystalDeal.crystalPrice)} Kristal</span>
-                        </>
-                      )}
-                    </button>
-                  </article>
-                </div>
+                      <button
+                        type="button"
+                        data-testid="buy-daily-crystal-deal-btn"
+                        aria-label={`${dailyDeals.crystalDeal.title} - ${formatNumber(dailyDeals.crystalDeal.crystalPrice)} kristal`}
+                        disabled={dailyDeals.crystalDeal.claimed}
+                        onClick={() => {
+                          runDirectPurchase(() => {
+                            const res = onPurchaseDailyCrystalDeal();
+                            showToast(res.ok ? 'success' : 'warn', res.message);
+                            if (res.ok) {
+                              triggerPurchaseSuccess('daily-crystal', 'Satın Alındı!');
+                            }
+                          });
+                        }}
+                        className={`w-full min-h-[32px] sm:min-h-[36px] py-1.5 px-1 rounded-xl text-[10.5px] sm:text-xs font-black flex items-center justify-center gap-1 transition cursor-pointer ${
+                          dailyDeals.crystalDeal.claimed
+                            ? 'bg-[#12202C] border border-[#2C4252] text-[#6E899E] cursor-not-allowed'
+                            : 'swamp-theme-btn-teal'
+                        }`}
+                      >
+                        {dailyDeals.crystalDeal.claimed ? (
+                          'Alındı ✓'
+                        ) : (
+                          <>
+                            <SwampCrystalIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                            <span className="font-mono-num tabular-nums">
+                              {formatNumber(dailyDeals.crystalDeal.crystalPrice)}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </article>
 
-                {/* MOVED SPECIAL OFFER CATEGORIES: Haftalık Teklif, Nadir Paket, Özel Sandık, Koleksiyon */}
-                <section data-testid="daily-deals-special-offers-section" className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <div>
-                      <h3 className="text-xs sm:text-sm font-extrabold text-[#F8E7B9]">
-                        Haftalık &amp; Koleksiyon Fırsatları
-                      </h3>
-                      <p className="text-[10.5px] text-[#9ABAB0]">
-                        Haftalık Teklif, Nadir Paket, Özel Sandık ve Koleksiyon teklifleri tek yerde.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {specialOffers.map((offer) => {
+                    {/* ROW 3: 3 TIMED WEEKLY SPECIAL OFFERS (Completes Exact 3×3 Grid) */}
+                    {timedSpecialOffers.map((offer) => {
                       const activeCheck = isSpecialOfferActiveAt(offer, trustedNowMs);
                       const active = activeCheck.active;
                       const remainingMs =
@@ -1666,15 +1757,6 @@ export function GhostShopModal({
                       const ownedOneTime =
                         Boolean(offer.oneTimeOnly) &&
                         crystalWallet.ownedSpecialProductIds.includes(offer.id);
-                      const offerBadge =
-                        offer.category === 'weekly_offer'
-                          ? 'Haftalık Teklif'
-                          : offer.category === 'rare_pack'
-                          ? 'Nadir Paket'
-                          : offer.category === 'special_chest'
-                          ? 'Özel Sandık'
-                          : 'Koleksiyon';
-
                       const fxKey = `special-${offer.id}`;
                       const fxActive = isPurchaseFxActive(fxKey);
 
@@ -1682,68 +1764,134 @@ export function GhostShopModal({
                         <article
                           key={offer.id}
                           data-testid={`special-offer-card-${offer.id}`}
-                          className={`relative rounded-2xl border border-[#D6AE5A]/35 bg-gradient-to-b from-[#132932]/95 to-[#0B1A22]/95 p-3 flex flex-col justify-between gap-2.5 ${
+                          title={`${offer.name} · ${offer.description}`}
+                          className={`swamp-deal-card-crystal relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
                             fxActive ? 'shop-purchase-success-card' : ''
                           }`}
                         >
                           {renderPurchaseSuccessBadge(fxKey)}
-                          <div>
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2A2210] border border-[#E5BE67]/40 text-[9px] font-extrabold uppercase text-[#FDE68A]">
-                                <Crown className="w-3 h-3" /> {offerBadge}
+                          <div className="w-full flex items-center justify-between gap-1 min-h-[16px]">
+                            <span className="text-[7.5px] sm:text-[9px] font-black uppercase text-[#7AF2E8] truncate">
+                              HAFTALIK
+                            </span>
+                            {remainingMs !== null && active && (
+                              <span className="font-mono-num text-[8px] sm:text-[8.5px] font-bold px-1 py-[1px] rounded bg-[#082229]/95 border border-[#5EEAD4]/45 text-[#5EEAD4] tabular-nums shrink-0">
+                                {formatCountdown(remainingMs)}
                               </span>
-                              <span
-                                className={`inline-flex items-center gap-1 font-mono-num text-[10px] font-bold ${
-                                  active ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'
-                                }`}
-                              >
-                                <Clock className="w-3 h-3" />
-                                {!active
-                                  ? 'Süresi Doldu'
-                                  : remainingMs !== null
-                                  ? formatCountdown(remainingMs)
-                                  : 'Kalıcı'}
-                              </span>
-                            </div>
-                            <h4 className="mt-1.5 text-sm font-extrabold text-[#F8E7B9]">
-                              {offer.name}
-                            </h4>
-                            <p className="mt-0.5 text-[11px] leading-snug text-[#B4D0C8]">
-                              {offer.description}
-                            </p>
+                            )}
                           </div>
-
+                          <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl bg-gradient-to-b from-[#173642] to-[#0E222B] border-2 border-[#E5BE67]/55 p-1 sm:p-1.5 flex items-center justify-center shadow-[inset_0_2px_6px_rgba(0,0,0,0.65)]">
+                            {offer.category === 'special_chest' ? (
+                              <ShopChestArt chestType="special" className="w-full h-full" />
+                            ) : offer.category === 'rare_pack' ? (
+                              <ShopChestArt chestType="rare_item" className="w-full h-full" />
+                            ) : offer.category === 'weekly_offer' ? (
+                              <ShopChestArt chestType="weekly_special" className="w-full h-full" />
+                            ) : (
+                              <Crown className="w-7 h-7 text-[#FDE047]" />
+                            )}
+                          </div>
+                          <h4 className="w-full text-center text-[10px] sm:text-[11.5px] font-extrabold text-[#FFF9E6] leading-tight line-clamp-2 min-h-[24px] sm:min-h-[28px] flex items-center justify-center px-0.5">
+                            {offer.name}
+                          </h4>
                           <button
                             type="button"
                             data-testid={`buy-special-offer-${offer.id}`}
+                            aria-label={`${offer.name} - ${formatNumber(offer.crystalPrice)} kristal`}
                             disabled={!active || ownedOneTime}
                             onClick={() => handleSpecialOfferBuy(offer)}
-                            className={`w-full py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                            className={`w-full min-h-[32px] sm:min-h-[36px] py-1.5 px-1.5 rounded-xl text-[10.5px] sm:text-xs font-black flex items-center justify-center gap-1 transition cursor-pointer ${
                               ownedOneTime
                                 ? 'bg-[#102624] border border-[#274B44] text-[#6B968B] cursor-not-allowed'
                                 : !active
                                 ? 'bg-[#1D1B1F] border border-[#3B333D] text-[#7D7580] cursor-not-allowed'
-                                : 'bg-gradient-to-b from-[#10B981] to-[#047857] text-[#ECFDF5] hover:brightness-110 active:scale-95'
+                                : 'swamp-theme-btn-teal'
                             }`}
                           >
                             {ownedOneTime ? (
-                              'Sahipsin ✓'
+                              'Alındı ✓'
                             ) : !active ? (
-                              'Teklif Sona Erdi'
+                              'Bitti'
                             ) : (
                               <>
-                                <SwampCrystalIcon className="w-3.5 h-3.5" />
-                                <span>{formatNumber(offer.crystalPrice)}</span>
+                                <SwampCrystalIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                                <span className="font-mono-num tabular-nums">
+                                  {formatNumber(offer.crystalPrice)}
+                                </span>
                               </>
                             )}
                           </button>
                         </article>
                       );
                     })}
-                  </div>
-                </section>
-              </div>
-            )}
+                  </section>
+
+                  {/* COLLECTOR SEAL FOOTER BANNER (Preserves permanent collector item without breaking 3×3 symmetry) */}
+                  {collectorOffers.length > 0 && (
+                    <section data-testid="daily-deals-special-offers-section" className="space-y-2">
+                      {collectorOffers.map((offer) => {
+                        const ownedOneTime =
+                          Boolean(offer.oneTimeOnly) &&
+                          crystalWallet.ownedSpecialProductIds.includes(offer.id);
+                        const fxKey = `special-${offer.id}`;
+                        const fxActive = isPurchaseFxActive(fxKey);
+
+                        return (
+                          <article
+                            key={offer.id}
+                            data-testid={`special-offer-card-${offer.id}`}
+                            className={`swamp-deal-card-gold relative rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2.5 ${
+                              fxActive ? 'shop-purchase-success-card' : ''
+                            }`}
+                          >
+                            {renderPurchaseSuccessBadge(fxKey)}
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-11 h-11 rounded-xl border-2 border-[#E5BE67]/75 bg-gradient-to-b from-[#2A2338] to-[#161220] flex items-center justify-center shrink-0">
+                                <Crown className="w-6 h-6 text-[#FDE047]" />
+                              </div>
+                              <div className="min-w-0">
+                                <span className="inline-block rounded bg-[#3B260A] border border-[#E5BE67]/50 px-1.5 py-[1px] text-[8px] font-black text-[#FDE68A] uppercase tracking-wide">
+                                  Koleksiyon
+                                </span>
+                                <h4 className="mt-0.5 text-xs sm:text-[13px] font-extrabold text-[#FFF9E6] leading-tight">
+                                  {offer.name}
+                                </h4>
+                                <p className="mt-0.5 text-[10px] sm:text-[11px] text-[#DECBA5] line-clamp-1">
+                                  {offer.description}
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              data-testid={`buy-special-offer-${offer.id}`}
+                              aria-label={`${offer.name} - ${formatNumber(offer.crystalPrice)} kristal`}
+                              disabled={ownedOneTime}
+                              onClick={() => handleSpecialOfferBuy(offer)}
+                              className={`shrink-0 min-w-[84px] min-h-[34px] py-1.5 px-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 transition cursor-pointer ${
+                                ownedOneTime
+                                  ? 'bg-[#102624] border border-[#274B44] text-[#6B968B] cursor-not-allowed'
+                                  : 'swamp-theme-btn-teal'
+                              }`}
+                            >
+                              {ownedOneTime ? (
+                                'Alındı ✓'
+                              ) : (
+                                <>
+                                  <SwampCrystalIcon className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="font-mono-num tabular-nums">
+                                    {formatNumber(offer.crystalPrice)}
+                                  </span>
+                                </>
+                              )}
+                            </button>
+                          </article>
+                        );
+                      })}
+                    </section>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* ============================================================
                 TAB 4: KRİSTAL MAĞAZASI (4 Real-Money Packs + Free Weekly Quests)
@@ -2001,1028 +2149,558 @@ export function GhostShopModal({
             )}
 
             {/* ============================================================
-                TAB 5: ÖZEL ÜRÜNLER (Kalıcı +1 Can + Timed Offers + Preserved Helpers)
+                TAB 1: ÖZEL HAYALETLER (Clean 4×4 Grid Layout + Compact +1 Can Strip)
                ============================================================ */}
-            {activeTab === 'special_offers' && (
-              <div data-testid="shop-panel-special-offers" className="space-y-3">
-                {/* FEATURED PERMANENT +1 CAN PAKETİ (Real-Money Non-Consumable Upgrade) */}
-                <section
-                  data-testid="permanent-extra-life-card"
-                  className={`relative rounded-2xl border-2 border-[#E5BE67]/65 bg-gradient-to-br from-[#2B141D]/95 via-[#181B24]/95 to-[#0D1E25]/95 p-3.5 shadow-[0_10px_28px_rgba(239,68,68,0.16)] ${
-                    isPurchaseFxActive('perm-life') ? 'shop-purchase-success-card' : ''
-                  }`}
-                >
-                  {renderPurchaseSuccessBadge('perm-life')}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <div
-                        className={`w-16 h-16 rounded-2xl border border-[#FB7185]/45 bg-[#1B0D14] p-1 shrink-0 flex items-center justify-center ${
-                          isPurchaseFxActive('perm-life') ? 'shop-purchase-icon-shine' : ''
-                        }`}
-                      >
-                        <PermanentExtraLifeArt className="w-full h-full" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="px-2 py-0.5 rounded-md bg-gradient-to-r from-[#EF4444] to-[#B91C1C] text-[#FFF1F2] text-[10px] font-black uppercase tracking-wider">
-                            Kalıcı Yükseltme
-                          </span>
-                          <span className="text-[10px] font-bold text-[#FDE68A]">
-                            Google Play
-                          </span>
-                        </div>
-                        <h3 className="mt-1 text-sm sm:text-base font-extrabold text-[#FFF1F2]">
-                          KALICI +1 CAN PAKETİ
-                        </h3>
-                        <p className="mt-0.5 text-[11px] leading-snug text-[#E2C9CE]">
-                          Tüm seviyelerde ve zorluklarda maksimum can kapasiteni kalıcı olarak +1 artırır. Mevcut canı otomatik doldurmaz.
-                        </p>
+            {activeTab === 'special_offers' && (() => {
+              const phoenixOwned =
+                Boolean(phoenixStoreProduct?.owned) ||
+                ownedHelpersSet.has(PHOENIX_HELPER_ID);
+              const phoenixEquipped = isShopItemEquipped(goldWallet, PHOENIX_HELPER_ID);
+              const phoenixPrice =
+                phoenixStoreProduct?.displayPrice ??
+                GOOGLE_PLAY_PHOENIX_PACK.configuredDefaultPriceLabel;
 
-                        {/* Live Current -> Post-Purchase Capacity Preview */}
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-extrabold">
-                          <span
-                            data-testid="perm-life-current-cap"
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#2B151D] border border-[#FB7185]/40 text-[#FECDD3]"
-                          >
-                            <Heart className="w-3 h-3 fill-[#EF4444] text-[#FCA5A5]" />
-                            Mevcut: {lifeCapDisplay.summaryLabel}
-                          </span>
-                          {!extraLifeStoreProduct.isMaxed && (
+              const legendaryPackHelpers = getLegendaryPremiumPackHelpers();
+              const basicCatalogHelpers = getSortedCatalogHelpers('basic');
+              const advancedCatalogHelpers = getSortedCatalogHelpers('advanced');
+              const unlockedCatalogSet = new Set(goldWallet.unlockedCatalogHelperIds ?? []);
+
+              const showFeatured =
+                specialGhostFilter === 'all' || specialGhostFilter === 'featured';
+              const showClassic =
+                specialGhostFilter === 'all' || specialGhostFilter === 'classic';
+
+              const totalFeaturedCount =
+                1 +
+                legendaryPackHelpers.length +
+                basicCatalogHelpers.length +
+                advancedCatalogHelpers.length;
+              const totalAllGhosts = totalFeaturedCount + helpers.length;
+
+              // Resolve currently active helper name for the compact status chip
+              let activeHelperLabel: string | null = null;
+              if (phoenixEquipped) {
+                activeHelperLabel = 'Anka Hayaleti';
+              } else if (isShopItemEquipped(goldWallet, DRAGON_HELPER_ID)) {
+                activeHelperLabel = 'Efsanevi Ejderha';
+              } else {
+                const eqCatalog = [...basicCatalogHelpers, ...advancedCatalogHelpers].find((d) =>
+                  isShopItemEquipped(goldWallet, d.id)
+                );
+                if (eqCatalog) {
+                  activeHelperLabel = eqCatalog.name;
+                } else {
+                  const eqClassic = helpers.find((h) => isShopItemEquipped(goldWallet, h.id));
+                  if (eqClassic) activeHelperLabel = eqClassic.name;
+                }
+              }
+
+              return (
+                <div data-testid="shop-panel-special-offers" className="space-y-3">
+                  {/* COMPACT PERMANENT +1 CAN UPGRADE BAR */}
+                  <section
+                    data-testid="permanent-extra-life-card"
+                    className={`relative rounded-2xl border-2 border-[#E5BE67]/70 bg-gradient-to-r from-[#2D141F]/95 via-[#1C1829]/95 to-[#10202A]/95 px-2.5 py-2 shadow-[0_6px_18px_rgba(0,0,0,0.45)] ${
+                      isPurchaseFxActive('perm-life') ? 'shop-purchase-success-card' : ''
+                    }`}
+                  >
+                    {renderPurchaseSuccessBadge('perm-life')}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div
+                          className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl border border-[#FB7185]/55 bg-[#1B0D14] p-0.5 shrink-0 flex items-center justify-center ${
+                            isPurchaseFxActive('perm-life') ? 'shop-purchase-icon-shine' : ''
+                          }`}
+                        >
+                          <PermanentExtraLifeArt className="w-full h-full" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <h3 className="text-[11.5px] sm:text-[13px] font-black text-[#FFF1F2] leading-tight">
+                              Kalıcı +1 Can
+                            </h3>
                             <span
-                              data-testid="perm-life-next-cap"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0D2E25] border border-[#34D399]/45 text-[#A7F3D0]"
+                              data-testid="perm-life-current-cap"
+                              className="inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded-md bg-[#2B151D] border border-[#FB7185]/45 text-[9.5px] font-extrabold text-[#FECDD3]"
                             >
-                              Satın Alınca: {extraLifeStoreProduct.nextCapacityLabel}
+                              <Heart className="w-2.5 h-2.5 fill-[#EF4444] text-[#FCA5A5]" />
+                              {lifeCapDisplay.summaryLabel}
                             </span>
-                          )}
+                            {!extraLifeStoreProduct.isMaxed && (
+                              <span
+                                data-testid="perm-life-next-cap"
+                                className="hidden sm:inline-flex items-center px-1.5 py-[1px] rounded-md bg-[#0D2E25] border border-[#34D399]/45 text-[9.5px] font-extrabold text-[#A7F3D0]"
+                              >
+                                → {extraLifeStoreProduct.nextCapacityLabel}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-[9.5px] sm:text-[10.5px] text-[#DFC4CA] truncate">
+                            Tüm zorluklarda maksimum can kapasitesini +1 artırır
+                          </p>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex sm:flex-col items-stretch gap-1.5 shrink-0 sm:min-w-[144px]">
-                      <button
-                        type="button"
-                        data-testid="buy-permanent-extra-life-btn"
-                        disabled={
-                          extraLifeStoreProduct.isMaxed ||
-                          billingBusyProductId === extraLifeStoreProduct.productId
-                        }
-                        onClick={handleRealMoneyExtraLifeBuy}
-                        className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-                          extraLifeStoreProduct.isMaxed
-                            ? 'bg-[#19282E] border border-[#344C52] text-[#7D9992] cursor-not-allowed'
-                            : 'bg-gradient-to-b from-[#F43F5E] to-[#BE123C] text-white shadow-[0_4px_14px_rgba(244,63,94,0.34)] hover:brightness-110 active:scale-95'
-                        }`}
-                      >
-                        {extraLifeStoreProduct.isMaxed
-                          ? 'Maksimum Kapasite ✓'
-                          : billingBusyProductId === extraLifeStoreProduct.productId
-                          ? 'Doğrulanıyor...'
-                          : extraLifeStoreProduct.formattedPrice
-                          ? `Yükselt · ${extraLifeStoreProduct.formattedPrice}`
-                          : 'Google Play ile Al'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleRestorePurchases}
-                        disabled={billingRestoring}
-                        className="py-1.5 px-2.5 rounded-xl border border-[#E5BE67]/35 bg-[#12232B] text-[10px] font-bold text-[#EED081] hover:bg-[#19303B] transition cursor-pointer"
-                      >
-                        Geri Yükle
-                      </button>
-                    </div>
-                  </div>
-                </section>
-
-                {/* UNIFIED HELPER GHOSTS SUBSECTION (Legendary Phoenix + 12 Catalog Helpers + Legacy) */}
-                <section
-                  data-testid="shop-helpers-subsection"
-                  className="rounded-2xl border border-[#D6AE5A]/30 bg-[#0E2128]/95 overflow-hidden"
-                >
-                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      data-testid="toggle-shop-helpers-btn"
-                      onClick={() => setHelpersExpanded((v) => !v)}
-                      className="flex-1 flex items-center justify-between text-left hover:opacity-90 transition cursor-pointer"
-                    >
-                      <div>
-                        <h3 className="text-xs sm:text-sm font-extrabold text-[#F8E7B9]">
-                          Yardımcı Hayaletler ({CATALOG_HELPER_IDS.length + 1})
-                        </h3>
-                        <p className="text-[10px] sm:text-[11px] text-[#9ABAB0]">
-                          Aynı anda yalnızca 1 yardımcı aktif olur · İstediğin zaman Aç/Kapat veya değiştir.
-                        </p>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          data-testid="buy-permanent-extra-life-btn"
+                          disabled={
+                            extraLifeStoreProduct.isMaxed ||
+                            billingBusyProductId === extraLifeStoreProduct.productId
+                          }
+                          onClick={handleRealMoneyExtraLifeBuy}
+                          className={`py-1.5 px-2.5 rounded-xl text-[10.5px] sm:text-xs font-black transition cursor-pointer whitespace-nowrap ${
+                            extraLifeStoreProduct.isMaxed
+                              ? 'bg-[#19282E] border border-[#344C52] text-[#7D9992] cursor-not-allowed'
+                              : 'bg-gradient-to-b from-[#F43F5E] to-[#BE123C] text-white shadow-[0_3px_10px_rgba(244,63,94,0.34)] hover:brightness-110 active:scale-95'
+                          }`}
+                        >
+                          {extraLifeStoreProduct.isMaxed
+                            ? 'Maks ✓'
+                            : billingBusyProductId === extraLifeStoreProduct.productId
+                            ? '...'
+                            : extraLifeStoreProduct.formattedPrice
+                            ? extraLifeStoreProduct.formattedPrice
+                            : 'Yükselt'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleRestorePurchases}
+                          disabled={billingRestoring}
+                          aria-label="Satın alımları geri yükle"
+                          title="Satın alımları geri yükle"
+                          className="w-8 h-8 rounded-xl border border-[#E5BE67]/40 bg-[#12232B] text-[#EED081] hover:bg-[#19303B] flex items-center justify-center transition cursor-pointer"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${billingRestoring ? 'animate-spin' : ''}`} />
+                        </button>
                       </div>
-                      {helpersExpanded ? (
-                        <ChevronUp className="w-4 h-4 text-[#EED081] shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-[#EED081] shrink-0" />
-                      )}
-                    </button>
-                    {onToggleHelperEnabled && (
-                      <button
-                        type="button"
-                        data-testid="shop-helper-enabled-toggle-btn"
-                        onClick={onToggleHelperEnabled}
-                        className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-black transition cursor-pointer ${
-                          helperEnabled
-                            ? 'border-[#34D399]/60 bg-[#0A2E23] text-[#6EE7B7]'
-                            : 'border-[#64748B]/50 bg-[#18222F] text-[#CBD5E1]'
-                        }`}
-                      >
-                        <Power className="w-3 h-3" />
-                        <span>{helperEnabled ? 'Açık' : 'Kapalı'}</span>
-                      </button>
-                    )}
-                  </div>
+                    </div>
+                  </section>
 
-                  {helpersExpanded && (
-                    <div className="px-3 pb-3 space-y-3">
-                      {/* Featured Legendary Phoenix Helper Card */}
-                      {(() => {
-                        const phoenixOwned =
-                          Boolean(phoenixStoreProduct?.owned) ||
-                          ownedHelpersSet.has(PHOENIX_HELPER_ID);
-                        const phoenixEquipped = isShopItemEquipped(goldWallet, PHOENIX_HELPER_ID);
-                        const phoenixPrice =
-                          phoenixStoreProduct?.displayPrice ??
-                          GOOGLE_PLAY_PHOENIX_PACK.configuredDefaultPriceLabel;
-
-                        return (
-                          <div
-                            data-testid="shop-helper-card-helper_phoenix"
-                            className="relative rounded-xl border-2 border-[#F5C95B]/75 bg-gradient-to-r from-[#2D140B] via-[#21100A] to-[#170C0A] p-2.5 shadow-[0_6px_20px_rgba(255,140,32,0.2)]"
-                          >
-                            <div className="flex items-start gap-2.5">
-                              <div className="w-13 h-13 rounded-xl border border-[#F5C95B]/70 bg-[#1B0E09] p-0.5 shrink-0 flex items-center justify-center">
-                                <PhoenixGhostArt className="w-12 h-12" />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                                  <h4 className="text-xs sm:text-[13px] font-black text-[#FFF3D1] truncate">
-                                    Efsanevi Anka Hayaleti
-                                  </h4>
-                                  <span className="inline-flex items-center gap-0.5 rounded-full border border-[#FDE68A]/70 bg-gradient-to-r from-[#F59E0B] to-[#B45309] px-1.5 py-0.5 text-[8.5px] font-black text-[#261004]">
-                                    <Star className="w-2.5 h-2.5 fill-current" />
-                                    EFSANEVİ
-                                  </span>
-                                </div>
-                                <p className="mt-0.5 text-[10px] font-bold text-[#FDE68A] leading-snug">
-                                  {GOOGLE_PLAY_PHOENIX_PACK.tagline}
-                                </p>
-                                <p className="mt-0.5 text-[9.5px] text-[#D8C3A5] leading-snug">
-                                  +{PHOENIX_BONUS_GOLD_AMOUNT} Altın · +{PHOENIX_BONUS_DIAMONDS_AMOUNT} Kristal · 5 Sihirli Eşya ×{PHOENIX_BONUS_EACH_ABILITY_COUNT} Hediye
-                                </p>
-                                <p
-                                  data-testid="shop-phoenix-daily-quota"
-                                  className={`mt-1 inline-flex items-center gap-1 text-[9.5px] font-bold leading-snug ${
-                                    phoenixOwned && phoenixQuotaExhausted
-                                      ? 'text-[#FCA5A5]'
-                                      : 'text-[#A7F3D0]'
-                                  }`}
-                                >
-                                  <Clock className="w-3 h-3 shrink-0" />
-                                  {phoenixOwned
-                                    ? phoenixQuotaExhausted
-                                      ? 'Günlük Süre Doldu (0/2 sa) · TR 00:00 yenilenir'
-                                      : `Günlük Kalan Süre: ${formatPhoenixQuotaCompact(phoenixQuotaRemainingSec)} / 2 sa · TR 00:00 yenilenir`
-                                    : 'Günlük 2 saat ön planda kullanım · TR 00:00 yenilenir'}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="mt-2 flex items-center gap-1.5">
-                              {!phoenixOwned ? (
-                                <button
-                                  type="button"
-                                  data-testid="shop-buy-helper-helper_phoenix"
-                                  onClick={() => onOpenPhoenixOffer?.()}
-                                  className="flex-1 py-1.5 rounded-lg bg-gradient-to-b from-[#FDE68A] via-[#E5A330] to-[#B86814] text-[#241005] text-[11px] font-black inline-flex items-center justify-center gap-1.5 shadow cursor-pointer hover:brightness-105 active:scale-95 transition"
-                                >
-                                  <span>{phoenixPrice} • Satın Al</span>
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold opacity-90">
-                                    (Dev Paket)
-                                  </span>
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  data-testid="shop-equip-helper-helper_phoenix"
-                                  onClick={() => {
-                                    if (phoenixEquipped) {
-                                      const res = onToggleEquipItem(PHOENIX_HELPER_ID);
-                                      if (res.ok) {
-                                        showToast('info', 'Efsanevi Anka Hayaleti çıkarıldı.');
-                                      }
-                                    } else if (onSelectActiveHelper) {
-                                      onSelectActiveHelper(PHOENIX_HELPER_ID);
-                                      showToast('success', 'Efsanevi Anka Hayaleti aktif yardımcı seçildi.');
-                                    } else {
-                                      const res = onToggleEquipItem(PHOENIX_HELPER_ID);
-                                      if (res.ok) {
-                                        showToast('success', 'Efsanevi Anka Hayaleti kuşanıldı.');
-                                      }
-                                    }
-                                  }}
-                                  className={`flex-1 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer ${
-                                    phoenixEquipped
-                                      ? 'bg-[#0C362C] border border-[#34D399]/70 text-[#A7F3D0]'
-                                      : 'bg-gradient-to-b from-[#F5C95B] to-[#C28524] text-[#241005]'
-                                  }`}
-                                >
-                                  {phoenixEquipped ? 'Aktif Yardımcı ✓' : 'Aktif Yardımcı Yap'}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()}
-
-                      {/* 12 CATALOG HELPER GHOSTS (6 Basic Gold + 6 Advanced Diamond with Permanent Silhouette Unlocks) */}
-                      {(() => {
-                        const unlockedCatalogSet = new Set(goldWallet.unlockedCatalogHelperIds ?? []);
-                        const renderCatalogGroup = (
-                          groupTitle: string,
-                          groupSubtitle: string,
-                          tier: 'basic' | 'advanced'
-                        ) => {
-                          const list = getSortedCatalogHelpers(tier);
-                          return (
-                            <div className="space-y-2" data-testid={`catalog-helpers-group-${tier}`}>
-                              <div className="flex items-center justify-between gap-2 px-0.5">
-                                <span className="text-[11px] font-extrabold text-[#F8E7B9]">
-                                  {groupTitle}
-                                </span>
-                                <span className="text-[9.5px] font-bold text-[#9ABAB0]">
-                                  {groupSubtitle}
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-2 gap-2">
-                                {list.map((def) => {
-                                  const owned = ownedHelpersSet.has(def.id);
-                                  const equipped = isShopItemEquipped(goldWallet, def.id);
-                                  const helperLevel = owned
-                                    ? clampCatalogHelperEvolutionLevel(
-                                        goldWallet.helperLevels[def.id] ?? 1
-                                      )
-                                    : 1;
-                                  const stageSpec = getCatalogHelperStage(def.id, helperLevel);
-                                  const spriteSrc = getHelperSpritePath(def.id, helperLevel);
-                                  const permanentlyUnlocked =
-                                    owned ||
-                                    unlockedCatalogSet.has(def.id) ||
-                                    playerMaxLevel >= def.unlockLevel;
-                                  const lockEval = evaluateShopPurchaseLock({
-                                    paymentCurrency: def.currency,
-                                    requiredLevel: def.unlockLevel,
-                                    requiredDifficulty: def.requiredDifficulty,
-                                    playerMaxLevel,
-                                    unlockedDifficulties,
-                                    permanentlyUnlocked,
-                                  });
-                                  const isSilhouetteLocked = !permanentlyUnlocked;
-                                  const isGold = def.currency === 'gold';
-                                  const canAfford = isGold
-                                    ? goldWallet.balance >= def.price
-                                    : crystalWallet.balance >= def.price;
-                                  const fxKey = `catalog-helper-${def.id}`;
-                                  const fxActive = isPurchaseFxActive(fxKey);
-
-                                  return (
-                                    <article
-                                      key={def.id}
-                                      data-testid={`shop-helper-card-${def.id}`}
-                                      className={`relative rounded-xl border p-2 flex flex-col justify-between gap-2 ${
-                                        owned
-                                          ? 'border-[#34D399]/55 bg-gradient-to-b from-[#0E2B26] to-[#091A1C]'
-                                          : isSilhouetteLocked
-                                          ? 'border-[#2B434B] bg-[#081319]'
-                                          : isGold
-                                          ? 'border-[#D6AE5A]/45 bg-[#0D1E25]'
-                                          : 'border-[#38BDF8]/45 bg-[#0C1D29]'
-                                      } ${fxActive ? 'shop-purchase-success-card' : ''}`}
-                                    >
-                                      {renderPurchaseSuccessBadge(fxKey)}
-                                      <button
-                                        type="button"
-                                        data-testid={`inspect-helper-btn-${def.id}`}
-                                        data-locked={isSilhouetteLocked ? 'true' : 'false'}
-                                        disabled={isSilhouetteLocked}
-                                        onClick={() => {
-                                          if (isSilhouetteLocked) return;
-                                          setInspectedHelperId(def.id);
-                                        }}
-                                        aria-label={
-                                          isSilhouetteLocked
-                                            ? `${def.name} kilitli — Seviye ${def.unlockLevel} tamamlanınca açılır`
-                                            : `${def.name} 5 aşamalı görsel ve saldırı detaylarını aç`
-                                        }
-                                        className={`group w-full flex flex-col items-center text-center rounded-lg p-0.5 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EED081] ${
-                                          isSilhouetteLocked
-                                            ? 'cursor-not-allowed opacity-90'
-                                            : 'hover:bg-[#FFFFFF]/5 active:scale-[0.99] cursor-pointer'
-                                        }`}
-                                      >
-                                        <div
-                                          className={`relative w-16 h-16 rounded-xl border overflow-hidden flex items-center justify-center bg-[#09151B] transition ${
-                                            isSilhouetteLocked
-                                              ? 'border-[#324A52]'
-                                              : isGold
-                                              ? 'border-[#E5BE67]/50 group-hover:scale-[1.03]'
-                                              : 'border-[#38BDF8]/55 group-hover:scale-[1.03]'
-                                          }`}
-                                        >
-                                          <img
-                                            src={spriteSrc}
-                                            alt={isSilhouetteLocked ? 'Kilitli Yardımcı Hayalet' : `${def.name} Sv.${helperLevel}`}
-                                            loading="lazy"
-                                            className={`w-15 h-15 rounded-lg object-contain p-0.5 transition ${
-                                              isSilhouetteLocked
-                                                ? 'grayscale brightness-[0.26] contrast-150 blur-[1.2px] opacity-80 select-none'
-                                                : ''
-                                            }`}
-                                          />
-                                          {isSilhouetteLocked ? (
-                                            <span
-                                              data-testid={`helper-silhouette-lock-${def.id}`}
-                                              className="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#09151B]/90 border border-[#E5BE67]/50 text-[#FDE68A]"
-                                            >
-                                              <Lock className="w-3 h-3" />
-                                            </span>
-                                          ) : owned ? (
-                                            <span
-                                              data-testid={`shop-helper-level-badge-${def.id}`}
-                                              className="absolute bottom-0.5 right-0.5 rounded bg-[#09181D]/95 border border-[#34D399]/65 px-1 py-[1px] text-[8px] font-black text-[#A7F3D0] leading-none"
-                                            >
-                                              Sv.{helperLevel}/5
-                                            </span>
-                                          ) : null}
-                                        </div>
-
-                                        <h4 className="mt-1.5 text-[11.5px] font-extrabold text-[#F8E7B9] leading-tight">
-                                          {def.name}
-                                        </h4>
-                                        <p className="mt-0.5 text-[9.5px] font-bold text-[#6EE7B7] leading-tight">
-                                          {owned ? stageSpec.tagline : def.tagline}
-                                        </p>
-                                        {isSilhouetteLocked ? (
-                                          <span className="mt-1 inline-flex items-center gap-0.5 text-[9px] font-extrabold text-[#94A3B8]">
-                                            <Lock className="w-2.5 h-2.5 shrink-0" />
-                                            <span>Sv.{def.unlockLevel} ile açılır</span>
-                                          </span>
-                                        ) : (
-                                          <span className="mt-1 inline-flex items-center gap-0.5 text-[9px] font-extrabold text-[#EED081]/90 group-hover:text-[#FEF08A]">
-                                            <Info className="w-2.5 h-2.5 shrink-0" />
-                                            <span>5 Aşama · İncele</span>
-                                          </span>
-                                        )}
-                                        {owned && (
-                                          <div
-                                            data-testid={`shop-helper-stages-${def.id}`}
-                                            aria-label={`${def.name} Seviye ${helperLevel}/5`}
-                                            className="mt-1 flex items-center justify-center gap-1"
-                                          >
-                                            {([1, 2, 3, 4, 5] as const).map((lvl) => (
-                                              <span
-                                                key={lvl}
-                                                className={`h-1.5 w-3 rounded-full ${
-                                                  lvl <= helperLevel
-                                                    ? 'bg-[#34D399]'
-                                                    : 'bg-[#1D353C]'
-                                                }`}
-                                              />
-                                            ))}
-                                          </div>
-                                        )}
-                                        {!lockEval.allowed && !owned && (
-                                          <p
-                                            data-testid={`helper-lock-reason-${def.id}`}
-                                            className="mt-1 inline-flex items-center gap-0.5 rounded-md bg-[#2A1D12] border border-[#F59E0B]/40 px-1.5 py-0.5 text-[9px] font-bold text-[#FDE68A]"
-                                          >
-                                            <Lock className="w-2.5 h-2.5 shrink-0" />
-                                            <span>
-                                              {isSilhouetteLocked
-                                                ? `Seviye ${def.unlockLevel} ile açılır`
-                                                : `${DIFFICULTY_PROFILES[def.requiredDifficulty].label} + Sv.${def.unlockLevel}`}
-                                            </span>
-                                          </p>
-                                        )}
-                                      </button>
-
-                                      {!owned ? (
-                                        <button
-                                          type="button"
-                                          data-testid={`shop-buy-helper-${def.id}`}
-                                          onClick={() => {
-                                            if (!lockEval.allowed) {
-                                              showToast(
-                                                'warn',
-                                                lockEval.reason ??
-                                                  `Seviye ${def.unlockLevel} ile açılır.`
-                                              );
-                                              return;
-                                            }
-                                            if (!onPurchaseCatalogHelper) return;
-                                            runDirectPurchase(() => {
-                                              const res = onPurchaseCatalogHelper(def.id);
-                                              showToast(res.ok ? 'success' : 'warn', res.message);
-                                              if (res.ok) {
-                                                triggerPurchaseSuccess(fxKey, 'Açıldı!');
-                                              }
-                                            });
-                                          }}
-                                          className={`w-full py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center justify-center gap-1 transition cursor-pointer ${
-                                            !lockEval.allowed
-                                              ? 'bg-[#122026] border border-[#2C424B] text-[#7D9793]'
-                                              : canAfford
-                                              ? isGold
-                                                ? 'bg-gradient-to-b from-[#EED081] to-[#C29336] text-[#1A1308] hover:brightness-105 active:scale-95'
-                                                : 'bg-gradient-to-b from-[#10B981] to-[#047857] text-[#ECFDF5] hover:brightness-110 active:scale-95'
-                                              : 'bg-[#18252B] border border-[#3E4F55] text-[#9EB2AE]'
-                                          }`}
-                                        >
-                                          {!lockEval.allowed ? (
-                                            <>
-                                              <Lock className="w-3 h-3" />
-                                              <span>Kilitli</span>
-                                            </>
-                                          ) : (
-                                            <>
-                                              {isGold ? (
-                                                <ShopGoldCoinIcon className="w-3.5 h-3.5" />
-                                              ) : (
-                                                <SwampCrystalIcon className="w-3.5 h-3.5" />
-                                              )}
-                                              <span className="font-mono-num">
-                                                {formatNumber(def.price)}
-                                              </span>
-                                            </>
-                                          )}
-                                        </button>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          data-testid={`shop-equip-helper-${def.id}`}
-                                          onClick={() => {
-                                            if (equipped) {
-                                              const res = onToggleEquipItem(def.id);
-                                              if (res.ok) {
-                                                showToast('info', `${def.name} çıkarıldı.`);
-                                              }
-                                            } else if (onSelectActiveHelper) {
-                                              onSelectActiveHelper(def.id);
-                                              showToast('success', `${def.name} aktif yardımcı seçildi!`);
-                                            } else {
-                                              const res = onToggleEquipItem(def.id);
-                                              if (res.ok) {
-                                                showToast('success', `${def.name} kuşanıldı.`);
-                                              }
-                                            }
-                                          }}
-                                          className={`w-full py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer ${
-                                            equipped
-                                              ? 'bg-[#0C362C] border border-[#34D399]/70 text-[#A7F3D0]'
-                                              : 'bg-[#152B33] border border-[#34D399]/40 text-[#D4E7E0] hover:bg-[#1B3842]'
-                                          }`}
-                                        >
-                                          {equipped ? 'Aktif Yardımcı ✓' : 'Aktif Yap'}
-                                        </button>
-                                      )}
-                                    </article>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        };
-
-                        const legendaryPackHelpers = getLegendaryPremiumPackHelpers();
-                        return (
-                          <div className="space-y-3">
-                            {/* 3. EJDERHA HAYALET TEKLİFİ (Efsanevi Ejderha — Real Money Only) */}
-                            {legendaryPackHelpers.length > 0 && (
-                              <div
-                                className="space-y-2.5"
-                                data-testid="catalog-helpers-group-legendary-pack"
-                              >
-                                <div className="flex items-center justify-between gap-2 px-0.5">
-                                  <span className="text-[11px] font-extrabold text-[#FDE68A] inline-flex items-center gap-1">
-                                    <Flame className="w-3.5 h-3.5 text-[#FB923C]" />
-                                    Efsanevi Ejderha Premium Paketi
-                                  </span>
-                                  <span className="text-[9.5px] font-bold text-[#FDBA74]">
-                                    Gerçek Para · Altın/Kristalle Satılmaz
-                                  </span>
-                                </div>
-                                {legendaryPackHelpers.map((def) => {
-                                  const dragonOwned = resolvedDragonCatalog.owned;
-                                  const dragonLevel = dragonOwned
-                                    ? Math.max(1, Math.min(DRAGON_MAX_EVOLUTION_LEVEL, resolvedDragonCatalog.currentLevel || 1))
-                                    : 1;
-                                  const currentStage = getDragonEvolutionStage(dragonLevel);
-                                  const equipped = isShopItemEquipped(goldWallet, DRAGON_HELPER_ID);
-                                  const starter = resolvedDragonCatalog.starterPack;
-                                  const nextSingle = resolvedDragonCatalog.nextSingleUpgrade;
-                                  const fullBundle = resolvedDragonCatalog.fullEvolutionPack;
-                                  const isStarterBusy = billingBusyProductId === starter.productId;
-                                  const isSingleBusy =
-                                    nextSingle !== null &&
-                                    billingBusyProductId === nextSingle.productId;
-                                  const isFullBusy =
-                                    fullBundle !== null &&
-                                    billingBusyProductId === fullBundle.productId;
-                                  const stageCadenceLabel = `${currentStage.attackIntervalSec
-                                    .toFixed(1)
-                                    .replace('.', ',')} sn`;
-
-                                  return (
-                                    <article
-                                      key={def.id}
-                                      data-testid={`shop-helper-card-${def.id}`}
-                                      className={`relative rounded-2xl border-2 border-[#F59E0B]/65 bg-gradient-to-br from-[#23140D] via-[#131F23] to-[#1D120C] p-3 space-y-3 shadow-[0_8px_28px_rgba(245,158,11,0.16)] ${
-                                        isPurchaseFxActive('dragon-pack')
-                                          ? 'shop-purchase-success-card'
-                                          : ''
-                                      }`}
-                                    >
-                                      {renderPurchaseSuccessBadge('dragon-pack')}
-
-                                      {/* TOP ROW: Current Stage Artwork + Title + Active Attack Summary (Tap to inspect all 5 stages) */}
-                                      <button
-                                        type="button"
-                                        data-testid="inspect-helper-btn-helper_dragon"
-                                        onClick={() => setInspectedHelperId(DRAGON_HELPER_ID)}
-                                        aria-label="Efsanevi Ejderha 5 aşamalı görsel ve saldırı detaylarını aç"
-                                        className="group w-full text-left flex items-start gap-3 rounded-xl p-1 -m-1 transition hover:bg-[#FFFFFF]/5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FCD34D]"
-                                      >
-                                        <div className="relative w-20 h-20 rounded-2xl border border-[#F59E0B]/70 bg-gradient-to-b from-[#1B120C] to-[#0B171D] overflow-hidden flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(251,146,60,0.22)] transition group-hover:scale-[1.03]">
-                                          <img
-                                            src={currentStage.spritePath}
-                                            alt={currentStage.name}
-                                            data-testid="shop-dragon-current-sprite"
-                                            className="w-[74px] h-[74px] object-contain p-0.5 select-none"
-                                          />
-                                          <span className="absolute top-1 left-1 rounded bg-[#92400E]/95 border border-[#FCD34D]/65 px-1 py-[1px] text-[7.5px] font-black text-[#FEF3C7] leading-none">
-                                            EFSANEVİ
-                                          </span>
-                                          <span
-                                            data-testid="shop-dragon-level-badge"
-                                            className="absolute bottom-1 right-1 rounded bg-[#09181D]/95 border border-[#F59E0B]/65 px-1.5 py-[1px] text-[8.5px] font-black text-[#FDE68A] leading-none"
-                                          >
-                                            {dragonOwned
-                                              ? `Sv. ${dragonLevel}/${DRAGON_MAX_EVOLUTION_LEVEL}`
-                                              : 'Sv. 1'}
-                                          </span>
-                                        </div>
-
-                                        <div className="min-w-0 flex-1">
-                                          <div className="flex items-center gap-1.5 flex-wrap">
-                                            <h4 className="text-sm font-extrabold text-[#FEF3C7] leading-tight">
-                                              {dragonOwned ? currentStage.name : DRAGON_STARTER_PACK_CONFIG.name}
-                                            </h4>
-                                            <span className="rounded bg-[#3B1D0B] border border-[#F59E0B]/55 px-1.5 py-[1px] text-[8.5px] font-extrabold text-[#FCD34D]">
-                                              {dragonOwned
-                                                ? dragonLevel >= DRAGON_MAX_EVOLUTION_LEVEL
-                                                  ? 'Maksimum Aşama'
-                                                  : `Aşama ${dragonLevel}/5`
-                                                : 'Google Play'}
-                                            </span>
-                                          </div>
-                                          <p className="mt-0.5 text-[11px] font-bold text-[#FDBA74] leading-snug">
-                                            {currentStage.attackTitle} · Her {stageCadenceLabel} otomatik saldırı
-                                          </p>
-                                          <p className="mt-0.5 text-[10px] text-[#CBE0D9] leading-snug">
-                                            {currentStage.description}
-                                          </p>
-                                          <span className="mt-1 inline-flex items-center gap-1 text-[9.5px] font-extrabold text-[#FDE68A] group-hover:underline">
-                                            <Info className="w-3 h-3 shrink-0" />
-                                            <span>5 Aşama &amp; Saldırı Detaylarını Gör</span>
-                                          </span>
-                                        </div>
-                                      </button>
-
-                                      {/* 5-STAGE EVOLUTION TRACK (Visual progression using all 5 authentic Dragon sprites) */}
-                                      <div
-                                        data-testid="shop-dragon-evolution-track"
-                                        className="grid grid-cols-5 gap-1.5"
-                                      >
-                                        {([1, 2, 3, 4, 5] as const).map((stageLvl) => {
-                                          const stage = DRAGON_EVOLUTION_STAGES[stageLvl];
-                                          const reached = dragonOwned && dragonLevel >= stage.level;
-                                          const isCurrent = dragonOwned && dragonLevel === stage.level;
-                                          return (
-                                            <button
-                                              key={stage.level}
-                                              type="button"
-                                              onClick={() => setInspectedHelperId(DRAGON_HELPER_ID)}
-                                              data-testid={`shop-dragon-stage-tile-${stage.level}`}
-                                              data-stage-reached={reached ? 'true' : 'false'}
-                                              className={`rounded-xl border p-1 flex flex-col items-center text-center transition hover:brightness-110 cursor-pointer ${
-                                                isCurrent
-                                                  ? 'border-[#FCD34D] bg-[#2C1A0B]/95 shadow-[0_0_12px_rgba(251,191,36,0.28)]'
-                                                  : reached
-                                                  ? 'border-[#34D399]/55 bg-[#0C2420]/90'
-                                                  : 'border-[#2B434B]/75 bg-[#0A171D]/85 opacity-80'
-                                              }`}
-                                            >
-                                              <img
-                                                src={stage.spritePath}
-                                                alt={`Sv. ${stage.level} ${stage.name}`}
-                                                loading="lazy"
-                                                className="w-10 h-10 object-contain select-none"
-                                              />
-                                              <span
-                                                className={`mt-0.5 text-[8.5px] font-extrabold leading-none ${
-                                                  isCurrent
-                                                    ? 'text-[#FDE68A]'
-                                                    : reached
-                                                    ? 'text-[#6EE7B7]'
-                                                    : 'text-[#9AB7AF]'
-                                                }`}
-                                              >
-                                                Sv. {stage.level}
-                                              </span>
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
-
-                                      {/* UNOWNED STATE: INITIAL EFSANEVİ EJDERHA STARTER PACK (249,99 TL / Live Play Price) */}
-                                      {!dragonOwned && (
-                                        <div
-                                          data-testid="shop-dragon-starter-section"
-                                          className="rounded-xl border border-[#F59E0B]/45 bg-[#12191D]/90 p-2.5 space-y-2"
-                                        >
-                                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold">
-                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#2B1B0B] border border-[#F59E0B]/45 text-[#FDE68A]">
-                                              Ejderha Sv. 1 (Kalıcı)
-                                            </span>
-                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0B2D26] border border-[#34D399]/45 text-[#A7F3D0]">
-                                              <SwampCrystalIcon className="w-3 h-3" />+
-                                              {formatNumber(starter.bonusCrystalAmount)} Kristal
-                                            </span>
-                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#2C200C] border border-[#F59E0B]/45 text-[#FDE68A]">
-                                              <ShopGoldCoinIcon className="w-3 h-3" />+
-                                              {formatNumber(starter.bonusGoldAmount)} Altın
-                                            </span>
-                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#182735] border border-[#60A5FA]/45 text-[#BFDBFE]">
-                                              5 Sihirli Eşya ×{starter.bonusEachAbilityQty}
-                                            </span>
-                                          </div>
-
-                                          <div className="flex flex-col sm:flex-row items-stretch gap-2">
-                                            <button
-                                              type="button"
-                                              data-testid="shop-dragon-buy-starter"
-                                              disabled={isStarterBusy}
-                                              onClick={handleRealMoneyDragonStarterBuy}
-                                              className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-b from-[#F59E0B] via-[#EA580C] to-[#C2410C] text-[#FFFBEB] text-xs font-black tracking-wide shadow-[0_4px_16px_rgba(234,88,12,0.4)] hover:brightness-110 active:scale-[0.99] transition cursor-pointer disabled:opacity-60"
-                                            >
-                                              {isStarterBusy
-                                                ? 'Google Play Doğrulanıyor...'
-                                                : `SATIN AL · ${starter.displayPrice}`}
-                                            </button>
-                                            <button
-                                              type="button"
-                                              data-testid="shop-dragon-restore-btn"
-                                              disabled={billingRestoring}
-                                              onClick={handleRestorePurchases}
-                                              className="px-3 py-2 rounded-xl bg-[#13262E] border border-[#36545D] text-[#C8DFD8] text-[10.5px] font-bold hover:bg-[#19333D] transition cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-1"
-                                            >
-                                              <RefreshCw
-                                                className={`w-3.5 h-3.5 ${
-                                                  billingRestoring ? 'animate-spin' : ''
-                                                }`}
-                                              />
-                                              Geri Yükle
-                                            </button>
-                                          </div>
-
-                                          {!isAndroidPlayRuntime && (
-                                            <p className="text-[9.5px] text-[#FCD34D]/85 leading-snug">
-                                              Gerçek satın alma yalnızca Google Play Android sürümünde sunucu doğrulaması ile tamamlanır. Altın veya kristal ile alınamaz.
-                                            </p>
-                                          )}
-                                        </div>
-                                      )}
-
-                                      {/* OWNED STATE: EQUIP BUTTON + SEQUENTIAL SINGLE UPGRADE + DYNAMIC FULL EVOLUTION PACK */}
-                                      {dragonOwned && (
-                                        <div className="space-y-2.5">
-                                          <div className="flex items-center gap-2">
-                                            <button
-                                              type="button"
-                                              data-testid={`shop-equip-helper-${def.id}`}
-                                              onClick={() => {
-                                                if (equipped) {
-                                                  const res = onToggleEquipItem(def.id);
-                                                  if (res.ok) {
-                                                    showToast('info', `${currentStage.name} çıkarıldı.`);
-                                                  }
-                                                } else if (onSelectActiveHelper) {
-                                                  onSelectActiveHelper(def.id);
-                                                  showToast(
-                                                    'success',
-                                                    `${currentStage.name} aktif yardımcı seçildi!`
-                                                  );
-                                                } else {
-                                                  const res = onToggleEquipItem(def.id);
-                                                  if (res.ok) {
-                                                    showToast('success', `${currentStage.name} kuşanıldı.`);
-                                                  }
-                                                }
-                                              }}
-                                              className={`flex-1 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-                                                equipped
-                                                  ? 'bg-[#0C362C] border border-[#34D399]/70 text-[#A7F3D0]'
-                                                  : 'bg-[#152B33] border border-[#34D399]/45 text-[#E5F4EF] hover:bg-[#1B3842]'
-                                              }`}
-                                            >
-                                              {equipped ? 'Aktif Yardımcı ✓' : 'Aktif Yap'}
-                                            </button>
-
-                                            {resolvedDragonCatalog.isMaxLevel && (
-                                              <span
-                                                data-testid="shop-dragon-max-level-badge"
-                                                className="px-3 py-2 rounded-xl bg-[#2C1B08] border border-[#FCD34D]/65 text-[#FDE68A] text-[11px] font-black inline-flex items-center gap-1"
-                                              >
-                                                <Crown className="w-3.5 h-3.5 text-[#FBBF24]" />
-                                                Maksimum Seviye · Sv. 5
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          {/* NEXT SEQUENTIAL SINGLE UPGRADE (Levels 1->2, 2->3, 3->4, 4->5 ONLY) */}
-                                          {nextSingle && (
-                                            <div
-                                              data-testid="shop-dragon-single-upgrade-card"
-                                              className="rounded-xl border border-[#F59E0B]/45 bg-[#121D22]/95 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                                            >
-                                              <div className="min-w-0">
-                                                <div className="flex items-center gap-1.5 flex-wrap">
-                                                  <span className="rounded bg-[#3B230B] border border-[#F59E0B]/50 px-1.5 py-[1px] text-[9px] font-black text-[#FDE68A]">
-                                                    Sv. {nextSingle.fromLevel} → Sv. {nextSingle.toLevel}
-                                                  </span>
-                                                  <span className="text-xs font-extrabold text-[#FFF7ED]">
-                                                    {nextSingle.targetStageName}
-                                                  </span>
-                                                </div>
-                                                <p className="mt-0.5 text-[10px] text-[#FDBA74] font-semibold">
-                                                  Yeni Güç: {nextSingle.targetAttackTitle}
-                                                </p>
-                                                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[9.5px] font-extrabold">
-                                                  <span className="text-[#FDE68A]">
-                                                    +{formatNumber(nextSingle.bonusGoldAmount)} Altın
-                                                  </span>
-                                                  <span className="text-[#6EE7B7]">
-                                                    +{formatNumber(nextSingle.bonusCrystalAmount)} Kristal
-                                                  </span>
-                                                  <span className="text-[#94B3AC]">
-                                                    · Gerçek Para
-                                                  </span>
-                                                </div>
-                                              </div>
-                                              <button
-                                                type="button"
-                                                data-testid="shop-dragon-buy-single-upgrade"
-                                                disabled={isSingleBusy}
-                                                onClick={() =>
-                                                  handleRealMoneyDragonSingleUpgrade(nextSingle)
-                                                }
-                                                className="shrink-0 sm:min-w-[144px] py-2 px-3 rounded-xl bg-gradient-to-b from-[#F59E0B] to-[#D97706] text-[#1C1105] text-xs font-black shadow-[0_3px_12px_rgba(245,158,11,0.3)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer disabled:opacity-60"
-                                              >
-                                                {isSingleBusy
-                                                  ? 'Doğrulanıyor...'
-                                                  : `Geliştir · ${nextSingle.displayPrice}`}
-                                              </button>
-                                            </div>
-                                          )}
-
-                                          {/* DYNAMIC TAM GELİŞİM PAKETİ (Shown ONLY at Levels 1, 2, 3 — strictly hidden at Levels 4 & 5) */}
-                                          {fullBundle && (
-                                            <div
-                                              data-testid="shop-dragon-full-evo-card"
-                                              className="rounded-xl border-2 border-[#FB7185]/60 bg-gradient-to-r from-[#28121B]/95 via-[#1C1726]/95 to-[#28160E]/95 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-[0_6px_20px_rgba(244,63,94,0.16)]"
-                                            >
-                                              <div className="min-w-0">
-                                                <div className="flex items-center gap-1.5 flex-wrap">
-                                                  <span className="rounded bg-gradient-to-r from-[#E11D48] to-[#EA580C] px-1.5 py-[1px] text-[8.5px] font-black text-white uppercase tracking-wide">
-                                                    %{fullBundle.discountPercent} İndirim
-                                                  </span>
-                                                  <span className="text-xs font-extrabold text-[#FFF1F2]">
-                                                    Tam Gelişim Paketi (Sv. {fullBundle.fromLevel} → 5)
-                                                  </span>
-                                                </div>
-                                                <p className="mt-0.5 text-[10px] text-[#FECDD3] leading-snug">
-                                                  Kalan aşamalar (Sv.{' '}
-                                                  {fullBundle.remainingStages.join(', ')}) tek seferde açılır ve kalan tüm aşama bonusları tek seferde verilir.
-                                                </p>
-                                                <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] font-extrabold">
-                                                  <span className="text-[#FDE68A]">
-                                                    +{formatNumber(fullBundle.totalBonusGold)} Altın
-                                                  </span>
-                                                  <span className="text-[#6EE7B7]">
-                                                    +{formatNumber(fullBundle.totalBonusDiamonds)} Kristal
-                                                  </span>
-                                                  <span className="line-through text-[#9CA3AF] font-bold">
-                                                    {fullBundle.originalSumLabel}
-                                                  </span>
-                                                </div>
-                                              </div>
-                                              <button
-                                                type="button"
-                                                data-testid="shop-dragon-buy-full-evo"
-                                                disabled={isFullBusy}
-                                                onClick={() =>
-                                                  handleRealMoneyDragonFullEvolution(fullBundle)
-                                                }
-                                                className="shrink-0 sm:min-w-[156px] py-2.5 px-3 rounded-xl bg-gradient-to-b from-[#FB7185] via-[#E11D48] to-[#BE123C] text-white text-xs font-black shadow-[0_4px_14px_rgba(225,29,72,0.38)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer disabled:opacity-60"
-                                              >
-                                                {isFullBusy
-                                                  ? 'Doğrulanıyor...'
-                                                  : `Tam Gelişim · ${fullBundle.displayPrice}`}
-                                              </button>
-                                            </div>
-                                          )}
-
-                                          {!resolvedDragonCatalog.isMaxLevel && !isAndroidPlayRuntime && (
-                                            <p className="text-[9.5px] text-[#FCD34D]/80 leading-snug">
-                                              Ejderha gelişimleri yalnızca Google Play Android gerçek para doğrulaması ile yapılır; altın veya kristalle yükseltilemez.
-                                            </p>
-                                          )}
-                                        </div>
-                                      )}
-                                    </article>
-                                  );
-                                })}
-                              </div>
-                            )}
-
-                            {/* 4. KLASİK YARDIMCI HAYALETLER (Preserved for Existing Owners & Compatibility) */}
-                            <div
-                              data-testid="shop-legacy-helpers-group"
-                              className="pt-2 border-t border-[#24414B] space-y-1.5"
-                            >
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-[#88ACA2]">
-                                Klasik Yardımcı Hayaletler
-                              </span>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {helpers.map((item: ShopCatalogItem) => {
-                        const owned = ownedHelpersSet.has(item.id);
-                        const equipped = isShopItemEquipped(goldWallet, item.id);
-                        const level = owned ? goldWallet.helperLevels[item.id] ?? 1 : 1;
-                        const levelSpec = getHelperLevelSpec(item.id, level);
-                        const upgradeCost = owned ? getHelperUpgradeCost(item.id, level) : null;
-                        const effInterval = getHelperShopEffectiveInterval(
-                          item.id,
-                          level,
-                          selectedDifficulty
-                        );
-                        const rarityMeta = SHOP_RARITY_META[item.rarity];
-                        const supportPct = getHelperDifficultySupportPercent(selectedDifficulty);
-
-                        const fxKey = `helper-${item.id}`;
-                        const fxActive = isPurchaseFxActive(fxKey);
-
-                        return (
-                          <div
-                            key={item.id}
-                            data-testid={`shop-helper-card-${item.id}`}
-                            className={`relative rounded-xl border border-[#2B4E56] bg-[#0A181F] p-2.5 flex flex-col justify-between gap-2 ${
-                              fxActive ? 'shop-purchase-success-card' : ''
+                  {/* SPECIAL GHOSTS HEADER BAR + CLEAN FILTER PILLS */}
+                  <section
+                    data-testid="shop-helpers-subsection"
+                    className="space-y-2.5"
+                  >
+                    <div className="rounded-xl border border-[#B98644]/70 bg-gradient-to-b from-[#233249]/95 to-[#142334]/98 px-2.5 py-2 space-y-2 shadow-[0_4px_12px_rgba(0,0,0,0.4)]">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="font-display text-[13px] sm:text-[15px] font-black text-[#FFF2C2] leading-tight">
+                            Özel Hayaletler ({CATALOG_HELPER_IDS.length + 1 + helpers.length})
+                          </h3>
+                          <p className="text-[9.5px] sm:text-[10.5px] text-[#9EC7BE] truncate">
+                            {activeHelperLabel
+                              ? `Aktif Yardımcı: ${activeHelperLabel}`
+                              : 'Detay, gelişim ve seçim için hayalete dokun'}
+                          </p>
+                        </div>
+                        {onToggleHelperEnabled && (
+                          <button
+                            type="button"
+                            data-testid="shop-helper-enabled-toggle-btn"
+                            onClick={onToggleHelperEnabled}
+                            className={`shrink-0 inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[10.5px] font-black transition cursor-pointer ${
+                              helperEnabled
+                                ? 'border-[#34D399]/70 bg-[#0A2E23] text-[#6EE7B7]'
+                                : 'border-[#64748B]/55 bg-[#18222F] text-[#CBD5E1]'
                             }`}
                           >
-                            {renderPurchaseSuccessBadge(fxKey)}
-                            <div className="flex items-start gap-2.5">
-                              <div
-                                className={`w-12 h-12 rounded-xl border border-[#D6AE5A]/35 bg-[#12262E] p-1 shrink-0 ${
-                                  fxActive ? 'shop-purchase-icon-shine' : ''
+                            <Power className="w-3 h-3" />
+                            <span>{helperEnabled ? 'Açık' : 'Kapalı'}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Filter Tabs */}
+                      <div
+                        role="group"
+                        aria-label="Özel Hayalet Filtresi"
+                        className="grid grid-cols-3 gap-1"
+                      >
+                        {(
+                          [
+                            { id: 'all', label: `Tümü (${totalAllGhosts})` },
+                            { id: 'featured', label: `5 Aşama (${totalFeaturedCount})` },
+                            { id: 'classic', label: `Klasik (${helpers.length})` },
+                          ] as const
+                        ).map((f) => {
+                          const activeFilter = specialGhostFilter === f.id;
+                          return (
+                            <button
+                              key={f.id}
+                              type="button"
+                              data-testid={`special-ghosts-filter-${f.id}`}
+                              onClick={() => setSpecialGhostFilter(f.id)}
+                              className={`py-1 px-1.5 rounded-lg text-[9.5px] sm:text-[11px] font-extrabold transition cursor-pointer truncate border ${
+                                activeFilter
+                                  ? 'border-[#FDE68A] bg-gradient-to-b from-[#FCD34D] to-[#C2780C] text-[#281302]'
+                                  : 'border-[#334F5B] bg-[#0D1E29] text-[#CBE2DC] hover:brightness-110'
+                              }`}
+                            >
+                              {f.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* CLEAN 4×4 SPECIAL GHOSTS GRID */}
+                    <div
+                      data-testid="special-ghosts-4x4-grid"
+                      className="grid grid-cols-4 gap-1.5 sm:gap-2.5"
+                    >
+                      {/* 1. EFSANEVİ ANKA HAYALETİ */}
+                      {showFeatured && (
+                        <button
+                          type="button"
+                          data-testid="shop-helper-card-helper_phoenix"
+                          onClick={() => setPhoenixDetailOpen(true)}
+                          aria-label={`Efsanevi Anka Hayaleti - ${phoenixOwned ? (phoenixEquipped ? 'Aktif Yardımcı' : 'Sahip olundu') : phoenixPrice}`}
+                          className={`group relative rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
+                            phoenixEquipped
+                              ? 'border-[#34D399] bg-gradient-to-b from-[#173B2F] to-[#0B1D1B] shadow-[0_0_14px_rgba(52,211,153,0.28)]'
+                              : 'border-[#F5C95B]/80 bg-gradient-to-b from-[#33180D] via-[#21110C] to-[#130C0B] shadow-[0_4px_14px_rgba(245,158,11,0.18)]'
+                          }`}
+                        >
+                          <div className="w-full flex items-center justify-between gap-0.5 min-h-[14px]">
+                            <span className="inline-flex items-center gap-0.5 rounded bg-gradient-to-r from-[#F59E0B] to-[#B45309] px-1 py-[1px] text-[7px] sm:text-[8.5px] font-black text-[#261004] leading-none">
+                              <Star className="w-2 h-2 fill-current" />
+                              EFS
+                            </span>
+                            {phoenixEquipped && (
+                              <span className="w-3.5 h-3.5 rounded-full bg-[#34D399] text-[#05241A] flex items-center justify-center">
+                                <Check className="w-2.5 h-2.5 stroke-[3]" />
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="w-11 h-11 sm:w-16 sm:h-16 rounded-xl border border-[#F5C95B]/70 bg-[#1B0E09] p-0.5 flex items-center justify-center overflow-hidden">
+                            <PhoenixGhostArt className="w-full h-full group-hover:scale-105 transition" />
+                          </div>
+
+                          <span className="w-full text-[8.5px] sm:text-[11px] font-extrabold text-[#FFF3D1] leading-[1.15] line-clamp-2 min-h-[20px] sm:min-h-[26px] flex items-center justify-center">
+                            Anka Hayaleti
+                          </span>
+
+                          <span
+                            className={`w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black truncate ${
+                              phoenixEquipped
+                                ? 'bg-[#0C362C] border border-[#34D399]/70 text-[#A7F3D0]'
+                                : phoenixOwned
+                                ? 'bg-[#2E2212] border border-[#F5C95B]/60 text-[#FDE68A]'
+                                : 'bg-gradient-to-b from-[#FFE268] to-[#C87A10] text-[#261004]'
+                            }`}
+                          >
+                            {phoenixEquipped ? 'Aktif ✓' : phoenixOwned ? 'Seç' : phoenixPrice}
+                          </span>
+                        </button>
+                      )}
+
+                      {/* 2. EFSANEVİ EJDERHA (5-Stage Legendary Pack) */}
+                      {showFeatured &&
+                        legendaryPackHelpers.map((def) => {
+                          const dragonOwned = resolvedDragonCatalog.owned;
+                          const dragonLevel = dragonOwned
+                            ? Math.max(
+                                1,
+                                Math.min(
+                                  DRAGON_MAX_EVOLUTION_LEVEL,
+                                  resolvedDragonCatalog.currentLevel || 1
+                                )
+                              )
+                            : 1;
+                          const currentStage = getDragonEvolutionStage(dragonLevel);
+                          const equipped = isShopItemEquipped(goldWallet, DRAGON_HELPER_ID);
+                          const starter = resolvedDragonCatalog.starterPack;
+
+                          return (
+                            <button
+                              key={def.id}
+                              type="button"
+                              data-testid={`shop-helper-card-${def.id}`}
+                              onClick={() => setInspectedHelperId(DRAGON_HELPER_ID)}
+                              aria-label={`${def.name} 5 aşamalı detaylarını aç`}
+                              className={`group relative rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
+                                equipped
+                                  ? 'border-[#34D399] bg-gradient-to-b from-[#173B2F] to-[#0B1D1B] shadow-[0_0_14px_rgba(52,211,153,0.28)]'
+                                  : 'border-[#F59E0B]/80 bg-gradient-to-b from-[#2B160D] via-[#1B1822] to-[#11171D] shadow-[0_4px_14px_rgba(245,158,11,0.18)]'
+                              }`}
+                            >
+                              <div className="w-full flex items-center justify-between gap-0.5 min-h-[14px]">
+                                <span className="inline-flex items-center gap-0.5 rounded bg-[#92400E] border border-[#FCD34D]/65 px-1 py-[1px] text-[7px] sm:text-[8.5px] font-black text-[#FEF3C7] leading-none">
+                                  <Flame className="w-2 h-2 text-[#FDBA74]" />
+                                  {dragonOwned ? `Sv.${dragonLevel}` : 'EFS'}
+                                </span>
+                                {equipped && (
+                                  <span className="w-3.5 h-3.5 rounded-full bg-[#34D399] text-[#05241A] flex items-center justify-center">
+                                    <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="w-11 h-11 sm:w-16 sm:h-16 rounded-xl border border-[#F59E0B]/70 bg-gradient-to-b from-[#1E130D] to-[#0B171D] p-0.5 flex items-center justify-center overflow-hidden">
+                                <img
+                                  src={currentStage.spritePath}
+                                  alt={currentStage.name}
+                                  data-testid="shop-dragon-current-sprite"
+                                  className="w-full h-full object-contain group-hover:scale-105 transition select-none"
+                                />
+                              </div>
+
+                              <span className="w-full text-[8.5px] sm:text-[11px] font-extrabold text-[#FEF3C7] leading-[1.15] line-clamp-2 min-h-[20px] sm:min-h-[26px] flex items-center justify-center">
+                                {dragonOwned ? currentStage.name : 'Efsanevi Ejderha'}
+                              </span>
+
+                              <span
+                                className={`w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black truncate ${
+                                  equipped
+                                    ? 'bg-[#0C362C] border border-[#34D399]/70 text-[#A7F3D0]'
+                                    : dragonOwned
+                                    ? 'bg-[#2E2212] border border-[#F5C95B]/60 text-[#FDE68A]'
+                                    : 'bg-gradient-to-b from-[#F59E0B] to-[#C2410C] text-[#FFFBEB]'
                                 }`}
                               >
-                                <ShopItemArt itemId={item.id} className="w-full h-full" />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-1">
-                                  <h4 className="text-xs font-extrabold text-[#F8E7B9] truncate">
-                                    {item.name}
-                                  </h4>
-                                  <span className="text-[9px] font-bold text-[#9AC2B7]">
-                                    {owned ? `Sv.${level}/${HELPER_MAX_LEVEL}` : rarityMeta.label}
-                                  </span>
-                                </div>
-                                <p className="mt-0.5 text-[10px] text-[#B0CEC5] leading-snug">
-                                  {levelSpec
-                                    ? `${formatHelperTapRange(levelSpec)} (${effInterval} dokunuş · %${supportPct})`
-                                    : item.description}
-                                </p>
-                              </div>
-                            </div>
+                                {equipped
+                                  ? 'Aktif ✓'
+                                  : dragonOwned
+                                  ? `Sv.${dragonLevel}/5`
+                                  : starter.displayPrice}
+                              </span>
+                            </button>
+                          );
+                        })}
 
-                            <div className="flex items-center gap-1.5">
-                              {!owned ? (
-                                <button
-                                  type="button"
-                                  data-testid={`shop-buy-helper-${item.id}`}
-                                  onClick={() => {
-                                    runDirectPurchase(() => {
-                                      const res = onPurchaseItem(item.id);
-                                      showToast(
-                                        res.ok ? 'success' : 'warn',
-                                        res.ok
-                                          ? `${item.name} satın alındı!`
-                                          : res.error || 'Yetersiz altın.'
-                                      );
-                                      if (res.ok) {
-                                        triggerPurchaseSuccess(fxKey, 'Satın Alındı!');
-                                      }
-                                    });
-                                  }}
-                                  className="flex-1 py-1.5 rounded-lg bg-gradient-to-b from-[#EED081] to-[#C29336] text-[#1A1308] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
-                                >
-                                  <ShopGoldCoinIcon className="w-3.5 h-3.5" />
-                                  {formatNumber(item.price)}
-                                </button>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const res = onToggleEquipItem(item.id);
-                                      if (res.ok) {
-                                        showToast(
-                                          'info',
-                                          res.equipped
-                                            ? `${item.name} kuşanıldı.`
-                                            : `${item.name} çıkarıldı.`
-                                        );
-                                      }
-                                    }}
-                                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer ${
-                                      equipped
-                                        ? 'bg-[#0C362C] border border-[#34D399]/60 text-[#A7F3D0]'
-                                        : 'bg-[#152B33] border border-[#2F525C] text-[#D4E7E0]'
+                      {/* 3. 11 CATALOG HELPERS (6 Basic Gold + 5 Advanced Crystal) */}
+                      {showFeatured &&
+                        [...basicCatalogHelpers, ...advancedCatalogHelpers].map((def) => {
+                          const owned = ownedHelpersSet.has(def.id);
+                          const equipped = isShopItemEquipped(goldWallet, def.id);
+                          const helperLevel = owned
+                            ? clampCatalogHelperEvolutionLevel(
+                                goldWallet.helperLevels[def.id] ?? 1
+                              )
+                            : 1;
+                          const spriteSrc = getHelperSpritePath(def.id, helperLevel);
+                          const permanentlyUnlocked =
+                            owned ||
+                            unlockedCatalogSet.has(def.id) ||
+                            playerMaxLevel >= def.unlockLevel;
+                          const isSilhouetteLocked = !permanentlyUnlocked;
+                          const isGold = def.currency === 'gold';
+                          const fxKey = `catalog-helper-${def.id}`;
+                          const fxActive = isPurchaseFxActive(fxKey);
+
+                          return (
+                            <button
+                              key={def.id}
+                              type="button"
+                              data-testid={`shop-helper-card-${def.id}`}
+                              data-locked={isSilhouetteLocked ? 'true' : 'false'}
+                              onClick={() => {
+                                if (isSilhouetteLocked) {
+                                  setInspectedLockedHelperId(def.id);
+                                  return;
+                                }
+                                setInspectedHelperId(def.id);
+                              }}
+                              aria-label={
+                                isSilhouetteLocked
+                                  ? `${def.name} kilitli — Seviye ${def.unlockLevel} ile açılır`
+                                  : `${def.name} 5 aşamalı detaylarını aç`
+                              }
+                              className={`group relative rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
+                                equipped
+                                  ? 'border-[#34D399] bg-gradient-to-b from-[#14392E] to-[#091B1B] shadow-[0_0_12px_rgba(52,211,153,0.25)]'
+                                  : isSilhouetteLocked
+                                  ? 'border-[#2D434D] bg-gradient-to-b from-[#111D26] to-[#081118]'
+                                  : isGold
+                                  ? 'border-[#C89A54]/75 bg-gradient-to-b from-[#342619] to-[#1B1410]'
+                                  : 'border-[#4FC4BD]/75 bg-gradient-to-b from-[#12333E] to-[#0B1E28]'
+                              } ${fxActive ? 'shop-purchase-success-card' : ''}`}
+                            >
+                              {renderPurchaseSuccessBadge(fxKey)}
+
+                              <div className="w-full flex items-center justify-between gap-0.5 min-h-[14px]">
+                                {isSilhouetteLocked ? (
+                                  <span
+                                    data-testid={`helper-silhouette-lock-${def.id}`}
+                                    className="inline-flex items-center gap-0.5 rounded bg-[#18242E] border border-[#475569]/60 px-1 py-[1px] text-[7px] sm:text-[8.5px] font-black text-[#CBD5E1] leading-none"
+                                  >
+                                    <Lock className="w-2 h-2" />
+                                    Sv.{def.unlockLevel}
+                                  </span>
+                                ) : owned ? (
+                                  <span
+                                    data-testid={`shop-helper-level-badge-${def.id}`}
+                                    className="rounded bg-[#0A2C24] border border-[#34D399]/65 px-1 py-[1px] text-[7px] sm:text-[8.5px] font-black text-[#A7F3D0] leading-none"
+                                  >
+                                    Sv.{helperLevel}/5
+                                  </span>
+                                ) : (
+                                  <span
+                                    className={`rounded px-1 py-[1px] text-[7px] sm:text-[8.5px] font-black leading-none ${
+                                      isGold
+                                        ? 'bg-[#3A2812] text-[#FDE68A]'
+                                        : 'bg-[#0C2F39] text-[#7AF2E8]'
                                     }`}
                                   >
-                                    {equipped ? 'Kuşanıldı ✓' : 'Kuşan'}
-                                  </button>
-                                  {upgradeCost !== null && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        runDirectPurchase(() => {
-                                          const res = onUpgradeHelper(item.id);
-                                          showToast(
-                                            res.ok ? 'success' : 'warn',
-                                            res.ok
-                                              ? `${item.name} Seviye ${res.newLevel} oldu!`
-                                              : res.error || 'Yetersiz altın.'
-                                          );
-                                          if (res.ok) {
-                                            triggerPurchaseSuccess(fxKey, `Sv.${res.newLevel}!`);
-                                          }
-                                        });
-                                      }}
-                                      className="px-2.5 py-1.5 rounded-lg bg-[#2A2616] border border-[#E5BE67]/50 text-[#FDE68A] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <ArrowUpCircle className="w-3.5 h-3.5" />
-                                      {formatNumber(upgradeCost)}
-                                    </button>
-                                  )}
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                                    5 AŞAMA
+                                  </span>
+                                )}
+                                {equipped && (
+                                  <span className="w-3.5 h-3.5 rounded-full bg-[#34D399] text-[#05241A] flex items-center justify-center">
+                                    <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                  </span>
+                                )}
                               </div>
-                            </div>
 
-                            {/* 5. DİĞER 12 YARDIMCI HAYALET (6 Temel + 5 Gelişmiş) */}
-                            <div
-                              data-testid="shop-other-helpers-group"
-                              className="pt-2 border-t border-[#24414B] space-y-3"
+                              <div
+                                className={`w-11 h-11 sm:w-16 sm:h-16 rounded-xl border p-0.5 flex items-center justify-center overflow-hidden bg-[#09151B] ${
+                                  isSilhouetteLocked
+                                    ? 'border-[#324A52]'
+                                    : isGold
+                                    ? 'border-[#E5BE67]/55'
+                                    : 'border-[#5EEAD4]/55'
+                                }`}
+                              >
+                                <img
+                                  src={spriteSrc}
+                                  alt={
+                                    isSilhouetteLocked
+                                      ? 'Kilitli Yardımcı Hayalet'
+                                      : `${def.name} Sv.${helperLevel}`
+                                  }
+                                  loading="lazy"
+                                  className={`w-full h-full object-contain transition select-none ${
+                                    isSilhouetteLocked
+                                      ? 'grayscale brightness-[0.26] contrast-150 blur-[1px] opacity-80'
+                                      : 'group-hover:scale-105'
+                                  }`}
+                                />
+                              </div>
+
+                              <span className="w-full text-[8.5px] sm:text-[11px] font-extrabold text-[#FFF9E6] leading-[1.15] line-clamp-2 min-h-[20px] sm:min-h-[26px] flex items-center justify-center">
+                                {def.name}
+                              </span>
+
+                              <span
+                                className={`w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black inline-flex items-center justify-center gap-0.5 truncate ${
+                                  equipped
+                                    ? 'bg-[#0C362C] border border-[#34D399]/70 text-[#A7F3D0]'
+                                    : owned
+                                    ? 'bg-[#173038] border border-[#34D399]/45 text-[#D4E7E0]'
+                                    : isSilhouetteLocked
+                                    ? 'bg-[#121F27] border border-[#2C424B] text-[#8AA4A0]'
+                                    : isGold
+                                    ? 'bg-gradient-to-b from-[#FFE268] to-[#C87A10] text-[#261004]'
+                                    : 'bg-gradient-to-b from-[#2FA39A] to-[#124E52] text-[#F2FFFD]'
+                                }`}
+                              >
+                                {equipped ? (
+                                  'Aktif ✓'
+                                ) : owned ? (
+                                  'Seç'
+                                ) : isSilhouetteLocked ? (
+                                  <>
+                                    <Lock className="w-2.5 h-2.5 shrink-0" />
+                                    <span>Kilitli</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    {isGold ? (
+                                      <ShopGoldCoinIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                                    ) : (
+                                      <SwampCrystalIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                                    )}
+                                    <span className="font-mono-num tabular-nums">
+                                      {formatNumber(def.price)}
+                                    </span>
+                                  </>
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+
+                      {/* 4. 6 KLASİK YARDIMCI HAYALET (Integrated seamlessly into the 4×4 Grid) */}
+                      {showClassic &&
+                        helpers.map((item: ShopCatalogItem) => {
+                          const owned = ownedHelpersSet.has(item.id);
+                          const equipped = isShopItemEquipped(goldWallet, item.id);
+                          const level = owned ? goldWallet.helperLevels[item.id] ?? 1 : 1;
+                          const fxKey = `helper-${item.id}`;
+                          const fxActive = isPurchaseFxActive(fxKey);
+
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              data-testid={`shop-helper-card-${item.id}`}
+                              onClick={() => setInspectedClassicHelperId(item.id)}
+                              aria-label={`${item.name} detaylarını aç - ${owned ? `Seviye ${level}` : `${formatNumber(item.price)} altın`}`}
+                              className={`group relative rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
+                                equipped
+                                  ? 'border-[#34D399] bg-gradient-to-b from-[#14392E] to-[#091B1B] shadow-[0_0_12px_rgba(52,211,153,0.25)]'
+                                  : 'border-[#9B7242]/75 bg-gradient-to-b from-[#2A1D3D] to-[#161025]'
+                              } ${fxActive ? 'shop-purchase-success-card' : ''}`}
                             >
-                              {renderCatalogGroup(
-                                'Temel Yardımcı Hayaletler (6)',
-                                'Altın · 12 sn Otomatik Dokunuş',
-                                'basic'
-                              )}
-                              {renderCatalogGroup(
-                                'Gelişmiş Yardımcı Hayaletler (5)',
-                                'Kristal · 5,5–6 sn Özel Yetenekler',
-                                'advanced'
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()}
+                              {renderPurchaseSuccessBadge(fxKey)}
+
+                              <div className="w-full flex items-center justify-between gap-0.5 min-h-[14px]">
+                                <span className="rounded bg-[#221636] border border-[#A78BFA]/45 px-1 py-[1px] text-[7px] sm:text-[8.5px] font-black text-[#DDD6FE] leading-none">
+                                  {owned ? `Sv.${level}/5` : 'KLASİK'}
+                                </span>
+                                {equipped && (
+                                  <span className="w-3.5 h-3.5 rounded-full bg-[#34D399] text-[#05241A] flex items-center justify-center">
+                                    <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="w-11 h-11 sm:w-16 sm:h-16 rounded-xl border border-[#D6AE5A]/55 bg-[#12202A] p-1 flex items-center justify-center overflow-hidden">
+                                <ShopItemArt
+                                  itemId={item.id}
+                                  className="w-full h-full group-hover:scale-105 transition"
+                                />
+                              </div>
+
+                              <span className="w-full text-[8.5px] sm:text-[11px] font-extrabold text-[#F8E7B9] leading-[1.15] line-clamp-2 min-h-[20px] sm:min-h-[26px] flex items-center justify-center">
+                                {item.name}
+                              </span>
+
+                              <span
+                                className={`w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black inline-flex items-center justify-center gap-0.5 truncate ${
+                                  equipped
+                                    ? 'bg-[#0C362C] border border-[#34D399]/70 text-[#A7F3D0]'
+                                    : owned
+                                    ? 'bg-[#173038] border border-[#34D399]/45 text-[#D4E7E0]'
+                                    : 'bg-gradient-to-b from-[#FFE268] to-[#C87A10] text-[#261004]'
+                                }`}
+                              >
+                                {equipped ? (
+                                  'Aktif ✓'
+                                ) : owned ? (
+                                  'Kuşan'
+                                ) : (
+                                  <>
+                                    <ShopGoldCoinIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                                    <span className="font-mono-num tabular-nums">
+                                      {formatNumber(item.price)}
+                                    </span>
+                                  </>
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
                     </div>
-                  )}
-                </section>
-              </div>
-            )}
+                  </section>
+                </div>
+              );
+            })()}
           </div>
+        </div>
         </div>
 
         {/* CHEST REWARD REVEAL OVERLAY */}
@@ -3152,7 +2830,122 @@ export function GhostShopModal({
               onBuyDragonStarter={handleRealMoneyDragonStarterBuy}
               onBuyDragonSingleUpgrade={handleRealMoneyDragonSingleUpgrade}
               onBuyDragonFullEvolution={handleRealMoneyDragonFullEvolution}
+              billingRestoring={billingRestoring}
+              onRestorePurchases={handleRestorePurchases}
               onClose={() => setInspectedHelperId(null)}
+            />
+          );
+        })()}
+
+        {/* PHOENIX DETAIL & ACTION MODAL */}
+        <PhoenixDetailModal
+          open={phoenixDetailOpen}
+          owned={
+            Boolean(phoenixStoreProduct?.owned) ||
+            ownedHelpersSet.has(PHOENIX_HELPER_ID)
+          }
+          equipped={isShopItemEquipped(goldWallet, PHOENIX_HELPER_ID)}
+          priceLabel={
+            phoenixStoreProduct?.displayPrice ??
+            GOOGLE_PLAY_PHOENIX_PACK.configuredDefaultPriceLabel
+          }
+          quotaRemainingSec={phoenixQuotaRemainingSec}
+          quotaExhausted={phoenixQuotaExhausted}
+          onBuy={() => onOpenPhoenixOffer?.()}
+          onToggleEquip={() => {
+            const phoenixEquipped = isShopItemEquipped(goldWallet, PHOENIX_HELPER_ID);
+            if (phoenixEquipped) {
+              const res = onToggleEquipItem(PHOENIX_HELPER_ID);
+              if (res.ok) showToast('info', 'Efsanevi Anka Hayaleti çıkarıldı.');
+            } else if (onSelectActiveHelper) {
+              onSelectActiveHelper(PHOENIX_HELPER_ID);
+              showToast('success', 'Efsanevi Anka Hayaleti aktif yardımcı seçildi.');
+            } else {
+              const res = onToggleEquipItem(PHOENIX_HELPER_ID);
+              if (res.ok) showToast('success', 'Efsanevi Anka Hayaleti kuşanıldı.');
+            }
+          }}
+          onClose={() => setPhoenixDetailOpen(false)}
+        />
+
+        {/* CLASSIC HELPER DETAIL & ACTION MODAL */}
+        {inspectedClassicHelperId && (() => {
+          const classicItem = helpers.find((h) => h.id === inspectedClassicHelperId) ?? null;
+          if (!classicItem) return null;
+          const classicOwned = ownedHelpersSet.has(classicItem.id);
+          const classicEquipped = isShopItemEquipped(goldWallet, classicItem.id);
+          const classicLevel = classicOwned ? goldWallet.helperLevels[classicItem.id] ?? 1 : 1;
+          return (
+            <ClassicHelperDetailModal
+              open={true}
+              item={classicItem}
+              owned={classicOwned}
+              equipped={classicEquipped}
+              level={classicLevel}
+              goldBalance={goldWallet.balance}
+              selectedDifficulty={selectedDifficulty}
+              onBuy={(itemId) => {
+                runDirectPurchase(() => {
+                  const res = onPurchaseItem(itemId);
+                  showToast(
+                    res.ok ? 'success' : 'warn',
+                    res.ok
+                      ? `${classicItem.name} satın alındı!`
+                      : res.error || 'Yetersiz altın.'
+                  );
+                  if (res.ok) {
+                    triggerPurchaseSuccess(`helper-${itemId}`, 'Satın Alındı!');
+                  }
+                });
+              }}
+              onToggleEquip={(itemId) => {
+                const res = onToggleEquipItem(itemId);
+                if (res.ok) {
+                  showToast(
+                    'info',
+                    res.equipped
+                      ? `${classicItem.name} kuşanıldı.`
+                      : `${classicItem.name} çıkarıldı.`
+                  );
+                }
+              }}
+              onUpgrade={(itemId) => {
+                runDirectPurchase(() => {
+                  const res = onUpgradeHelper(itemId);
+                  showToast(
+                    res.ok ? 'success' : 'warn',
+                    res.ok
+                      ? `${classicItem.name} Seviye ${res.newLevel} oldu!`
+                      : res.error || 'Yetersiz altın.'
+                  );
+                  if (res.ok) {
+                    triggerPurchaseSuccess(`helper-${itemId}`, `Sv.${res.newLevel}!`);
+                  }
+                });
+              }}
+              onClose={() => setInspectedClassicHelperId(null)}
+            />
+          );
+        })()}
+
+        {/* LOCKED CATALOG HELPER UNLOCK CONDITION MODAL */}
+        {inspectedLockedHelperId && (() => {
+          const lockedDef = getCatalogHelperDefinition(inspectedLockedHelperId);
+          if (!lockedDef) return null;
+          const lockedEval = evaluateShopPurchaseLock({
+            paymentCurrency: lockedDef.currency,
+            requiredLevel: lockedDef.unlockLevel,
+            requiredDifficulty: lockedDef.requiredDifficulty,
+            playerMaxLevel,
+            unlockedDifficulties,
+            permanentlyUnlocked: false,
+          });
+          return (
+            <LockedHelperInfoModal
+              open={true}
+              definition={lockedDef}
+              lockResult={lockedEval}
+              onClose={() => setInspectedLockedHelperId(null)}
             />
           );
         })()}

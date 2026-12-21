@@ -444,6 +444,7 @@ export interface HelperCompanionHudInfo {
   readonly phoenixQuotaExhausted: boolean;
   readonly phoenixQuotaRemainingSec: number;
   readonly isLegendary: boolean;
+  readonly isContinuousAttack: boolean;
   readonly attackMode: HelperAttackMode;
   readonly autoAttackTimerSec: number;
   readonly autoAttackIntervalSec: number;
@@ -454,6 +455,10 @@ export interface HelperCompanionHudInfo {
   readonly autoCatchCount: number;
   readonly lastAutoCatchTick: number;
   readonly flashActive: boolean;
+}
+
+export function isContinuousAttackHelper(value: string | null | undefined): boolean {
+  return value === DRAGON_HELPER_ID;
 }
 
 export function isPhoenixHelperId(
@@ -801,13 +806,15 @@ export function pushHelperAttackBeamFx(
     variant: extra?.variant,
     age: 0,
     duration:
-      helperId === PHOENIX_HELPER_ID || helperId === 'helper_dragon'
-        ? 0.48
-        : helperId === 'helper_electric' || helperId === 'helper_frost'
-          ? 0.44
-          : helperId === 'helper_spark' || helperId === 'helper_shadow'
-            ? 0.38
-            : 0.36,
+      helperId === 'helper_dragon'
+        ? 0.62
+        : helperId === PHOENIX_HELPER_ID
+          ? 0.48
+          : helperId === 'helper_electric' || helperId === 'helper_frost'
+            ? 0.44
+            : helperId === 'helper_spark' || helperId === 'helper_shadow'
+              ? 0.38
+              : 0.36,
   });
   if (companion.activeAttackFx.length > 14) {
     companion.activeAttackFx.splice(0, companion.activeAttackFx.length - 14);
@@ -947,6 +954,7 @@ export function buildHelperCompanionHudInfo(
     phoenixQuotaExhausted: companion.phoenixQuotaExhausted,
     phoenixQuotaRemainingSec: companion.phoenixQuotaRemainingSec,
     isLegendary,
+    isContinuousAttack: isContinuousAttackHelper(companion.helperId),
     attackMode,
     autoAttackTimerSec: Number(companion.autoAttackTimerSec.toFixed(2)),
     autoAttackIntervalSec: companion.autoAttackIntervalSec,

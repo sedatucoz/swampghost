@@ -184,6 +184,9 @@ const AMBIENT_BUBBLE_POOL_SIZE = 28;
 const MIST_MOTE_COUNT = 20;
 const SURFACE_FLECK_COUNT = 18;
 
+/** Preparation pause (1.5–2.0s) at the start of every level before ghosts spawn or timer ticks */
+export const LEVEL_PREPARATION_DURATION_SEC = 1.75;
+
 /**
  * Controlled, milestone-stepped COMBO multiplier (capped at 5x):
  * - 0-4 kills  -> 1x
@@ -1318,6 +1321,17 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * Math.max(0, Math.min(1, t));
 }
 
+let nextEngineInstanceId = 1;
+
+function buildUniqueCompletionId(
+  state: GameState,
+  tag: 'L' | 'B',
+  completedLevel: number
+): string {
+  const instId = state.engineInstanceId ?? 0;
+  return `I${instId}:R${state.runCounter}:${tag}${completedLevel}:${++state.levelCompletionSeq}`;
+}
+
 export function createInitialState(
   width: number,
   height: number,
@@ -1330,6 +1344,8 @@ export function createInitialState(
   const level1 = getLevelConfig(1, difficulty);
   const state: GameState = {
     phase: 'title',
+    awaitingLevelCompleteModal: false,
+    engineInstanceId: nextEngineInstanceId++,
     difficulty,
     runCounter: 0,
     scoredGhostIds: new Set<number>(),
@@ -1358,6 +1374,7 @@ export function createInitialState(
     levelTarget: level1.requiredPoints,
     levelDuration: level1.timeLimitSeconds,
     timeRemaining: level1.timeLimitSeconds,
+    levelPrepTimer: 0,
     levelTransitionTimer: 0,
     levelCompleteRetreatTimer: 0,
     levelTransitionInfo: null,
@@ -1455,6 +1472,7 @@ export function createInitialState(
     cosmeticEffects: createCosmeticEffectsRuntime(),
     itemIntroSurgeActive: false,
     activeItemDemo: null,
+    awaitingStartConfirm: false,
     summary: null,
   };
 
@@ -1682,7 +1700,11 @@ export function startGame(
   startLevel = 1,
   difficultyOverride?: DifficultyId,
   isAdminTest = false,
-  initialLivesOverride?: number
+  initialLivesOverride?: number,
+  options?: {
+    readonly startPausedAwaitingConfirm?: boolean;
+    readonly preparationDurationSec?: number;
+  }
 ): void {
   if (difficultyOverride !== undefined) {
     state.difficulty = resolveDifficultyId(difficultyOverride);
@@ -1695,7 +1717,17 @@ export function startGame(
     ? getBossConfig(cfg.level).timeLimitSeconds
     : cfg.timeLimitSeconds;
 
-  state.phase = 'playing';
+  const startPaused = Boolean(options?.startPausedAwaitingConfirm);
+  const prepSec =
+    !startPaused &&
+    options?.preparationDurationSec !== undefined &&
+    Number.isFinite(options.preparationDurationSec)
+      ? Math.max(0, options.preparationDurationSec)
+      : 0;
+  state.phase = startPaused ? 'paused' : 'playing';
+  state.awaitingStartConfirm = startPaused;
+  state.awaitingLevelCompleteModal = false;
+  state.runCounter += 1;
   state.isAdminTest = Boolean(isAdminTest);
   if (!state.isAdminTest) {
     state.adminSpeedMultiplier = 1;
@@ -1727,6 +1759,7 @@ export function startGame(
   state.levelTarget = cfg.requiredPoints;
   state.levelDuration = levelDuration;
   state.timeRemaining = levelDuration;
+  state.levelPrepTimer = prepSec;
   state.levelTransitionTimer = 0;
   state.levelCompleteRetreatTimer = 0;
   state.levelTransitionInfo = null;
@@ -1793,9 +1826,22 @@ export function startGame(
     state.height,
     state.height * state.swampHorizonRatio
   );
+  if (startPaused) {
+    // Hold arena completely still (zero ghosts, zero timer tick, zero penalties) until DEVAM ET is pressed
+    state.spawnCooldown = 99;
+    return;
+  }
+
   // Initiate the one-time full-width Global Descent at the start of gameplay
   triggerGlobalSwampDescent(state.swampMesh);
   scheduleLevelEntryIntro(state, cfg.level);
+
+  if (prepSec > 0) {
+    // Keep arena clear & timer paused during the 1.75s level preparation window;
+    // the first ghost or Boss spawns smoothly the instant levelPrepTimer reaches 0.
+    state.spawnCooldown = 0;
+    return;
+  }
 
   if (bossEncounter) {
     spawnBossForLevel(state, rng);
@@ -1806,6 +1852,42 @@ export function startGame(
   }
 }
 
+/**
+ * Releases the pre-start arena confirmation hold when the player taps DEVAM ET inside OYUNA BAŞLA?:
+ * activates gameplay and begins the clean 1.75s level preparation window before the first ghost
+ * emerges and the timer starts counting down.
+ */
+export function confirmArenaStart(
+  state: GameState,
+  rng: () => number = Math.random,
+  preparationDurationSec = LEVEL_PREPARATION_DURATION_SEC
+): boolean {
+  if (!state.awaitingStartConfirm || state.phase !== 'paused') {
+    return false;
+  }
+  state.awaitingStartConfirm = false;
+  state.phase = 'playing';
+  const cfg = getLevelConfig(state.level, state.difficulty);
+  const bossEncounter = isBossLevel(cfg.level);
+  const prepSec = Number.isFinite(preparationDurationSec)
+    ? Math.max(0, preparationDurationSec)
+    : 0;
+  state.levelPrepTimer = prepSec;
+  triggerGlobalSwampDescent(state.swampMesh);
+  if (prepSec > 0) {
+    state.spawnCooldown = 0;
+    return true;
+  }
+  if (bossEncounter) {
+    spawnBossForLevel(state, rng);
+    state.spawnCooldown = 99;
+  } else {
+    spawnNextScheduledGhost(state, rng, false);
+    state.spawnCooldown = computeNextSpawnDelay(cfg, rng);
+  }
+  return true;
+}
+
 export function pauseGame(state: GameState): void {
   if (state.phase === 'playing') {
     state.phase = 'paused';
@@ -1813,7 +1895,8 @@ export function pauseGame(state: GameState): void {
 }
 
 export function resumeGame(state: GameState): void {
-  if (state.phase === 'paused') {
+  if (state.phase === 'paused' && !state.awaitingStartConfirm) {
+    state.awaitingLevelCompleteModal = false;
     state.phase = 'playing';
   }
 }
@@ -1821,6 +1904,8 @@ export function resumeGame(state: GameState): void {
 export function returnToTitle(state: GameState): void {
   const level1 = getLevelConfig(1, state.difficulty);
   state.phase = 'title';
+  state.awaitingStartConfirm = false;
+  state.awaitingLevelCompleteModal = false;
   state.isAdminTest = false;
   state.adminSpeedMultiplier = 1;
   state.levelPlayElapsedSec = 0;
@@ -1838,6 +1923,7 @@ export function returnToTitle(state: GameState): void {
   state.levelTarget = level1.requiredPoints;
   state.levelDuration = level1.timeLimitSeconds;
   state.timeRemaining = level1.timeLimitSeconds;
+  state.levelPrepTimer = 0;
   state.levelTransitionTimer = 0;
   state.levelCompleteRetreatTimer = 0;
   state.levelTransitionInfo = null;
@@ -2386,6 +2472,7 @@ export function reviveFromGameOver(
   state.missedCount = 0;
   state.gameOverReason = null;
   state.summary = null;
+  state.awaitingLevelCompleteModal = false;
   state.phase = 'playing';
 
   // If the round ended on timer expiry, grant a fresh level timer window;
@@ -2424,7 +2511,7 @@ function advanceToNextLevel(state: GameState, carryXp = 0): number {
   autoCollectRemainingDropsOnLevelComplete(state);
   if (!isBossLevel(completedLevel)) {
     state.lastCompletedLevelStats = {
-      completionId: `${state.runCounter}:L${completedLevel}:${++state.levelCompletionSeq}`,
+      completionId: buildUniqueCompletionId(state, 'L', completedLevel),
       difficulty: state.difficulty,
       level: completedLevel,
       score: state.levelScore,
@@ -2478,6 +2565,7 @@ function advanceToNextLevel(state: GameState, carryXp = 0): number {
   state.itemIntroSurgeActive = false;
   state.activeItemDemo = null;
   state.levelCompleteRetreatTimer = 0;
+  state.levelPrepTimer = 0;
   state.levelTransitionTimer = LEVEL_TRANSITION_DURATION;
   state.levelTransitionInfo = {
     completedLevel,
@@ -2554,6 +2642,7 @@ export function enterLevelCompleteRetreat(
   durationSec = 2.0
 ): void {
   const safeDuration = Math.max(0.25, durationSec);
+  state.awaitingLevelCompleteModal = true;
   state.levelCompleteRetreatTimer = safeDuration;
   state.levelTransitionTimer = 0;
   state.levelTransitionInfo = null;
@@ -3762,7 +3851,7 @@ export function getGhostVisualBounds(
 }
 
 export function isGhostTappable(ghost: GhostEntity): boolean {
-  if (ghost.ambient || ghost.caught) return false;
+  if (ghost.ambient || ghost.caught || ghost.missHandled) return false;
   // Retiring level-transition ghosts carry noMissPenalty without active intro/demo flags;
   // Level 2–6 intro/demo ghosts MUST always remain 100% tappable!
   if (ghost.noMissPenalty && !ghost.isIntroDemoGhost && !ghost.isIntroSurgeGhost) return false;
@@ -3784,7 +3873,8 @@ export function isGhostTappable(ghost: GhostEntity): boolean {
   if (ghost.movementMode === 'approach') {
     const stage = ghost.approach?.approachStage ?? 'approaching';
     if (stage === 'retreating') {
-      return ghost.emergeProgress >= 0.22 && ghost.opacity >= 0.24;
+      // Visual-only post-strike swamp sink: never tappable once strike has landed
+      return false;
     }
     const p = ghost.approach?.progress ?? 0;
     return p <= APPROACH_REACH_PROGRESS + 0.04;
@@ -3961,7 +4051,7 @@ function handleBossTap(
       state,
       bounds.cx,
       Math.max(78, bounds.hitCy - bounds.ry * 0.62),
-      `-1 · ${boss.hp}/${boss.maxHp}`,
+      `${boss.hp} DOKUNUŞ KALDI`,
       PALETTE.cream
     );
 
@@ -4066,7 +4156,7 @@ function handleBossTap(
     rewardPoints,
   };
   state.lastCompletedLevelStats = {
-    completionId: `${state.runCounter}:B${state.level}:${++state.levelCompletionSeq}`,
+    completionId: buildUniqueCompletionId(state, 'B', state.level),
     difficulty: state.difficulty,
     level: state.level,
     score: state.levelScore,
@@ -4245,6 +4335,8 @@ function processHelperValidTap(
       ghostId: chosenMech.ghost.id,
       ghostKind: chosenMech.ghost.kind,
       helperId: 'helper_machinist',
+      ...(mechResult.leveledUpTo !== undefined ? { leveledUpTo: mechResult.leveledUpTo } : {}),
+      ...(mechResult.bossDefeated ? { bossDefeated: true } : {}),
     };
   }
 
@@ -4394,6 +4486,7 @@ export function handlePointerTap(
     state.phase !== 'playing' ||
     state.levelTransitionTimer > 0 ||
     state.levelCompleteRetreatTimer > 0 ||
+    state.awaitingLevelCompleteModal ||
     state.bossDefeatTimer > 0
   ) {
     return { hit: false, basePoints: 0, combo: state.streak, pointsAwarded: 0, x, y };
@@ -4566,6 +4659,12 @@ export function handlePointerTap(
           const helperAutoCaught = processHelperValidTap(state, ghost.id);
           if (helperAutoCaught) {
             bossResult.helperAutoCaught = helperAutoCaught;
+            if (helperAutoCaught.bossDefeated) {
+              bossResult.bossDefeated = true;
+            }
+            if (helperAutoCaught.leveledUpTo !== undefined) {
+              bossResult.leveledUpTo = helperAutoCaught.leveledUpTo;
+            }
           }
         }
         return bossResult;
@@ -4756,17 +4855,15 @@ export function handlePointerTap(
           isFiery ? '#FB923C' : PALETTE.swampSurface,
           'splash'
         );
-        emitFloatingText(
-          state,
-          bounds.cx,
-          Math.max(76, bounds.hitCy - bounds.ry * 0.55),
-          isScary
-            ? `PENÇE! ${ghost.hp}/${ghost.maxHp}`
-            : isFiery
-            ? `KAÇTI! ${ghost.hp}/${ghost.maxHp}`
-            : `-1 · ${ghost.hp}/${ghost.maxHp}`,
-          isFiery ? '#FDE047' : PALETTE.cream
-        );
+        if (isScary || isFiery) {
+          emitFloatingText(
+            state,
+            bounds.cx,
+            Math.max(76, bounds.hitCy - bounds.ry * 0.55),
+            isScary ? 'PENÇE!' : 'KAÇTI!',
+            isFiery ? '#FDE047' : PALETTE.cream
+          );
+        }
 
         const helperAutoCaught = processHelperValidTap(state, ghost.id);
         return {
@@ -4784,6 +4881,10 @@ export function handlePointerTap(
           pointsAwarded: 0,
           xpAwarded: 0,
           coinsAwarded: 0,
+          ...(helperAutoCaught?.leveledUpTo !== undefined
+            ? { leveledUpTo: helperAutoCaught.leveledUpTo }
+            : {}),
+          ...(helperAutoCaught?.bossDefeated ? { bossDefeated: true } : {}),
           ...(helperAutoCaught ? { helperAutoCaught } : {}),
           x: bounds.cx,
           y: bounds.cy,
@@ -4987,6 +5088,9 @@ export function handlePointerTap(
         !isPhoenixAuto && leveledUpTo === undefined
           ? processHelperValidTap(state, ghost.id)
           : undefined;
+      if (leveledUpTo === undefined && helperAutoCaught?.leveledUpTo !== undefined) {
+        leveledUpTo = helperAutoCaught.leveledUpTo;
+      }
 
       return {
         hit: true,
@@ -5001,6 +5105,7 @@ export function handlePointerTap(
         coinsAwarded,
         comboLeveledUp: leveledUpMultiplier,
         leveledUpTo,
+        ...(helperAutoCaught?.bossDefeated ? { bossDefeated: true } : {}),
         ...(helperAutoCaught ? { helperAutoCaught } : {}),
         ...(isPhoenixAuto ? { phoenixAutoAttack: true } : {}),
         x: bounds.cx,
@@ -5154,7 +5259,8 @@ const LEVEL6_MAGNET_DEMO_COIN_COUNT = 9;
 function spawnTemporaryItemIntroSurgeGhost(
   state: GameState,
   rng: () => number,
-  markDemo = true
+  markDemo = true,
+  staggerIndex = 0
 ): GhostEntity | null {
   const created = spawnRandomGhost(state, rng, false);
   if (!created) return null;
@@ -5163,14 +5269,10 @@ function spawnTemporaryItemIntroSurgeGhost(
     created.isIntroDemoGhost = true;
   }
   created.noMissPenalty = true;
+  // Preserve natural swamp emergence from spawn points (emergeProgress starts at 0, staggered smoothly;
+  // NEVER pop instantly at 100% visibility).
   if (created.lifecycle === 'bubbling') {
-    created.phaseDuration = Math.min(created.phaseDuration, 0.18);
-  }
-  if (markDemo && created.movementMode !== 'approach') {
-    created.lifecycle = 'rising';
-    created.phaseTime = created.phaseDuration * 0.45;
-    created.emergeProgress = 0.65;
-    created.opacity = 1;
+    created.phaseDuration = Math.min(0.65, 0.12 + staggerIndex * 0.24);
   }
   return created;
 }
@@ -5278,7 +5380,7 @@ export function startItemIntroSurge(
     .map((g) => g.id);
 
   for (let i = 0; i < 2 && activeSurge < ITEM_INTRO_SURGE_MAX_EXTRA_GHOSTS; i++) {
-    const extra = spawnTemporaryItemIntroSurgeGhost(state, rng, Boolean(gift));
+    const extra = spawnTemporaryItemIntroSurgeGhost(state, rng, Boolean(gift), i);
     if (extra) {
       activeSurge += 1;
       stagedGhostIds.push(extra.id);
@@ -5335,25 +5437,22 @@ export function commitItemIntroUse(
     const g = liveDemoGhosts[i];
     g.isIntroDemoGhost = true;
     g.noMissPenalty = true;
-    if (g.lifecycle === 'bubbling' || g.lifecycle === 'sinking') {
-      g.lifecycle = 'hovering';
+    // Keep already-emerging ghosts rising naturally from the swamp; only prevent sinking away prematurely
+    if (g.lifecycle === 'sinking') {
+      g.lifecycle = 'rising';
       g.phaseTime = 0;
-      g.phaseDuration = Math.max(2.6, g.phaseDuration);
-      g.emergeProgress = 1;
+      g.phaseDuration = Math.max(0.65, g.phaseDuration);
       g.opacity = 1;
-    } else if (g.emergeProgress < 0.72) {
-      g.emergeProgress = 0.85;
-      g.opacity = 1;
+    } else if (g.lifecycle === 'hovering') {
+      g.phaseTime = 0;
+      g.phaseDuration = Math.max(2.8, g.phaseDuration);
     }
   }
+  let extraStagger = 0;
   while (liveDemoGhosts.length < 2) {
-    const extra = spawnTemporaryItemIntroSurgeGhost(state, rng, true);
+    const extra = spawnTemporaryItemIntroSurgeGhost(state, rng, true, extraStagger);
     if (!extra) break;
-    extra.lifecycle = 'hovering';
-    extra.phaseTime = 0;
-    extra.phaseDuration = 3.2;
-    extra.emergeProgress = 1;
-    extra.opacity = 1;
+    extraStagger += 1;
     liveDemoGhosts.push(extra);
   }
 
@@ -5881,19 +5980,31 @@ export function stepGame(
   }
 
   const isTitle = state.phase === 'title';
+  const inLevelPreparation = state.phase === 'playing' && state.levelPrepTimer > 0;
+  const awaitingModalHold =
+    state.phase === 'playing' && Boolean(state.awaitingLevelCompleteModal);
   const inLevelCompleteRetreat =
     state.phase === 'playing' && state.levelCompleteRetreatTimer > 0;
   const inLevelTransition =
-    state.phase === 'playing' && (state.levelTransitionTimer > 0 || inLevelCompleteRetreat);
+    state.phase === 'playing' &&
+    (state.levelTransitionTimer > 0 || inLevelCompleteRetreat || awaitingModalHold);
   let inBossDefeat = state.phase === 'playing' && state.bossDefeatTimer > 0;
 
+  let finishedPreparationNow = false;
   if (state.phase === 'playing') {
     state.elapsedTime += dt;
-    if (!inLevelTransition && !inBossDefeat) {
+    if (!inLevelPreparation && !inLevelTransition && !inBossDefeat) {
       state.levelPlayElapsedSec += dt;
     }
-    if (inLevelCompleteRetreat) {
+    if (inLevelPreparation) {
+      state.levelPrepTimer = Math.max(0, state.levelPrepTimer - dt);
+      if (state.levelPrepTimer <= 0) {
+        finishedPreparationNow = true;
+      }
+    } else if (inLevelCompleteRetreat) {
       state.levelCompleteRetreatTimer = Math.max(0, state.levelCompleteRetreatTimer - dt);
+    } else if (awaitingModalHold) {
+      // Hold arena frozen (zero timer drain, zero spawns) until LevelCompleteModal opens & player advances
     } else if (inBossDefeat) {
       state.bossDefeatTimer = Math.max(0, state.bossDefeatTimer - dt);
       if (state.bossDefeatTimer <= 0) {
@@ -5929,8 +6040,8 @@ export function stepGame(
     }
   }
 
-  // Step active ability timers & cooldowns (only while playing)
-  if (state.phase === 'playing') {
+  // Step active ability timers & cooldowns (only while playing and not in pre-level preparation)
+  if (state.phase === 'playing' && !inLevelPreparation) {
     const ab = state.abilities;
     if (ab.lanternRemaining > 0) {
       ab.lanternRemaining = Math.max(0, ab.lanternRemaining - dt);
@@ -6120,11 +6231,28 @@ export function stepGame(
       ghost.lifecycle !== 'dying' &&
       !inLevelCompleteRetreat &&
       (ghost.helperSlowTimer ?? 0) > 0;
+    const allowNaturalLanternEmerge =
+      lanternFrozen &&
+      Boolean(ghost.lanternAllowEmerge) &&
+      !ghost.caught &&
+      !ghost.ambient &&
+      ghost.lifecycle !== 'dying' &&
+      (ghost.movementMode === 'approach'
+        ? ghost.emergeProgress < 0.96 && (ghost.approach?.progress ?? 0) < 0.22
+        : ghost.lifecycle === 'bubbling' || ghost.lifecycle === 'rising');
+
+    if (ghost.lanternAllowEmerge && (!lanternFrozen || !allowNaturalLanternEmerge)) {
+      ghost.lanternAllowEmerge = false;
+    }
+
     const isGhostFrozen =
       ghost.lifecycle !== 'dying' &&
       !ghost.ambient &&
       !inLevelCompleteRetreat &&
-      (lanternFrozen || isNettedSingleGhost || isHelperFrozen || isHelperStunned);
+      ((lanternFrozen && !allowNaturalLanternEmerge) ||
+        isNettedSingleGhost ||
+        isHelperFrozen ||
+        isHelperStunned);
 
     const ghostDt =
       ghost.lifecycle === 'dying'
@@ -6268,7 +6396,7 @@ export function stepGame(
         (ghost.kind === 'fiery' && (ghost.fieryDodgeTimer ?? 0) > 0) ||
         (ghost.kind === 'scary' && (ghost.attackTimer ?? 0) > 0);
       const effectiveApproachDt = inSpecialReaction ? ghostDt * 0.22 : ghostDt;
-      const { passedPlayer, enteredRetreat, retreatPulse } = stepApproachGhost(
+      const { passedPlayer, strikeLanded, enteredRetreat, retreatPulse } = stepApproachGhost(
         ghost,
         spawn,
         state.width,
@@ -6282,6 +6410,37 @@ export function stepGame(
         const retreatT = Math.min(1, (ghost.retreatTimer ?? 0) / 0.46);
         ghost.offsetY += Math.sin(retreatT * Math.PI) * 10;
       }
+
+      // Foreground strike lunge impact: triggers strictly ONE escape event via existing registerGhostMiss.
+      // The subsequent downward sink ('retreating') is visual-only and NEVER counts as a second escape.
+      if (strikeLanded && !ghost.missHandled) {
+        const strikeMiss = registerGhostMiss(state, ghost, inLevelTransition);
+        if (strikeMiss.shieldBlocked) {
+          events.shieldBlockedEscape = true;
+        }
+        if (strikeMiss.missed) {
+          events.sankGhosts += 1;
+          state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.34);
+          state.bossAttackFlash = Math.max(state.bossAttackFlash, 0.24);
+          if (spawn) {
+            emitRipple(
+              state,
+              spawn.x + (ghost.dodgeOffsetX ?? 0),
+              Math.max(96, spawn.y - 42 * spawn.scale),
+              14 * spawn.scale,
+              92 * spawn.scale,
+              0.42,
+              '#F87171',
+              'pop'
+            );
+          }
+        }
+        if (strikeMiss.triggeredGameOver) {
+          events.endedRound = true;
+          return events;
+        }
+      }
+
       if (
         !passedPlayer &&
         spawn &&
@@ -6301,7 +6460,7 @@ export function stepGame(
           'water'
         );
       }
-      // Prevent staged Level 2–5 interactive demo approaching ghosts from retreating/escaping before item tap
+      // Prevent staged Level 2–5 interactive demo approaching ghosts from striking/escaping before item tap
       const holdDemoApproach =
         Boolean(ghost.isIntroDemoGhost) &&
         (state.activeItemDemo?.phase === 'awaiting_use' || state.activeItemDemo?.phase === 'staging');
@@ -6321,16 +6480,19 @@ export function stepGame(
             0.88
           );
         }
-        const missRes = registerGhostMiss(state, ghost, inLevelTransition);
-        if (missRes.shieldBlocked) {
-          events.shieldBlockedEscape = true;
-        }
-        if (missRes.missed) {
-          events.sankGhosts += 1;
-        }
-        if (missRes.triggeredGameOver) {
-          events.endedRound = true;
-          return events;
+        // Fallback safety only if strike somehow hadn't already fired; when missHandled is true this is a strict no-op
+        if (!ghost.missHandled) {
+          const missRes = registerGhostMiss(state, ghost, inLevelTransition);
+          if (missRes.shieldBlocked) {
+            events.shieldBlockedEscape = true;
+          }
+          if (missRes.missed) {
+            events.sankGhosts += 1;
+          }
+          if (missRes.triggeredGameOver) {
+            events.endedRound = true;
+            return events;
+          }
         }
       } else {
         survivors.push(ghost);
@@ -6680,14 +6842,16 @@ export function stepGame(
 
   state.ghosts = survivors;
 
-  // When the 2s level-complete retreat finishes, guarantee 0 lingering active ghosts before modal opens
-  if (inLevelCompleteRetreat && state.levelCompleteRetreatTimer <= 0) {
+  // When the 2s level-complete retreat finishes (or while holding for modal), guarantee 0 lingering active ghosts
+  if ((inLevelCompleteRetreat || awaitingModalHold) && state.levelCompleteRetreatTimer <= 0) {
     state.ghosts = [];
     state.spawnPoints = [];
     state.poolSurfaces = [];
   }
 
+  const stillInPrep = inLevelPreparation && !finishedPreparationNow;
   const blockNormalSpawns =
+    stillInPrep ||
     inLevelTransition ||
     inBossDefeat ||
     (!isTitle && (isBossEncounterActive(state) || isBossLevel(state.level)));
@@ -6695,6 +6859,7 @@ export function stepGame(
   if (
     !isTitle &&
     state.phase === 'playing' &&
+    !stillInPrep &&
     !inLevelTransition &&
     !inBossDefeat &&
     isBossLevel(state.level) &&
@@ -6726,7 +6891,7 @@ export function stepGame(
       ? cfg.maxConcurrent + ITEM_INTRO_SURGE_MAX_EXTRA_GHOSTS
       : cfg.maxConcurrent;
     const minStaggerGap = surgeActive
-      ? 0.08
+      ? 0.24
       : Math.max(0.14, Math.min(0.32, cfg.spawnIntervalMin * 0.42));
     const hasFreshEmerging = state.ghosts.some(
       (g) =>
@@ -6740,38 +6905,15 @@ export function stepGame(
       const spawnAsSurge =
         surgeActive && activeSurgeLiving < ITEM_INTRO_SURGE_MAX_EXTRA_GHOSTS;
       const created = spawnAsSurge
-        ? spawnTemporaryItemIntroSurgeGhost(state, rng)
+        ? spawnTemporaryItemIntroSurgeGhost(state, rng, Boolean(state.activeItemDemo), activeSurgeLiving)
         : activeLiving < cfg.maxConcurrent
         ? spawnNextScheduledGhost(state, rng, isTitle)
         : null;
       if (created) {
         if (lanternFrozen && !created.ambient) {
-          // Newly spawned ghosts during Sihirli Fener appear visibly and remain frozen immediately
-          if (created.movementMode === 'approach') {
-            created.lifecycle = 'rising';
-            created.emergeProgress = 1;
-            created.opacity = 1;
-            if (created.approach) {
-              created.approach.progress = Math.max(created.approach.progress, 0.25);
-              const createdSpawn = state.spawnPoints.find((sp) => sp.id === created.spawnId);
-              if (createdSpawn) {
-                const proj = projectApproachPose(
-                  created.approach,
-                  state.width,
-                  state.height,
-                  created.age
-                );
-                createdSpawn.x = proj.screenX;
-                createdSpawn.y = proj.screenY;
-                createdSpawn.scale = proj.worldScale;
-              }
-            }
-          } else {
-            created.lifecycle = 'hovering';
-            created.emergeProgress = 1;
-            created.phaseTime = 0;
-            created.opacity = 1;
-          }
+          // Newly spawned ghosts during Sihirli Fener emerge smoothly from their swamp spawn points
+          // using normal rising animation, then freeze in place once emerged (never popping in at 100%).
+          created.lanternAllowEmerge = true;
         }
         events.spawnedBubbles += 1;
         events.emergedGhosts += 1;
@@ -6791,6 +6933,7 @@ export function stepGame(
   // Unified timed helper auto-attack pipeline (Efsanevi Anka Hayaleti + all 12 Catalog Helper Ghosts)
   if (
     state.phase === 'playing' &&
+    !stillInPrep &&
     !inLevelTransition &&
     !inLevelCompleteRetreat &&
     !inBossDefeat &&
@@ -7020,6 +7163,16 @@ export function stepGame(
         emitRipple(state, firstResult.x, firstResult.y, 12, 62, 0.36, rippleColor, 'pop');
 
         let latestLevelUp = firstResult.leveledUpTo;
+        let latestBossDefeatResult: TapResult | null =
+          firstResult.bossHit && firstResult.bossDefeated ? firstResult : null;
+        const recordFollowUpOutcome = (res: TapResult): void => {
+          if (res.leveledUpTo !== undefined) {
+            latestLevelUp = res.leveledUpTo;
+          }
+          if (res.bossHit && res.bossDefeated) {
+            latestBossDefeatResult = res;
+          }
+        };
         const hitTargetIds = new Set<number>([primary.ghost.id]);
 
         // 0. Basic 6 Helpers (single_attack): 5-stage progressive scaling (hits, multi-target, slow/poison, AoE burst)
@@ -7071,9 +7224,7 @@ export function stepGame(
             );
             if (extraHit.hit) {
               emitRipple(state, extraHit.x, extraHit.y, 10, 52, 0.32, rippleColor, 'pop');
-              if (extraHit.leveledUpTo !== undefined) {
-                latestLevelUp = extraHit.leveledUpTo;
-              }
+              recordFollowUpOutcome(extraHit);
             }
           }
 
@@ -7111,9 +7262,7 @@ export function stepGame(
                 { variant: 'primary' }
               );
               emitRipple(state, multiRes.x, multiRes.y, 9, 48, 0.32, rippleColor, 'pop');
-              if (multiRes.leveledUpTo !== undefined) {
-                latestLevelUp = multiRes.leveledUpTo;
-              }
+              recordFollowUpOutcome(multiRes);
             }
           }
 
@@ -7158,7 +7307,7 @@ export function stepGame(
             });
             if (follow.hit) {
               emitRipple(state, follow.x, follow.y, 10, 52, 0.3, '#38BDF8', 'pop');
-              if (follow.leveledUpTo !== undefined) latestLevelUp = follow.leveledUpTo;
+              recordFollowUpOutcome(follow);
             }
           }
 
@@ -7215,9 +7364,7 @@ export function stepGame(
               emitRipple(state, hopRes.x, hopRes.y, 10, 50, 0.32, '#38BDF8', 'pop');
               prevX = hopRes.x;
               prevY = hopRes.y;
-              if (hopRes.leveledUpTo !== undefined) {
-                latestLevelUp = hopRes.leveledUpTo;
-              }
+              recordFollowUpOutcome(hopRes);
             }
           }
         }
@@ -7244,7 +7391,7 @@ export function stepGame(
             });
             if (follow.hit) {
               emitRipple(state, follow.x, follow.y, 9, 48, 0.3, '#F59E0B', 'pop');
-              if (follow.leveledUpTo !== undefined) latestLevelUp = follow.leveledUpTo;
+              recordFollowUpOutcome(follow);
             }
           }
 
@@ -7287,9 +7434,7 @@ export function stepGame(
                 { variant: 'drone' }
               );
               emitRipple(state, droneRes.x, droneRes.y, 9, 48, 0.32, '#F59E0B', 'pop');
-              if (droneRes.leveledUpTo !== undefined) {
-                latestLevelUp = droneRes.leveledUpTo;
-              }
+              recordFollowUpOutcome(droneRes);
             }
           }
 
@@ -7320,9 +7465,7 @@ export function stepGame(
                 { variant: 'drone' }
               );
               emitRipple(state, droneFollowUp.x, droneFollowUp.y, 9, 48, 0.32, '#F59E0B', 'pop');
-              if (droneFollowUp.leveledUpTo !== undefined) {
-                latestLevelUp = droneFollowUp.leveledUpTo;
-              }
+              recordFollowUpOutcome(droneFollowUp);
             }
           }
         }
@@ -7352,8 +7495,8 @@ export function stepGame(
               source: 'phoenix_helper',
               targetGhostId: primary.ghost.id,
             });
-            if (follow.hit && follow.leveledUpTo !== undefined) {
-              latestLevelUp = follow.leveledUpTo;
+            if (follow.hit) {
+              recordFollowUpOutcome(follow);
             }
           }
           pushHelperAttackBeamFx(
@@ -7423,9 +7566,7 @@ export function stepGame(
             );
             if (secondHit.hit) {
               emitRipple(state, secondHit.x, secondHit.y, 10, 56, 0.32, '#A855F7', 'pop');
-              if (secondHit.leveledUpTo !== undefined) {
-                latestLevelUp = secondHit.leveledUpTo;
-              }
+              recordFollowUpOutcome(secondHit);
             }
           }
 
@@ -7467,9 +7608,7 @@ export function stepGame(
               emitRipple(state, blinkRes.x, blinkRes.y, 10, 52, 0.34, '#A855F7', 'pop');
               prevX = blinkRes.x;
               prevY = blinkRes.y;
-              if (blinkRes.leveledUpTo !== undefined) {
-                latestLevelUp = blinkRes.leveledUpTo;
-              }
+              recordFollowUpOutcome(blinkRes);
             }
           }
           pushHelperAttackBeamFx(
@@ -7505,7 +7644,7 @@ export function stepGame(
             });
             if (follow.hit) {
               emitRipple(state, follow.x, follow.y, 11, 56, 0.34, '#FACC15', 'pop');
-              if (follow.leveledUpTo !== undefined) latestLevelUp = follow.leveledUpTo;
+              recordFollowUpOutcome(follow);
             }
           }
 
@@ -7570,9 +7709,7 @@ export function stepGame(
                 { variant: 'primary' }
               );
               emitRipple(state, fieldRes.x, fieldRes.y, 12, 56, 0.36, '#FACC15', 'pop');
-              if (fieldRes.leveledUpTo !== undefined) {
-                latestLevelUp = fieldRes.leveledUpTo;
-              }
+              recordFollowUpOutcome(fieldRes);
             }
           }
 
@@ -7667,9 +7804,7 @@ export function stepGame(
               }
               emitFieryFlameBurst(state, followUp.x, followUp.y, 0.78 + dragonStage.level * 0.06);
               emitRipple(state, followUp.x, followUp.y, 12, 56 + dragonStage.level * 6, 0.34, stageColor, 'pop');
-              if (followUp.leveledUpTo !== undefined) {
-                latestLevelUp = followUp.leveledUpTo;
-              }
+              recordFollowUpOutcome(followUp);
             }
           }
 
@@ -7719,19 +7854,35 @@ export function stepGame(
                 stageColor,
                 'pop'
               );
-              if (extraRes.leveledUpTo !== undefined) {
-                latestLevelUp = extraRes.leveledUpTo;
-              }
+              recordFollowUpOutcome(extraRes);
             }
           }
         }
 
-        events.phoenixAutoAttack = firstResult;
+        events.phoenixAutoAttack = latestBossDefeatResult ?? firstResult;
         if (latestLevelUp !== undefined) {
           events.leveledUpTo = latestLevelUp;
         }
       }
     }
+  }
+
+  // Failsafe level-completion trigger: if a regular level's EXP target is already met outside
+  // prep/transitions/retreat/Boss, advance immediately so level completion can never stall.
+  if (
+    state.phase === 'playing' &&
+    events.leveledUpTo === null &&
+    !stillInPrep &&
+    !inLevelTransition &&
+    !inLevelCompleteRetreat &&
+    !awaitingModalHold &&
+    !inBossDefeat &&
+    !isBossLevel(state.level) &&
+    state.level < getActiveMaxLevel(state.isAdminTest) &&
+    state.levelXp >= state.levelRequiredXp
+  ) {
+    const overflowXp = Math.max(0, state.levelXp - state.levelRequiredXp);
+    events.leveledUpTo = advanceToNextLevel(state, overflowXp);
   }
 
   return events;
@@ -7843,16 +7994,13 @@ export function activateAbility(
       return { ok: false, abilityId, reason: 'already_active' };
     }
     ab.lanternRemaining = def.durationSec;
-    // Ensure any barely-emerging non-Boss ghost stays visibly tappable while frozen
+    // Allow any completely submerged (not yet tappable) ghost to finish emerging naturally before freezing;
+    // any already-visible ghost freezes in place immediately without teleporting emergeProgress.
     for (let i = 0; i < state.ghosts.length; i++) {
       const g = state.ghosts[i];
       if (!g.ambient && g.lifecycle !== 'dying' && !g.caught) {
-        if (!g.isBoss && g.emergeProgress < 0.32) {
-          g.emergeProgress = 0.32;
-          g.opacity = 1;
-          if (g.lifecycle === 'bubbling') {
-            g.lifecycle = 'rising';
-          }
+        if (!g.isBoss && g.emergeProgress < 0.16) {
+          g.lanternAllowEmerge = true;
         }
       }
     }

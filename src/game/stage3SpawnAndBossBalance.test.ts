@@ -422,7 +422,7 @@ test('H & I. Boss attack respects difficulty escape quotas (50/40/30/20/10) and 
   // Check exact escape quota -> Game Over on Usta (10 escapes) via Boss attacks
   assert.equal(getMaxEscapedGhosts('very_easy'), 50);
   assert.equal(getMaxEscapedGhosts('easy'), 40);
-  assert.equal(getMaxEscapedGhosts('normal'), 30);
+  assert.equal(getMaxEscapedGhosts('normal'), 20);
   assert.equal(getMaxEscapedGhosts('hard'), 20);
   assert.equal(getMaxEscapedGhosts('master'), 10);
 

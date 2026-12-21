@@ -171,9 +171,14 @@ export function markIntroCinematicCompleted(
   return next;
 }
 
+/** +40% relative volume boost strictly scoped to the 1st opening & 2nd start intro videos */
+export const INTRO_VIDEO_VOLUME_BOOST = 1.4;
+
 /**
- * Computes effective volume (0..1) for the opening cinematic synchronized
- * with the player's existing audio settings (`muted` + `musicVolume`/`sfxVolume`).
+ * Computes effective volume (0..1) for the 1st opening cinematic and 2nd intro video
+ * synchronized with the player's existing audio settings (`muted` + `musicVolume`/`sfxVolume`),
+ * applying a +40% relative boost safely clamped to 1.0 (never exceeding device max).
+ * Never affects in-game music or SFX.
  */
 export function computeIntroVideoVolume(
   muted: boolean,
@@ -185,7 +190,8 @@ export function computeIntroVideoVolume(
     0,
     Math.min(100, Math.max(Number(musicVolumePercent) || 0, Number(sfxVolumePercent) || 0))
   );
-  return Number((peak / 100).toFixed(2));
+  const boosted = Math.min(1, (peak / 100) * INTRO_VIDEO_VOLUME_BOOST);
+  return Number(boosted.toFixed(2));
 }
 
 // ============================================================================

@@ -115,12 +115,12 @@ function forceOneEscape(
   return true;
 }
 
-test('1. Fixed 5 difficulty labels and legacy alias normalization', () => {
+test('1. 3-tier difficulty display labels and legacy alias normalization', () => {
   assert.deepEqual(DIFFICULTY_ORDER, ['very_easy', 'easy', 'normal', 'hard', 'master']);
-  assert.equal(DIFFICULTY_DISPLAY_NAMES.very_easy, 'Bebek');
-  assert.equal(DIFFICULTY_DISPLAY_NAMES.easy, 'Çocuk');
-  assert.equal(DIFFICULTY_DISPLAY_NAMES.normal, 'Ergen');
-  assert.equal(DIFFICULTY_DISPLAY_NAMES.hard, 'Yetişkin');
+  assert.equal(DIFFICULTY_DISPLAY_NAMES.very_easy, 'Kolay');
+  assert.equal(DIFFICULTY_DISPLAY_NAMES.easy, 'Kolay');
+  assert.equal(DIFFICULTY_DISPLAY_NAMES.normal, 'Normal');
+  assert.equal(DIFFICULTY_DISPLAY_NAMES.hard, 'Normal');
   assert.equal(DIFFICULTY_DISPLAY_NAMES.master, 'Usta');
   assert.equal(resolveDifficultyId('Bebek'), 'very_easy');
   assert.equal(resolveDifficultyId('Çok Kolay'), 'very_easy');

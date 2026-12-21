@@ -83,14 +83,14 @@ test('1. Level 1-10 background scenery layout stays strictly above/behind swamp 
   }
 });
 
-test('2. Every new run starts with 3 full lives across all 5 difficulties while preserving multipliers & Çocuk default', () => {
+test('2. Every new run starts with 3 full lives across all 5 internal difficulties while preserving multipliers & Normal default', () => {
   assert.equal(STARTING_RUN_LIVES, 3);
-  assert.equal(DEFAULT_DIFFICULTY, 'easy');
+  assert.equal(DEFAULT_DIFFICULTY, 'normal');
 
   const expectedQuotas: Record<DifficultyId, { quota: number; mult: number }> = {
     very_easy: { quota: 50, mult: 1 },
     easy: { quota: 40, mult: 1.25 },
-    normal: { quota: 30, mult: 1.5 },
+    normal: { quota: 20, mult: 1.5 },
     hard: { quota: 20, mult: 2 },
     master: { quota: 10, mult: 3 },
   };
@@ -116,7 +116,7 @@ test('3. Exact 3-life quota cycle on all 5 difficulties (50/40/30/20/10): reset 
   const quotas: Record<DifficultyId, number> = {
     very_easy: 50,
     easy: 40,
-    normal: 30,
+    normal: 20,
     hard: 20,
     master: 10,
   };

@@ -35,6 +35,9 @@ interface DifficultyIntroPlayerProps {
   onDiagnosticError?: (diagnostic: VideoDiagnosticSnapshot) => void;
 }
 
+const TRANSPARENT_POSTER_DATA_URI =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 /**
  * Full-screen unskippable per-difficulty first-entry intro video player
  * (AI Studio Preview, Vite Production & Android WebView hardened).
@@ -70,6 +73,7 @@ export const DifficultyIntroPlayer: React.FC<DifficultyIntroPlayerProps> = ({
   const candidateSources = useMemo(() => getDifficultyIntroVideoSources(), []);
 
   const [exiting, setExiting] = useState(false);
+  const [isVideoFrameReady, setIsVideoFrameReady] = useState(false);
   const [autoplayMutedFallback, setAutoplayMutedFallback] = useState(false);
   const [needsGesturePlay, setNeedsGesturePlay] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -174,6 +178,7 @@ export const DifficultyIntroPlayer: React.FC<DifficultyIntroPlayerProps> = ({
           if (finishedRef.current) return;
           hasLoadedMediaRef.current = false;
           isPlayingRef.current = false;
+          setIsVideoFrameReady(false);
           setReloadNonce((n) => n + 1);
         }, decision.delayMs);
       } else {
@@ -191,6 +196,7 @@ export const DifficultyIntroPlayer: React.FC<DifficultyIntroPlayerProps> = ({
     lastProbeRef.current = null;
     hasLoadedMediaRef.current = false;
     isPlayingRef.current = false;
+    setIsVideoFrameReady(false);
     setActiveSrc(null);
     setErrorSnapshot(null);
     setNeedsGesturePlay(false);
@@ -239,6 +245,7 @@ export const DifficultyIntroPlayer: React.FC<DifficultyIntroPlayerProps> = ({
     }
 
     let cancelled = false;
+    setIsVideoFrameReady(false);
     setActiveSrc(null);
 
     void resolveFirstPlayableVideoSource(candidateSources).then((probeSummary) => {
@@ -357,6 +364,9 @@ export const DifficultyIntroPlayer: React.FC<DifficultyIntroPlayerProps> = ({
     const onLoadedData = () => {
       if (cancelled) return;
       hasLoadedMediaRef.current = true;
+      if (video.readyState >= 2) {
+        setIsVideoFrameReady(true);
+      }
       if (video.paused && !video.ended && !finishedRef.current) {
         void runPlayAttempt();
       }
@@ -365,6 +375,9 @@ export const DifficultyIntroPlayer: React.FC<DifficultyIntroPlayerProps> = ({
     const onCanPlay = () => {
       if (cancelled) return;
       hasLoadedMediaRef.current = true;
+      if (video.readyState >= 2) {
+        setIsVideoFrameReady(true);
+      }
       if (video.paused && !video.ended && !finishedRef.current) {
         void runPlayAttempt();
       }
@@ -374,6 +387,7 @@ export const DifficultyIntroPlayer: React.FC<DifficultyIntroPlayerProps> = ({
       if (cancelled) return;
       hasLoadedMediaRef.current = true;
       isPlayingRef.current = true;
+      setIsVideoFrameReady(true);
       setNeedsGesturePlay(false);
       setErrorSnapshot(null);
       if (loadTimeoutRef.current !== null) {
@@ -497,30 +511,38 @@ export const DifficultyIntroPlayer: React.FC<DifficultyIntroPlayerProps> = ({
       data-testid="difficulty-intro-overlay"
       data-difficulty={difficulty}
       data-exiting={exiting ? 'true' : 'false'}
+      data-frame-ready={isVideoFrameReady ? 'true' : 'false'}
       data-error={errorSnapshot ? 'true' : 'false'}
       onClick={handleSurfaceInteraction}
       onContextMenu={(e) => e.preventDefault()}
-      className={`fixed inset-0 z-[100] flex items-center justify-center bg-black overflow-hidden select-none transition-opacity duration-300 ${
-        exiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
+      className={`fixed inset-0 z-[100] flex items-center justify-center bg-black overflow-hidden select-none ${
+        exiting ? 'pointer-events-none' : ''
       }`}
     >
-      <video
-        key={`${difficulty}-${reloadNonce}-${activeSrc ?? 'probing'}`}
-        ref={videoRef}
-        src={activeSrc ?? undefined}
-        data-testid="difficulty-intro-video"
-        data-difficulty={difficulty}
-        playsInline
-        autoPlay
-        preload="auto"
-        disablePictureInPicture
-        controls={false}
-        controlsList="nodownload noplaybackrate nofullscreen"
-        onContextMenu={(e) => e.preventDefault()}
-        className={`w-full h-full object-contain bg-black pointer-events-none ${
-          errorSnapshot ? 'opacity-20' : 'opacity-100'
-        }`}
-      />
+      {activeSrc && (
+        <video
+          key={`${difficulty}-${reloadNonce}-${activeSrc}`}
+          ref={videoRef}
+          src={activeSrc}
+          poster={TRANSPARENT_POSTER_DATA_URI}
+          data-testid="difficulty-intro-video"
+          data-difficulty={difficulty}
+          playsInline
+          autoPlay
+          preload="auto"
+          disablePictureInPicture
+          controls={false}
+          controlsList="nodownload noplaybackrate nofullscreen"
+          onContextMenu={(e) => e.preventDefault()}
+          className={`w-full h-full object-contain bg-black pointer-events-none transition-opacity duration-200 ${
+            errorSnapshot
+              ? 'opacity-20'
+              : exiting || !isVideoFrameReady
+              ? 'opacity-0'
+              : 'opacity-100'
+          }`}
+        />
+      )}
 
       {needsGesturePlay && !errorSnapshot && (
         <div

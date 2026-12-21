@@ -34,21 +34,21 @@ import {
   type StorageLike,
 } from '../services/offlineQueue';
 
-test('default difficulty is ÇOCUK (easy) with x1.25, exact display names, preserved DB collections, and distinct curves', () => {
-  assert.equal(DEFAULT_DIFFICULTY, 'easy');
+test('default difficulty is NORMAL (normal) with x1.5, 3-tier display names, preserved DB collections, and distinct curves', () => {
+  assert.equal(DEFAULT_DIFFICULTY, 'normal');
   assert.deepEqual([...DIFFICULTY_ORDER], ['very_easy', 'easy', 'normal', 'hard', 'master']);
 
-  // Verify updated display names & preserved internal collection names for existing online records
-  assert.equal(DIFFICULTY_PROFILES.very_easy.label, 'BEBEK');
-  assert.equal(DIFFICULTY_PROFILES.easy.label, 'ÇOCUK');
-  assert.equal(DIFFICULTY_PROFILES.normal.label, 'ERGEN');
-  assert.equal(DIFFICULTY_PROFILES.hard.label, 'YETİŞKİN');
+  // Verify 3-tier display names & preserved internal collection names for existing online records
+  assert.equal(DIFFICULTY_PROFILES.very_easy.label, 'KOLAY');
+  assert.equal(DIFFICULTY_PROFILES.easy.label, 'KOLAY');
+  assert.equal(DIFFICULTY_PROFILES.normal.label, 'NORMAL');
+  assert.equal(DIFFICULTY_PROFILES.hard.label, 'NORMAL');
   assert.equal(DIFFICULTY_PROFILES.master.label, 'USTA');
 
-  assert.equal(DIFFICULTY_PROFILES.very_easy.leaderboardTitle, 'Bebek Sıralaması');
-  assert.equal(DIFFICULTY_PROFILES.easy.leaderboardTitle, 'Çocuk Sıralaması');
-  assert.equal(DIFFICULTY_PROFILES.normal.leaderboardTitle, 'Ergen Sıralaması');
-  assert.equal(DIFFICULTY_PROFILES.hard.leaderboardTitle, 'Yetişkin Sıralaması');
+  assert.equal(DIFFICULTY_PROFILES.very_easy.leaderboardTitle, 'Kolay Sıralaması');
+  assert.equal(DIFFICULTY_PROFILES.easy.leaderboardTitle, 'Kolay Sıralaması');
+  assert.equal(DIFFICULTY_PROFILES.normal.leaderboardTitle, 'Normal Sıralaması');
+  assert.equal(DIFFICULTY_PROFILES.hard.leaderboardTitle, 'Normal Sıralaması');
   assert.equal(DIFFICULTY_PROFILES.master.leaderboardTitle, 'Usta Sıralaması');
 
   assert.equal(DIFFICULTY_PROFILES.very_easy.collectionName, 'scores_very_easy');

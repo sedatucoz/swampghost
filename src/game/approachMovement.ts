@@ -21,15 +21,17 @@ export const APPROACH_REACH_PROGRESS = 1.0;
 export const APPROACH_EXIT_PROGRESS = 1.22;
 
 const CAMERA_Z_FAR = 2.52;
-const CAMERA_Z_SPAN = 1.84;
+const CAMERA_Z_SPAN = 1.66;
 const PERSP_FOCAL = 1.07;
+const MAX_PERSPECTIVE_SCALE = 1.38;
+const APPROACH_STRIKE_DURATION_SEC = 0.26;
 
 export interface ApproachProjection {
   /** Projected screen X of the ghost's waterline center */
   screenX: number;
   /** Projected screen Y of the ghost's waterline base */
   screenY: number;
-  /** Perspective scale factor relative to a standard mid-swamp ghost (~0.425 far -> ~1.574 near) */
+  /** Perspective scale factor relative to a standard mid-swamp ghost (~0.425 far -> ~1.244 near) */
   perspectiveScale: number;
   /** Viewport-responsive final scale combining base viewport sizing and perspective depth */
   worldScale: number;
@@ -58,11 +60,11 @@ function smoothstep01(t: number): number {
 
 function rawCameraZ(progress: number): number {
   const clamped = Math.max(0, Math.min(APPROACH_EXIT_PROGRESS + 0.08, progress));
-  return Math.max(0.46, CAMERA_Z_FAR - clamped * CAMERA_Z_SPAN);
+  return Math.max(0.76, CAMERA_Z_FAR - clamped * CAMERA_Z_SPAN);
 }
 
 function rawPerspectiveFactor(progress: number): number {
-  return Math.min(1.92, PERSP_FOCAL / rawCameraZ(progress));
+  return Math.min(MAX_PERSPECTIVE_SCALE, PERSP_FOCAL / rawCameraZ(progress));
 }
 
 const PERSP_AT_0 = rawPerspectiveFactor(0);
@@ -93,7 +95,7 @@ export function projectApproachPose(
 
   const p = Math.max(0, Math.min(APPROACH_EXIT_PROGRESS + 0.05, motion.progress));
   const cameraZ = rawCameraZ(p);
-  const perspectiveScale = Math.min(1.92, PERSP_FOCAL / cameraZ);
+  const perspectiveScale = Math.min(MAX_PERSPECTIVE_SCALE, PERSP_FOCAL / cameraZ);
   const depthCurve =
     (perspectiveScale - PERSP_AT_0) / Math.max(0.001, PERSP_AT_1 - PERSP_AT_0);
   // Perceptual gamma-lifted prominence (0.04 far -> ~0.34 mid -> 1.0 near) so visual clarity evolves smoothly across the entire swamp
@@ -260,8 +262,11 @@ export function createApproachMotion(
     approachStage: 'approaching',
     holdTimer: 0,
     holdDuration: Math.max(0.38, holdDuration),
+    strikeTimer: 0,
+    strikeDuration: APPROACH_STRIKE_DURATION_SEC,
+    strikeLanded: false,
     retreatTimer: 0,
-    retreatDuration: Math.max(0.45, retreatDuration),
+    retreatDuration: Math.max(0.48, retreatDuration),
     spawnZone: preferredZone,
     widthScale: def.widthScale,
   };
@@ -280,13 +285,12 @@ export function createApproachMotion(
 }
 
 /**
- * Advances an approaching ghost through its natural 3-stage lifecycle:
- * 1. 'approaching': glides forward from distant swamp horizon (progress 0 -> 1.0)
- * 2. 'holding': pauses briefly at foreground final size & position for a fair catch window
- * 3. 'retreating': if untouched, smoothly pulls back and sinks into the swamp while
- *    shrinking and fading out gently (never vanishing in a single frame)
- *
- * Returns `passedPlayer: true` strictly once when the retreat animation finishes.
+ * Advances an approaching ghost through its natural 4-stage lifecycle:
+ * 1. 'approaching': glides forward from distant swamp horizon (progress 0 -> 1.0), scaling smoothly ~2.9x
+ * 2. 'holding': pauses briefly at foreground max size & position for a fair catch window
+ * 3. 'striking': executes a brief forward attack lunge at the player (emits `strikeLanded: true` ONCE)
+ * 4. 'retreating': smoothly sinks straight downward into the swamp while shrinking and fading out
+ *    (visual-only exit; NEVER counts as a second escape)
  */
 export function stepApproachGhost(
   ghost: GhostEntity,
@@ -294,7 +298,13 @@ export function stepApproachGhost(
   width: number,
   height: number,
   dt: number
-): { passedPlayer: boolean; enteredRetreat?: boolean; retreatPulse?: boolean } {
+): {
+  passedPlayer: boolean;
+  enteredStrike?: boolean;
+  strikeLanded?: boolean;
+  enteredRetreat?: boolean;
+  retreatPulse?: boolean;
+} {
   const motion = ghost.approach;
   if (!motion) {
     return { passedPlayer: false };
@@ -305,7 +315,7 @@ export function stepApproachGhost(
 
   if (stage === 'retreating') {
     ghost.lifecycle = 'sinking';
-    const retreatDur = Math.max(0.45, motion.retreatDuration ?? 0.74);
+    const retreatDur = Math.max(0.48, motion.retreatDuration ?? 0.74);
     const prevTimer = motion.retreatTimer ?? 0;
     const nextTimer = prevTimer + dt;
     motion.retreatTimer = nextTimer;
@@ -314,35 +324,38 @@ export function stepApproachGhost(
     const rt = clamp01(nextTimer / retreatDur);
     const eased = rt * rt * (3 - 2 * rt);
 
-    // Pull smoothly backward into the swamp so perspective scale & position shrink naturally
-    motion.progress = APPROACH_REACH_PROGRESS - eased * 0.44;
+    // Sink smoothly downward into the foreground swamp while gently tapering scale & opacity
+    // (never floating upward toward the horizon and never vanishing in 1 frame)
+    motion.progress = APPROACH_REACH_PROGRESS;
     const proj = projectApproachPose(motion, width, height, ghost.age * paceBoost);
+    const sinkDropPx = eased * 28 * Math.max(0.65, proj.worldScale);
 
-    motion.perspectiveScale = proj.perspectiveScale;
+    motion.perspectiveScale = proj.perspectiveScale * (1 - eased * 0.24);
     motion.screenX = proj.screenX;
-    motion.screenY = proj.screenY;
+    motion.screenY = Math.min(height - 4, proj.screenY + sinkDropPx);
     motion.depthCurve = proj.depthCurve;
-    motion.depthProminence = proj.depthProminence;
-    motion.apparentSpeed = proj.apparentSpeed;
-    motion.wakeStrength = Math.max(0, (1 - rt) * 0.42);
+    motion.depthProminence = proj.depthProminence * (1 - eased * 0.45);
+    motion.apparentSpeed = 0;
+    motion.wakeStrength = Math.max(0, (1 - rt) * 0.44);
 
     if (spawn) {
-      spawn.x = proj.screenX;
-      spawn.y = proj.screenY;
-      spawn.nx = proj.screenX / Math.max(1, width);
-      spawn.ny = proj.screenY / Math.max(1, height);
-      spawn.scale = proj.worldScale;
-      spawn.poolRadiusX = Math.round(58 * proj.worldScale);
-      spawn.poolRadiusY = Math.round(18 * proj.worldScale);
-      spawn.row = proj.depthCurve < 0.33 ? 0 : proj.depthCurve < 0.67 ? 1 : 2;
+      spawn.x = motion.screenX;
+      spawn.y = motion.screenY;
+      spawn.nx = motion.screenX / Math.max(1, width);
+      spawn.ny = motion.screenY / Math.max(1, height);
+      spawn.scale = proj.worldScale * (1 - eased * 0.24);
+      spawn.poolRadiusX = Math.round(58 * spawn.scale);
+      spawn.poolRadiusY = Math.round(18 * spawn.scale);
+      spawn.row = 2;
     }
 
-    // Gently sink below waterline & fade smoothly without sudden popping
-    ghost.emergeProgress = Math.max(0.02, 1 - Math.pow(rt, 1.15) * 0.96);
-    ghost.opacity = Math.max(0, Math.pow(1 - rt, 1.35));
-    ghost.tilt = proj.swayTilt * (1 - rt) * 0.6;
+    // Smooth downward submergence below waterline & gradual fade out
+    ghost.emergeProgress = Math.max(0.02, 1 - Math.pow(rt, 1.12) * 0.96);
+    ghost.opacity = Math.max(0, Math.pow(1 - rt, 1.32));
+    ghost.tilt = proj.swayTilt * (1 - rt) * 0.55;
     ghost.offsetX = 0;
-    ghost.offsetY = (proj.bobOffsetY / Math.max(0.25, proj.worldScale)) * (1 - rt);
+    ghost.offsetY =
+      (proj.bobOffsetY / Math.max(0.25, proj.worldScale)) * (1 - rt) + eased * 18;
     ghost.scaleX = 1 - eased * 0.14;
     ghost.scaleY = 1 - eased * 0.18;
 
@@ -350,6 +363,61 @@ export function stepApproachGhost(
       passedPlayer: rt >= 1,
       retreatPulse: prevRt < 0.45 && rt >= 0.45,
     };
+  }
+
+  if (stage === 'striking') {
+    const strikeDur = Math.max(0.18, motion.strikeDuration ?? APPROACH_STRIKE_DURATION_SEC);
+    const prevTimer = motion.strikeTimer ?? 0;
+    const nextTimer = prevTimer + dt;
+    motion.strikeTimer = nextTimer;
+    motion.progress = APPROACH_REACH_PROGRESS;
+
+    const st = clamp01(nextTimer / strikeDur);
+    // Smooth forward lunge peak around st = 0.55 then crisp recoil into swamp sink
+    const lungeWave = st <= 0.55 ? Math.sin((st / 0.55) * (Math.PI * 0.5)) : Math.cos(((st - 0.55) / 0.45) * (Math.PI * 0.5));
+    const proj = projectApproachPose(motion, width, height, ghost.age * paceBoost);
+
+    motion.perspectiveScale = Math.min(MAX_PERSPECTIVE_SCALE, proj.perspectiveScale * (1 + lungeWave * 0.08));
+    motion.screenX = proj.screenX;
+    motion.screenY = proj.screenY;
+    motion.depthCurve = proj.depthCurve;
+    motion.depthProminence = 1;
+    motion.apparentSpeed = proj.apparentSpeed;
+    motion.wakeStrength = 0.92;
+
+    if (spawn) {
+      spawn.x = proj.screenX;
+      spawn.y = proj.screenY;
+      spawn.nx = proj.screenX / Math.max(1, width);
+      spawn.ny = proj.screenY / Math.max(1, height);
+      spawn.scale = proj.worldScale * (1 + lungeWave * 0.08);
+      spawn.poolRadiusX = Math.round(58 * spawn.scale);
+      spawn.poolRadiusY = Math.round(18 * spawn.scale);
+      spawn.row = 2;
+    }
+
+    ghost.lifecycle = 'hovering';
+    ghost.emergeProgress = 1;
+    ghost.opacity = 1;
+    ghost.tilt = proj.swayTilt * 0.4 + lungeWave * (motion.lane >= 0 ? -0.14 : 0.14);
+    ghost.offsetX = 0;
+    ghost.offsetY = (proj.bobOffsetY / Math.max(0.25, proj.worldScale)) - lungeWave * 14;
+    ghost.scaleX = 1 + lungeWave * 0.11;
+    ghost.scaleY = 1 + lungeWave * 0.13;
+
+    let strikeLanded = false;
+    if (!motion.strikeLanded && st >= 0.55) {
+      motion.strikeLanded = true;
+      strikeLanded = true;
+    }
+
+    if (st >= 1) {
+      motion.approachStage = 'retreating';
+      motion.retreatTimer = 0;
+      ghost.lifecycle = 'sinking';
+      return { passedPlayer: false, strikeLanded, enteredRetreat: true };
+    }
+    return { passedPlayer: false, strikeLanded };
   }
 
   if (stage === 'holding') {
@@ -391,10 +459,10 @@ export function stepApproachGhost(
     ghost.scaleY = 1 - breathe * 0.85;
 
     if (motion.holdTimer >= holdDur) {
-      motion.approachStage = 'retreating';
-      motion.retreatTimer = 0;
-      ghost.lifecycle = 'sinking';
-      return { passedPlayer: false, enteredRetreat: true };
+      motion.approachStage = 'striking';
+      motion.strikeTimer = 0;
+      motion.strikeLanded = false;
+      return { passedPlayer: false, enteredStrike: true };
     }
     return { passedPlayer: false };
   }

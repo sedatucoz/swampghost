@@ -4,12 +4,15 @@ import {
   SWAMP_CRYSTAL_STORAGE_KEY,
 } from './crystalAndShopSystem';
 import { DIFFICULTY_INTRO_STORAGE_KEY } from './difficultyIntroCinematic';
+import { DRAGON_MAP_INTRO_STORAGE_KEY } from './dragonMapIntro';
 import {
   DAILY_LOGIN_PROMPT_STORAGE_KEY,
   GOLD_WALLET_STORAGE_KEY,
 } from './goldEconomy';
 import { INTRO_CINEMATIC_STORAGE_KEY } from './introCinematic';
+import { LEVEL_GHOST_INTRO_STORAGE_KEY } from './levelGhostIntros';
 import { LEVEL_ITEM_GIFT_STORAGE_KEY } from './levelItemGifts';
+import { ONBOARDING_TUTORIAL_STORAGE_KEY } from './onboardingTutorial';
 import {
   DEFEATED_BOSSES_BY_DIFFICULTY_STORAGE_KEY,
   LEGACY_DEFEATED_BOSSES_STORAGE_KEY,
@@ -71,6 +74,9 @@ export const PLAYER_RESET_STORAGE_KEYS: readonly string[] = Object.freeze([
   'swamp_ghost_selected_difficulty_v1',
   'swamp_ghost_pending_scores_v1',
   PROFILE_AVATAR_STORAGE_KEY,
+  DRAGON_MAP_INTRO_STORAGE_KEY,
+  LEVEL_GHOST_INTRO_STORAGE_KEY,
+  ONBOARDING_TUTORIAL_STORAGE_KEY,
 ]);
 
 /**

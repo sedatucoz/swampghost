@@ -13,6 +13,7 @@ import {
   type VideoDiagnosticSnapshot,
   type VideoFailureKind,
 } from '../game/cinematicMedia';
+import { resolvePublicAssetUrl } from '../game/difficultyIntroCinematic';
 import {
   canShowOpeningSkipControl,
   computeHoldSkipSnapshot,
@@ -34,9 +35,12 @@ interface OpeningCinematicPlayerProps {
   onComplete: () => void;
 }
 
+const TRANSPARENT_POSTER_DATA_URI =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 const OPENING_CINEMATIC_SOURCES: readonly string[] = [
-  INTRO_CINEMATIC_PRIMARY_SRC,
-  INTRO_CINEMATIC_FALLBACK_SRC,
+  resolvePublicAssetUrl(INTRO_CINEMATIC_PRIMARY_SRC),
+  resolvePublicAssetUrl(INTRO_CINEMATIC_FALLBACK_SRC),
 ];
 
 const RING_RADIUS = 16;
@@ -85,6 +89,7 @@ export const OpeningCinematicPlayer: React.FC<OpeningCinematicPlayerProps> = ({
 
   const [exiting, setExiting] = useState(false);
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
+  const [isVideoFrameReady, setIsVideoFrameReady] = useState(false);
   const [autoplayMutedFallback, setAutoplayMutedFallback] = useState(false);
   const [needsGesturePlay, setNeedsGesturePlay] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -208,6 +213,7 @@ export const OpeningCinematicPlayer: React.FC<OpeningCinematicPlayerProps> = ({
           hasLoadedMediaRef.current = false;
           isPlayingRef.current = false;
           setIsVideoPlaying(false);
+          setIsVideoFrameReady(false);
           setReloadNonce((n) => n + 1);
         }, decision.delayMs);
       } else {
@@ -226,6 +232,7 @@ export const OpeningCinematicPlayer: React.FC<OpeningCinematicPlayerProps> = ({
     hasLoadedMediaRef.current = false;
     isPlayingRef.current = false;
     setIsVideoPlaying(false);
+    setIsVideoFrameReady(false);
     setErrorSnapshot(null);
     setNeedsGesturePlay(false);
     setAutoplayMutedFallback(false);
@@ -358,6 +365,9 @@ export const OpeningCinematicPlayer: React.FC<OpeningCinematicPlayerProps> = ({
     const onLoadedData = () => {
       if (cancelled) return;
       hasLoadedMediaRef.current = true;
+      if (video.readyState >= 2) {
+        setIsVideoFrameReady(true);
+      }
       if (video.paused && !video.ended && !completedOnceRef.current) {
         void runPlayAttempt();
       }
@@ -366,6 +376,9 @@ export const OpeningCinematicPlayer: React.FC<OpeningCinematicPlayerProps> = ({
     const onCanPlay = () => {
       if (cancelled) return;
       hasLoadedMediaRef.current = true;
+      if (video.readyState >= 2) {
+        setIsVideoFrameReady(true);
+      }
       if (video.paused && !video.ended && !completedOnceRef.current) {
         void runPlayAttempt();
       }
@@ -376,6 +389,7 @@ export const OpeningCinematicPlayer: React.FC<OpeningCinematicPlayerProps> = ({
       hasLoadedMediaRef.current = true;
       isPlayingRef.current = true;
       setIsVideoPlaying(true);
+      setIsVideoFrameReady(true);
       setNeedsGesturePlay(false);
       setErrorSnapshot(null);
       if (loadTimeoutRef.current !== null) {
@@ -604,17 +618,19 @@ export const OpeningCinematicPlayer: React.FC<OpeningCinematicPlayerProps> = ({
     <div
       data-testid="opening-cinematic-overlay"
       data-exiting={exiting ? 'true' : 'false'}
+      data-frame-ready={isVideoFrameReady ? 'true' : 'false'}
       data-error={errorSnapshot ? 'true' : 'false'}
       onClick={handleSurfaceInteraction}
       onContextMenu={(e) => e.preventDefault()}
-      className={`fixed inset-0 z-[100] flex items-center justify-center bg-black overflow-hidden select-none transition-opacity duration-300 ${
-        exiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
+      className={`fixed inset-0 z-[100] flex items-center justify-center bg-black overflow-hidden select-none ${
+        exiting ? 'pointer-events-none' : ''
       }`}
     >
       <video
         key={`opening-${reloadNonce}`}
         ref={videoRef}
         data-testid="opening-cinematic-video"
+        poster={TRANSPARENT_POSTER_DATA_URI}
         playsInline
         autoPlay
         preload="auto"
@@ -622,8 +638,12 @@ export const OpeningCinematicPlayer: React.FC<OpeningCinematicPlayerProps> = ({
         controls={false}
         controlsList="nodownload noplaybackrate nofullscreen"
         onContextMenu={(e) => e.preventDefault()}
-        className={`w-full h-full object-contain bg-black pointer-events-none ${
-          errorSnapshot ? 'opacity-20' : 'opacity-100'
+        className={`w-full h-full object-contain bg-black pointer-events-none transition-opacity duration-200 ${
+          errorSnapshot
+            ? 'opacity-20'
+            : exiting || !isVideoFrameReady
+            ? 'opacity-0'
+            : 'opacity-100'
         }`}
       >
         {OPENING_CINEMATIC_SOURCES.map((src, idx) => (

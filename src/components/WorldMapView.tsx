@@ -1,9 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown,
   ArrowLeft,
   ArrowRight,
-  ArrowUp,
   BookOpen,
   Crown,
   Gift,
@@ -18,15 +16,20 @@ import map1SwampImg from '../assets/images/map1_swamp_path_1796472864989.jpg';
 import map2VillageImg from '../assets/images/map2_village_path_1796472863363.jpg';
 import { type DifficultyId, getDifficultyProfile } from '../game/difficulty';
 import {
+  MAP_ZONES,
   type MapZoneId,
   type WorldMapProgress,
   canStartLevel,
-  getActiveLevelForZone,
   getAutomaticMapZone,
   getLevelNodeStatus,
   getMapZoneById,
   getZoneStarStats,
 } from '../game/mapProgress';
+import {
+  buildUnifiedWorldMapLayout,
+  resolveNextPlayableLevel,
+} from '../game/worldMapPath';
+import { getDragonEvolutionStage } from '../game/economyConfig';
 import { PhoenixGhostArt } from './PhoenixGhostArt';
 
 interface WorldMapViewProps {
@@ -48,10 +51,15 @@ interface WorldMapViewProps {
   isPhoenixOwned?: boolean;
   phoenixDisplayPrice?: string;
   onOpenPhoenixOffer?: () => void;
+  isDragonOwned?: boolean;
+  dragonEvolutionLevel?: number;
+  dragonDisplayPrice?: string;
+  onOpenDragonInfo?: () => void;
+  onActiveZoneChange?: (zoneId: MapZoneId) => void;
   onBackToTitle: () => void;
 }
 
-const MAP_ART_SRC: Record<MapZoneId, string> = {
+const MAP_ART_SRC: Partial<Record<MapZoneId, string>> = {
   map1_swamp: map1SwampImg,
   map2_village: map2VillageImg,
 };
@@ -73,6 +81,11 @@ export function WorldMapView({
   isPhoenixOwned = false,
   phoenixDisplayPrice,
   onOpenPhoenixOffer,
+  isDragonOwned = false,
+  dragonEvolutionLevel = 1,
+  dragonDisplayPrice,
+  onOpenDragonInfo,
+  onActiveZoneChange,
   onBackToTitle,
 }: WorldMapViewProps) {
   const resolvedDefaultZone: MapZoneId =
@@ -86,44 +99,92 @@ export function WorldMapView({
   >(showMap1CompletionCeremony ? 'celebrate' : 'none');
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const focusNodeRef = useRef<HTMLButtonElement | null>(null);
+  const zoneSectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const nodeButtonRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const noticeTimeoutRef = useRef<number | null>(null);
+  const initialScrollDoneRef = useRef(false);
 
+  const layout = useMemo(() => buildUnifiedWorldMapLayout(MAP_ZONES), []);
   const activeZone = useMemo(() => getMapZoneById(activeZoneId), [activeZoneId]);
   const zoneStats = useMemo(
     () => getZoneStarStats(progress, activeZoneId),
     [progress, activeZoneId]
   );
   const diffProfile = useMemo(() => getDifficultyProfile(difficulty), [difficulty]);
-  const focusLevel = useMemo(
-    () => getActiveLevelForZone(progress, activeZoneId, isAdminPreview),
-    [progress, activeZoneId, isAdminPreview]
+
+  const currentFocusLevel = useMemo(() => {
+    if (showMap1CompletionCeremony) return 10;
+    if (isAdminPreview && initialZoneId) {
+      return getMapZoneById(initialZoneId).levelStart;
+    }
+    return resolveNextPlayableLevel(progress);
+  }, [progress, isAdminPreview, initialZoneId, showMap1CompletionCeremony]);
+
+  const scrollToLevelNode = useCallback(
+    (level: number, behavior: ScrollBehavior = 'smooth') => {
+      const btn = nodeButtonRefs.current[level];
+      if (btn) {
+        btn.scrollIntoView({ behavior, block: 'center' });
+      }
+    },
+    []
   );
 
-  useEffect(() => {
-    if (initialZoneId) {
-      setActiveZoneId(initialZoneId);
-    } else {
-      setActiveZoneId(getAutomaticMapZone(progress));
-    }
-  }, [initialZoneId, progress]);
-
+  // Sync active zone on initialZoneId change or ceremony trigger
   useEffect(() => {
     if (showMap1CompletionCeremony) {
       setActiveZoneId('map1_swamp');
       setCeremonyStage('celebrate');
+      return;
     }
-  }, [showMap1CompletionCeremony]);
+    const targetZone = initialZoneId ?? getAutomaticMapZone(progress);
+    setActiveZoneId(targetZone);
+  }, [initialZoneId, progress, showMap1CompletionCeremony]);
 
   useEffect(() => {
+    onActiveZoneChange?.(activeZoneId);
+  }, [activeZoneId, onActiveZoneChange]);
+
+  // Center the player's current playable level cleanly on mount
+  useEffect(() => {
+    const behavior: ScrollBehavior = initialScrollDoneRef.current ? 'smooth' : 'auto';
     const timer = window.setTimeout(() => {
-      focusNodeRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
-    }, 120);
+      scrollToLevelNode(currentFocusLevel, behavior);
+      initialScrollDoneRef.current = true;
+    }, 80);
     return () => window.clearTimeout(timer);
-  }, [activeZoneId]);
+  }, [currentFocusLevel, scrollToLevelNode]);
+
+  // Update active zone dynamically as the player scrolls continuously across stacked maps
+  const handleMapScroll = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const containerRect = container.getBoundingClientRect();
+    const viewportMidY = containerRect.top + containerRect.height * 0.5;
+
+    let closestZone: MapZoneId | null = null;
+    let closestDist = Number.POSITIVE_INFINITY;
+
+    for (const slice of layout.zonesTopToBottom) {
+      const el = zoneSectionRefs.current[slice.zone.id];
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      if (viewportMidY >= rect.top && viewportMidY <= rect.bottom) {
+        closestZone = slice.zone.id;
+        break;
+      }
+      const sectionMid = (rect.top + rect.bottom) * 0.5;
+      const dist = Math.abs(sectionMid - viewportMidY);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestZone = slice.zone.id;
+      }
+    }
+
+    if (closestZone) {
+      setActiveZoneId((prev) => (prev === closestZone ? prev : closestZone));
+    }
+  }, [layout.zonesTopToBottom]);
 
   useEffect(() => {
     return () => {
@@ -163,6 +224,7 @@ export function WorldMapView({
     setCeremonyStage('transitioning');
     window.setTimeout(() => {
       setActiveZoneId('map2_village');
+      scrollToLevelNode(11, 'smooth');
       setCeremonyStage('arrived');
     }, 620);
   };
@@ -172,23 +234,25 @@ export function WorldMapView({
     onDismissCeremony?.();
     if (launchLevel11) {
       onStartLevel(11);
+    } else {
+      scrollToLevelNode(11, 'smooth');
     }
   };
 
   const isSwamp = activeZoneId === 'map1_swamp';
-  const canNavigateBetweenUnlockedZones = progress.map2Unlocked || isAdminPreview;
 
   return (
     <div
       data-testid="world-map-view"
       data-active-zone={activeZoneId}
+      data-map-layout="unified-continuous"
       className={`fixed inset-0 z-30 flex flex-col overflow-hidden transition-colors duration-500 ${
         isSwamp
           ? 'bg-gradient-to-b from-[#0C1D1A] via-[#122620] to-[#091412]'
           : 'bg-gradient-to-b from-[#13142B] via-[#1B1D3A] to-[#0D0E1F]'
       }`}
     >
-      {/* Slim Top Navigation Bar (NO map selection menu — automatic zone display) */}
+      {/* Slim Top Navigation Bar (NO map switching buttons — continuous scroll updates active zone) */}
       <header className="relative z-20 shrink-0 border-b border-white/10 bg-[#0B1218]/90 backdrop-blur-md px-3 py-2.5">
         <div className="mx-auto flex w-full max-w-[480px] items-center justify-between gap-2">
           <button
@@ -212,7 +276,7 @@ export function WorldMapView({
               data-testid="map-difficulty-badge"
               className="rounded-lg border border-white/15 bg-white/10 px-2 py-1 text-[11px] font-extrabold text-[#EEF3F0] whitespace-nowrap"
             >
-              {diffProfile.label} · {diffProfile.shortTag}
+              {diffProfile.label}
             </span>
             <span className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/8 px-2 py-1 text-xs font-extrabold text-[#FDE68A] whitespace-nowrap">
               <Star className="h-3.5 w-3.5 fill-[#FBBF24] text-[#FBBF24]" />
@@ -277,117 +341,371 @@ export function WorldMapView({
         </div>
       )}
 
-      {/* Vertical Scrollable Illustrated Map Canvas */}
+      {/* SINGLE CONTINUOUS VERTICAL SCROLLABLE MULTI-MAP CANVAS (Map 1 -> Map 2 -> Future Maps) */}
       <div
         ref={scrollContainerRef}
-        className="relative flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:py-4"
+        data-testid="world-map-scroll-container"
+        onScroll={handleMapScroll}
+        className="relative flex-1 overflow-y-auto overscroll-contain px-2 pt-3 pb-24 sm:pt-4 sm:pb-24"
       >
         <div
-          className={`relative mx-auto w-full max-w-[460px] overflow-hidden rounded-3xl border shadow-[0_24px_60px_rgba(0,0,0,0.65)] transition-all duration-500 ${
-            isSwamp
-              ? 'border-emerald-400/30 bg-[#1B332A]'
-              : 'border-indigo-400/35 bg-[#1B1D3B]'
-          } ${ceremonyStage === 'transitioning' ? 'scale-[0.97] opacity-40 blur-[2px]' : 'scale-100 opacity-100'}`}
-          style={{ aspectRatio: '9 / 16' }}
+          data-testid="world-map-continuous-canvas"
+          className={`relative mx-auto w-full max-w-[460px] overflow-hidden rounded-3xl border border-white/15 bg-[#121F1D] shadow-[0_24px_60px_rgba(0,0,0,0.68)] transition-all duration-500 ${
+            ceremonyStage === 'transitioning'
+              ? 'scale-[0.98] opacity-65'
+              : 'scale-100 opacity-100'
+          }`}
         >
-          {/* Illustrated Winding Path Background (Zero-Broken-Image CSS Fallback) */}
-          {!imgErrorByZone[activeZoneId] ? (
-            <img
-              src={MAP_ART_SRC[activeZoneId]}
-              alt={activeZone.title}
-              draggable={false}
-              onError={() =>
-                setImgErrorByZone((prev) => ({ ...prev, [activeZoneId]: true }))
-              }
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover select-none"
-            />
-          ) : (
-            <div
-              className={`pointer-events-none absolute inset-0 ${
-                isSwamp
-                  ? 'bg-gradient-to-b from-[#17302A] via-[#274636] to-[#1A2F24]'
-                  : 'bg-gradient-to-b from-[#1B1D3B] via-[#2B2850] to-[#161730]'
-              }`}
-            />
-          )}
+          {/* STACKED ORIGINAL MAP ARTWORKS (Top = Highest Map, Bottom = Map 1 Level 1) */}
+          <div className="relative flex w-full flex-col">
+            {layout.zonesTopToBottom.map((slice) => {
+              const zone = slice.zone;
+              const isZoneSwamp = zone.id === 'map1_swamp';
+              const artSrc = MAP_ART_SRC[zone.id];
+              const hasArt = Boolean(artSrc) && !imgErrorByZone[zone.id];
 
-          {/* Atmospheric Framing Vignettes */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/55 via-black/20 to-transparent" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/55 to-transparent" />
+              return (
+                <section
+                  key={zone.id}
+                  ref={(el) => {
+                    zoneSectionRefs.current[zone.id] = el;
+                  }}
+                  data-testid={`world-map-zone-${zone.id}`}
+                  aria-label={zone.title}
+                  className="relative w-full overflow-hidden"
+                  style={{ aspectRatio: '9 / 16' }}
+                >
+                  {hasArt ? (
+                    <img
+                      src={artSrc}
+                      alt={zone.title}
+                      draggable={false}
+                      onError={() =>
+                        setImgErrorByZone((prev) => ({ ...prev, [zone.id]: true }))
+                      }
+                      className="pointer-events-none block h-full w-full object-cover select-none"
+                    />
+                  ) : (
+                    <div
+                      className={`pointer-events-none h-full w-full ${
+                        isZoneSwamp
+                          ? 'bg-gradient-to-b from-[#17302A] via-[#274636] to-[#1A2F24]'
+                          : 'bg-gradient-to-b from-[#1B1D3B] via-[#2B2850] to-[#161730]'
+                      }`}
+                    />
+                  )}
 
-          {/* Zone Signpost Banner */}
-          <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-4">
-            <div
-              data-testid="world-map-signpost"
-              className={`rounded-2xl border-2 px-5 py-1.5 text-center shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
-                isSwamp
-                  ? 'border-[#3E2A1B] bg-gradient-to-b from-[#8A6240] to-[#5F4129] text-[#FDF5E6]'
-                  : 'border-[#5B689E]/70 bg-gradient-to-b from-[#292C52]/95 to-[#181A36]/95 text-[#E8ECFF]'
-              }`}
-            >
-              <div
-                data-testid="world-map-signpost-brand"
-                className="font-['Fraunces',Georgia,serif] text-[10px] font-black tracking-[0.26em] text-[#FDE68A] drop-shadow-[0_1px_0_rgba(0,0,0,0.55)]"
-              >
-                SWAMP GHOST
-              </div>
-              <div className="text-[9.5px] font-extrabold tracking-[0.2em] opacity-85 leading-tight">
-                HARİTA {activeZone.index} · {activeZone.subtitle.toLocaleUpperCase('tr-TR')}
-              </div>
-              <div className="font-['Fredoka',sans-serif] text-base font-extrabold tracking-wide leading-tight drop-shadow-[0_2px_0_rgba(0,0,0,0.45)]">
-                {activeZone.shortTitle.toLocaleUpperCase('tr-TR')}
-              </div>
-            </div>
+                  {/* Keep framing vignette ONLY on outer top/bottom edges so L10–L11 seam never gets a dark horizontal cut */}
+                  {isZoneSwamp ? (
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/45 via-black/15 to-transparent" />
+                  ) : (
+                    <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/45 via-black/15 to-transparent" />
+                  )}
+
+                  {/* Zone Signpost Banner — docked left on Map 1 (below seam) so central bridge & Node 10 Boss are 100% unobstructed */}
+                  <div
+                    className={`pointer-events-none absolute z-20 flex ${
+                      isZoneSwamp
+                        ? 'left-2.5 top-12 justify-start'
+                        : 'inset-x-0 top-3 justify-center px-4'
+                    }`}
+                  >
+                    <div
+                      data-testid={
+                        zone.id === activeZoneId
+                          ? 'world-map-signpost'
+                          : `world-map-signpost-${zone.id}`
+                      }
+                      className={`rounded-2xl border-2 px-3 py-1 shadow-[0_8px_22px_rgba(0,0,0,0.48)] ${
+                        isZoneSwamp
+                          ? 'border-[#3E2A1B] bg-gradient-to-b from-[#8A6240]/95 to-[#5F4129]/95 text-[#FDF5E6] text-left'
+                          : 'border-[#5B689E]/75 bg-gradient-to-b from-[#292C52]/95 to-[#181A36]/95 text-[#E8ECFF] text-center px-4'
+                      }`}
+                    >
+                      <div
+                        data-testid={
+                          zone.id === activeZoneId
+                            ? 'world-map-signpost-brand'
+                            : `world-map-signpost-brand-${zone.id}`
+                        }
+                        className="font-['Fraunces',Georgia,serif] text-[8.5px] font-black tracking-[0.22em] text-[#FDE68A] drop-shadow-[0_1px_0_rgba(0,0,0,0.55)]"
+                      >
+                        SWAMP GHOST
+                      </div>
+                      <div className="text-[8.5px] font-extrabold tracking-[0.14em] opacity-85 leading-tight">
+                        HARİTA {zone.index} · {zone.subtitle.toLocaleUpperCase('tr-TR')}
+                      </div>
+                      <div className="font-['Fredoka',sans-serif] text-[14px] font-extrabold tracking-wide leading-tight drop-shadow-[0_2px_0_rgba(0,0,0,0.45)]">
+                        {zone.shortTitle.toLocaleUpperCase('tr-TR')}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              );
+            })}
           </div>
 
-          {/* Contextual Trail Return Link (ONLY visible after Map 2 is unlocked so players can replay L1-10) */}
-          {canNavigateBetweenUnlockedZones && isSwamp && (
-            <div className="absolute right-3 top-20 z-20">
-              <button
-                type="button"
-                data-testid="trail-to-map2-btn"
-                onClick={() => setActiveZoneId('map2_village')}
-                className="inline-flex items-center gap-1 rounded-full border border-sky-300/60 bg-[#171A36]/90 px-3 py-1.5 text-[11px] font-extrabold text-sky-200 shadow-lg backdrop-blur-sm transition hover:brightness-110 active:scale-95 cursor-pointer"
+          {/* NATURAL ORGANIC L10–L11 BIOME TRANSITION SEAM (Bataklık ↔ Gizemli Köy) */}
+          {layout.seams.map((seam) => (
+            <div
+              key={seam.id}
+              data-testid={`world-map-seam-${seam.id}`}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 z-10 -translate-y-1/2"
+              style={{ top: `${seam.seamYPct}%`, height: '196px' }}
+            >
+              {/* Multi-stop color & light atmosphere blend: Village twilight indigo -> misty teal -> Swamp moss green */}
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    'linear-gradient(180deg, rgba(24,26,56,0) 0%, rgba(25,31,58,0.42) 18%, rgba(22,40,52,0.74) 36%, rgba(19,49,44,0.88) 50%, rgba(19,47,38,0.72) 66%, rgba(19,43,34,0.34) 84%, rgba(19,43,34,0) 100%)',
+                }}
+              />
+              {/* Organic ground, cobblestone-to-marsh trail, shoreline water, roots, foliage, mist & warm-to-cool light */}
+              <svg
+                viewBox="0 0 460 196"
+                preserveAspectRatio="none"
+                className="absolute inset-0 h-full w-full"
               >
-                <ArrowUp className="h-3.5 w-3.5" />
-                Gizemli Köy (11–20)
-              </button>
-            </div>
-          )}
+                <defs>
+                  <radialGradient id={`seamMistAqua-${seam.id}`} cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#8CF0DB" stopOpacity="0.34" />
+                    <stop offset="55%" stopColor="#45B5A2" stopOpacity="0.14" />
+                    <stop offset="100%" stopColor="#45B5A2" stopOpacity="0" />
+                  </radialGradient>
+                  <radialGradient id={`seamVillageGlow-${seam.id}`} cx="50%" cy="42%" r="50%">
+                    <stop offset="0%" stopColor="#C4B5FD" stopOpacity="0.24" />
+                    <stop offset="65%" stopColor="#6366F1" stopOpacity="0.08" />
+                    <stop offset="100%" stopColor="#312E81" stopOpacity="0" />
+                  </radialGradient>
+                  <linearGradient id={`seamPathBlend-${seam.id}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#646C8C" stopOpacity="0" />
+                    <stop offset="22%" stopColor="#6E748B" stopOpacity="0.65" />
+                    <stop offset="52%" stopColor="#5D6B5E" stopOpacity="0.82" />
+                    <stop offset="78%" stopColor="#57634C" stopOpacity="0.62" />
+                    <stop offset="100%" stopColor="#46553E" stopOpacity="0" />
+                  </linearGradient>
+                  <linearGradient id={`seamWaterGlow-${seam.id}`} x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#1A423C" stopOpacity="0" />
+                    <stop offset="30%" stopColor="#2F7F75" stopOpacity="0.48" />
+                    <stop offset="70%" stopColor="#2B6B65" stopOpacity="0.45" />
+                    <stop offset="100%" stopColor="#1A423C" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
 
-          {canNavigateBetweenUnlockedZones && !isSwamp && (
-            <div className="absolute left-3 top-20 z-20">
-              <button
-                type="button"
-                data-testid="trail-to-map1-btn"
-                onClick={() => setActiveZoneId('map1_swamp')}
-                className="inline-flex items-center gap-1 rounded-full border border-emerald-300/55 bg-[#0F241D]/90 px-3 py-1.5 text-[11px] font-extrabold text-emerald-200 shadow-lg backdrop-blur-sm transition hover:brightness-110 active:scale-95 cursor-pointer"
+                {/* Upper village lavender-moonlight wash blending downward */}
+                <ellipse cx="230" cy="48" rx="220" ry="44" fill={`url(#seamVillageGlow-${seam.id})`} />
+
+                {/* Wet marsh shallow stream crossing beneath the stepping-stone path */}
+                <path
+                  d="M0 118 Q85 96 175 112 T350 104 Q410 98 460 110 L460 144 Q380 132 290 142 T110 138 Q50 146 0 136 Z"
+                  fill={`url(#seamWaterGlow-${seam.id})`}
+                />
+                <path
+                  d="M42 122 Q110 115 178 122 M286 116 Q352 110 416 119"
+                  stroke="#99F6E4"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                  opacity="0.32"
+                  fill="none"
+                />
+
+                {/* Continuous organic winding earth & mossy stone path uniting L10 (bottom) to L11 (top) */}
+                <path
+                  d="M214 14 C232 48, 250 74, 236 104 C224 130, 206 154, 224 184 L268 184 C252 152, 268 128, 278 102 C288 74, 272 46, 254 14 Z"
+                  fill={`url(#seamPathBlend-${seam.id})`}
+                />
+
+                {/* Blended stepping stones transitioning from village slate (top) to mossy marsh rocks (bottom) */}
+                <ellipse cx="236" cy="42" rx="14" ry="5.5" fill="#7D86A3" opacity="0.58" />
+                <ellipse cx="254" cy="60" rx="16" ry="6" fill="#6F7A8E" opacity="0.65" />
+                <ellipse cx="244" cy="82" rx="18" ry="6.5" fill="#647872" opacity="0.72" />
+                <ellipse cx="258" cy="104" rx="17" ry="6.5" fill="#54705F" opacity="0.74" />
+                <ellipse cx="238" cy="126" rx="16" ry="6" fill="#4E6B53" opacity="0.7" />
+                <ellipse cx="248" cy="148" rx="14" ry="5.5" fill="#48634B" opacity="0.54" />
+
+                {/* Left & right overgrown mossy banks, tangled swamp roots & village shrubbery */}
+                <path
+                  d="M0 90 Q46 68 104 86 Q146 98 184 88 Q166 122 128 134 Q68 148 0 132 Z"
+                  fill="#152D27"
+                  opacity="0.76"
+                />
+                <path
+                  d="M460 84 Q404 66 346 86 Q306 100 284 94 Q306 126 352 136 Q412 146 460 128 Z"
+                  fill="#152D27"
+                  opacity="0.76"
+                />
+                {/* Tangled dark wood roots gripping the shoreline */}
+                <path d="M10 108 Q54 96 96 112 Q128 124 156 114" stroke="#2D241C" strokeWidth="4.2" fill="none" strokeLinecap="round" opacity="0.78" />
+                <path d="M304 114 Q346 100 392 114 Q428 124 452 108" stroke="#2D241C" strokeWidth="4.2" fill="none" strokeLinecap="round" opacity="0.78" />
+                {/* Moss & grass blades + tiny swamp reeds */}
+                <path d="M24 112 Q18 78 28 58 M36 116 Q42 82 52 66 M66 118 Q62 90 72 76" stroke="#3E7554" strokeWidth="2.4" fill="none" strokeLinecap="round" opacity="0.82" />
+                <path d="M430 112 Q436 78 424 58 M416 116 Q408 84 400 68 M382 118 Q386 92 376 78" stroke="#3E7554" strokeWidth="2.4" fill="none" strokeLinecap="round" opacity="0.82" />
+                {/* Shoreline boulders */}
+                <ellipse cx="146" cy="116" rx="18" ry="9" fill="#2A443D" opacity="0.82" />
+                <ellipse cx="152" cy="113" rx="11" ry="4.5" fill="#467264" opacity="0.6" />
+                <ellipse cx="318" cy="112" rx="20" ry="9.5" fill="#2A443D" opacity="0.82" />
+                <ellipse cx="313" cy="109" rx="12" ry="4.5" fill="#4C7A68" opacity="0.58" />
+
+                {/* Layered drifting swamp-to-village mist plumes */}
+                <ellipse cx="92" cy="96" rx="132" ry="38" fill={`url(#seamMistAqua-${seam.id})`} />
+                <ellipse cx="238" cy="100" rx="154" ry="40" fill={`url(#seamMistAqua-${seam.id})`} />
+                <ellipse cx="386" cy="94" rx="128" ry="36" fill={`url(#seamMistAqua-${seam.id})`} />
+
+                {/* Soft glowing fireflies & twilight motes */}
+                <circle cx="94" cy="82" r="2.6" fill="#7BF7E8" opacity="0.85" />
+                <circle cx="174" cy="112" r="2.1" fill="#FDE68A" opacity="0.82" />
+                <circle cx="294" cy="76" r="2.5" fill="#C4B5FD" opacity="0.84" />
+                <circle cx="352" cy="106" r="2.2" fill="#FDE68A" opacity="0.8" />
+                <circle cx="218" cy="64" r="1.9" fill="#99F6E4" opacity="0.78" />
+              </svg>
+
+              {/* Subtle side trail marker announcing biome transition */}
+              <div
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-xl border border-emerald-300/35 bg-[#122424]/86 px-2.5 py-1 text-right shadow-lg backdrop-blur-xs"
               >
-                <ArrowDown className="h-3.5 w-3.5" />
-                Bataklık (1–10)
-              </button>
+                <div className="text-[8.5px] font-black uppercase tracking-[0.14em] text-sky-200 leading-tight">
+                  ↑ {seam.upperZoneTitle}
+                </div>
+                <div className="text-[8px] font-bold uppercase tracking-[0.12em] text-emerald-300/90 leading-tight">
+                  ↓ {seam.lowerZoneTitle}
+                </div>
+              </div>
             </div>
-          )}
+          ))}
 
-          {/* Interactive Level Platforms Placed Along the Winding Path */}
-          {activeZone.nodes.map((node) => {
+          {/* CONTINUOUS WINDING S-CURVE SVG TRAIL & STEPPING STONES ACROSS ALL STACKED MAPS */}
+          <svg
+            data-testid="world-map-winding-path-svg"
+            viewBox={`0 0 ${layout.totalVirtualWidth} ${layout.totalVirtualHeight}`}
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="unlockedTrailGlow" x1="0" y1="1" x2="0" y2="0">
+                <stop offset="0%" stopColor="#34D399" />
+                <stop offset="50%" stopColor="#FDE047" />
+                <stop offset="100%" stopColor="#38BDF8" />
+              </linearGradient>
+              <filter id="trailSoftShadow" x="-15%" y="-5%" width="130%" height="110%">
+                <feDropShadow dx="0" dy="0.8" stdDeviation="0.9" floodColor="#07100E" floodOpacity="0.72" />
+              </filter>
+            </defs>
+
+            {/* Full Winding Trail Ground Border & Weathered Dirt/Stone Base */}
+            <path
+              data-testid="world-map-full-path"
+              d={layout.fullPathD}
+              fill="none"
+              stroke="#1A120C"
+              strokeOpacity="0.62"
+              strokeWidth="4.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d={layout.fullPathD}
+              fill="none"
+              stroke="#BFA37A"
+              strokeOpacity="0.58"
+              strokeWidth="2.8"
+              strokeDasharray="2.4 2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+
+            {/* Per-Segment Unlocked / Completed Glowing Path + Boardwalk Bridge Across Seam */}
+            {layout.segments.map((seg) => {
+              const isSegUnlocked =
+                isAdminPreview || canStartLevel(progress, seg.toLevel, false);
+              if (!isSegUnlocked && !seg.isCrossZoneBridge) return null;
+
+              return (
+                <g key={`seg-${seg.fromLevel}-${seg.toLevel}`}>
+                  {seg.isCrossZoneBridge && (
+                    <path
+                      d={seg.d}
+                      fill="none"
+                      stroke="#5C3B21"
+                      strokeOpacity={isSegUnlocked ? '0.92' : '0.68'}
+                      strokeWidth="5.2"
+                      strokeLinecap="round"
+                    />
+                  )}
+                  {isSegUnlocked && (
+                    <path
+                      d={seg.d}
+                      fill="none"
+                      stroke="url(#unlockedTrailGlow)"
+                      strokeOpacity="0.9"
+                      strokeWidth={seg.isCrossZoneBridge ? '2.4' : '1.9'}
+                      strokeLinecap="round"
+                      filter="url(#trailSoftShadow)"
+                    />
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Organic Stepping Stones & Wooden Bridge Planks Along the Winding S-Curve */}
+            {layout.steppingStones.map((stone, idx) => {
+              const stoneUnlocked =
+                isAdminPreview || canStartLevel(progress, stone.afterLevel + 1, false);
+              if (stone.isBridgeStone) {
+                return (
+                  <rect
+                    key={`stone-${idx}`}
+                    x={stone.x - 3.2}
+                    y={stone.y - 1.1}
+                    width="6.4"
+                    height="2.2"
+                    rx="0.7"
+                    transform={`rotate(${stone.angleDeg + 90} ${stone.x} ${stone.y})`}
+                    fill={stoneUnlocked ? '#B8814B' : '#6A513B'}
+                    stroke="#24140A"
+                    strokeWidth="0.45"
+                    opacity="0.95"
+                  />
+                );
+              }
+              return (
+                <ellipse
+                  key={`stone-${idx}`}
+                  cx={stone.x}
+                  cy={stone.y}
+                  rx="1.65"
+                  ry="1.05"
+                  transform={`rotate(${stone.angleDeg} ${stone.x} ${stone.y})`}
+                  fill={stoneUnlocked ? '#FDE68A' : '#8A8B9A'}
+                  fillOpacity={stoneUnlocked ? '0.82' : '0.45'}
+                  stroke="#1C140E"
+                  strokeWidth="0.38"
+                />
+              );
+            })}
+          </svg>
+
+          {/* ALL INTERACTIVE LEVEL NODES ACROSS THE CONTINUOUS WINDING PATH */}
+          {layout.nodesByLevel.map((node) => {
             const unlocked = isAdminPreview || canStartLevel(progress, node.level, false);
             const rec = progress.completedLevels[node.level];
             const isCompleted = Boolean(rec?.completed);
             const status = getLevelNodeStatus(progress, node.level, isAdminPreview);
-            const isFocusNode = node.level === focusLevel;
+            const isFocusNode = node.level === currentFocusLevel;
             const showGhostMascot = unlocked && isFocusNode;
-
-            const isBossNode = Boolean(node.isBoss);
+            const isNodeSwamp = node.zoneId === 'map1_swamp';
+            const isBossNode = node.isBoss;
             const isLevel20Gate = node.level === 20;
 
             return (
               <div
                 key={node.level}
-                className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
-                style={{ left: `${node.xPct}%`, top: `${node.yPct}%` }}
+                className="absolute z-20 -translate-x-1/2 -translate-y-1/2"
+                style={{ left: `${node.xPct}%`, top: `${node.globalYPct}%` }}
               >
-                {/* Floating Cute Swamp Ghost Mascot on Active Level */}
+                {/* Floating Cute Swamp Ghost Mascot on Active Playable Level */}
                 {showGhostMascot && (
                   <div className="pointer-events-none absolute -top-11 left-1/2 z-20 -translate-x-1/2 animate-bounce">
                     <img
@@ -399,10 +717,13 @@ export function WorldMapView({
                 )}
 
                 <button
-                  ref={isFocusNode ? focusNodeRef : undefined}
+                  ref={(el) => {
+                    nodeButtonRefs.current[node.level] = el;
+                  }}
                   type="button"
                   data-testid={`map-node-${node.level}`}
                   data-level-status={unlocked ? status : 'locked'}
+                  data-zone-id={node.zoneId}
                   aria-disabled={!unlocked}
                   aria-label={
                     unlocked
@@ -422,9 +743,9 @@ export function WorldMapView({
                       className={`pointer-events-none absolute -inset-2 rounded-full blur-[3px] animate-pulse ${
                         isBossNode
                           ? 'bg-amber-300/65'
-                          : isSwamp
-                            ? 'bg-emerald-300/70'
-                            : 'bg-sky-300/70'
+                          : isNodeSwamp
+                          ? 'bg-emerald-300/70'
+                          : 'bg-sky-300/70'
                       }`}
                     />
                   )}
@@ -434,14 +755,14 @@ export function WorldMapView({
                     <div
                       className={`relative flex flex-col items-center justify-center border-[3px] font-['Fredoka',sans-serif] font-extrabold shadow-[0_6px_0_rgba(0,0,0,0.45),0_10px_24px_rgba(0,0,0,0.55)] ${
                         isLevel20Gate
-                          ? 'h-[66px] w-[76px] rounded-2xl'
-                          : 'h-[66px] w-[66px] rounded-full'
+                          ? 'h-[64px] w-[74px] rounded-2xl'
+                          : 'h-[64px] w-[64px] rounded-full'
                       } ${
                         !unlocked
                           ? 'border-[#1E2534] bg-gradient-to-b from-[#555E70] to-[#343B49] text-white/70'
                           : isLevel20Gate
-                            ? 'border-[#1A1336] bg-gradient-to-b from-[#38BDF8] via-[#6366F1] to-[#312E81] text-white ring-2 ring-cyan-200/80'
-                            : 'border-[#543208] bg-gradient-to-b from-[#FEF08A] via-[#F59E0B] to-[#B45309] text-[#3B1E04] ring-2 ring-amber-200/80'
+                          ? 'border-[#1A1336] bg-gradient-to-b from-[#38BDF8] via-[#6366F1] to-[#312E81] text-white ring-2 ring-cyan-200/80'
+                          : 'border-[#543208] bg-gradient-to-b from-[#FEF08A] via-[#F59E0B] to-[#B45309] text-[#3B1E04] ring-2 ring-amber-200/80'
                       }`}
                     >
                       {unlocked ? (
@@ -464,16 +785,16 @@ export function WorldMapView({
                     </div>
                   ) : (
                     <div
-                      className={`relative flex h-[54px] w-[54px] flex-col items-center justify-center rounded-full border-[3px] font-['Fredoka',sans-serif] font-extrabold shadow-[0_5px_0_rgba(0,0,0,0.45),0_8px_18px_rgba(0,0,0,0.4)] ${
+                      className={`relative flex h-[52px] w-[52px] flex-col items-center justify-center rounded-full border-[3px] font-['Fredoka',sans-serif] font-extrabold shadow-[0_5px_0_rgba(0,0,0,0.45),0_8px_18px_rgba(0,0,0,0.4)] ${
                         !unlocked
                           ? 'border-[#1C212C] bg-gradient-to-b from-[#596170] to-[#3A404D] text-white/75'
                           : isCompleted
-                            ? isSwamp
-                              ? 'border-[#143523] bg-gradient-to-b from-[#6EE7B7] via-[#22C55E] to-[#15803D] text-white'
-                              : 'border-[#252452] bg-gradient-to-b from-[#FDE68A] via-[#F59E0B] to-[#B45309] text-[#2A1503]'
-                            : isSwamp
-                              ? 'border-[#123824] bg-gradient-to-b from-[#A7F3D0] via-[#34D399] to-[#059669] text-[#052E16] ring-2 ring-white/85'
-                              : 'border-[#1A2A52] bg-gradient-to-b from-[#BAE6FD] via-[#38BDF8] to-[#0284C7] text-[#082F49] ring-2 ring-white/85'
+                          ? isNodeSwamp
+                            ? 'border-[#143523] bg-gradient-to-b from-[#6EE7B7] via-[#22C55E] to-[#15803D] text-white'
+                            : 'border-[#252452] bg-gradient-to-b from-[#FDE68A] via-[#F59E0B] to-[#B45309] text-[#2A1503]'
+                          : isNodeSwamp
+                          ? 'border-[#123824] bg-gradient-to-b from-[#A7F3D0] via-[#34D399] to-[#059669] text-[#052E16] ring-2 ring-white/85'
+                          : 'border-[#1A2A52] bg-gradient-to-b from-[#BAE6FD] via-[#38BDF8] to-[#0284C7] text-[#082F49] ring-2 ring-white/85'
                       }`}
                     >
                       <span className="text-lg leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]">
@@ -506,31 +827,58 @@ export function WorldMapView({
           })}
         </div>
 
-        {/* Compact Floating Legendary Phoenix Offer Emblem (re-openable anytime on World Map) */}
-        {onOpenPhoenixOffer && (
-          <div className="pointer-events-none fixed bottom-12 right-3 z-30">
-            <button
-              type="button"
-              data-testid="map-phoenix-offer-btn"
-              onClick={onOpenPhoenixOffer}
-              aria-label="Efsanevi Anka Hayaleti Teklifini Aç"
-              className="pointer-events-auto group flex items-center gap-1.5 rounded-2xl border-2 border-[#F5C95B]/90 bg-gradient-to-b from-[#3B1B0F]/95 to-[#1E0C07]/95 pl-1.5 pr-2.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.6),0_0_18px_rgba(255,148,38,0.4)] hover:brightness-110 active:scale-95 transition cursor-pointer"
-            >
-              <PhoenixGhostArt className="w-9 h-9 shrink-0 -my-1" />
-              <div className="text-left leading-tight">
-                <div className="text-[9px] font-black tracking-wider text-[#FDE68A]">
-                  EFSANEVİ ANKA
+        {/* Compact Floating Legendary Phoenix & Persistent Dragon Companion Emblems (Bottom-Right — Untouched) */}
+        {(onOpenPhoenixOffer || onOpenDragonInfo) && (
+          <div className="pointer-events-none fixed bottom-11 right-3 z-30 flex flex-col items-end gap-1.5">
+            {onOpenPhoenixOffer && (
+              <button
+                type="button"
+                data-testid="map-phoenix-offer-btn"
+                onClick={onOpenPhoenixOffer}
+                aria-label="Efsanevi Anka Hayaleti Teklifini Aç"
+                className="pointer-events-auto group flex items-center gap-1.5 rounded-2xl border-2 border-[#F5C95B]/90 bg-gradient-to-b from-[#3B1B0F]/95 to-[#1E0C07]/95 pl-1.5 pr-2.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.6),0_0_18px_rgba(255,148,38,0.4)] hover:brightness-110 active:scale-95 transition cursor-pointer"
+              >
+                <PhoenixGhostArt className="w-9 h-9 shrink-0 -my-1" />
+                <div className="text-left leading-tight">
+                  <div className="text-[9px] font-black tracking-wider text-[#FDE68A]">
+                    EFSANEVİ ANKA
+                  </div>
+                  <div className="text-[10px] font-extrabold text-[#FFF3D1]">
+                    {isPhoenixOwned ? 'Sahipsin ✓' : phoenixDisplayPrice || '₺19,99'}
+                  </div>
                 </div>
-                <div className="text-[10px] font-extrabold text-[#FFF3D1]">
-                  {isPhoenixOwned ? 'Sahipsin ✓' : phoenixDisplayPrice || '₺19,99'}
+              </button>
+            )}
+            {onOpenDragonInfo && (
+              <button
+                type="button"
+                data-testid="map-dragon-widget-btn"
+                onClick={onOpenDragonInfo}
+                aria-label="Ejderha Hayaleti Bilgilendirme ve Satın Alma Ekranını Aç"
+                className="pointer-events-auto group flex items-center gap-1.5 rounded-2xl border-2 border-[#FB923C]/90 bg-gradient-to-b from-[#3A160E]/95 to-[#1B0A07]/95 pl-1.5 pr-2.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.6),0_0_18px_rgba(249,115,22,0.4)] hover:brightness-110 active:scale-95 transition cursor-pointer"
+              >
+                <img
+                  src={getDragonEvolutionStage(dragonEvolutionLevel || 1).spritePath}
+                  alt="Ejderha Hayaleti"
+                  className="w-9 h-9 shrink-0 -my-1 object-contain drop-shadow-[0_2px_6px_rgba(249,115,22,0.5)] select-none pointer-events-none"
+                />
+                <div className="text-left leading-tight">
+                  <div className="text-[9px] font-black tracking-wider text-[#FDBA74]">
+                    EJDERHA HAYALETİ
+                  </div>
+                  <div className="text-[10px] font-extrabold text-[#FFF3D1]">
+                    {isDragonOwned
+                      ? `Sv. ${Math.max(1, Math.min(5, dragonEvolutionLevel || 1))}/5 ✓`
+                      : dragonDisplayPrice || '249,99 TL'}
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      {/* Slim Informational Bottom Bar (No extra confirmation step — tap any open node directly!) */}
+      {/* Slim Informational Bottom Bar */}
       <footer className="relative z-20 shrink-0 border-t border-white/10 bg-[#0B1218]/92 px-3 py-2 backdrop-blur-md">
         <div className="mx-auto flex w-full max-w-[480px] items-center justify-between gap-2 text-xs">
           <span className="font-bold text-white/90 truncate">

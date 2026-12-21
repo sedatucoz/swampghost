@@ -71,32 +71,34 @@ test('Pause, Level Complete, and Shared Gold Wallet screens are independent, omi
   );
 });
 
-test('Özel Hayaletler shop tab lists products in exact requested order with zero duplicates', () => {
+test('Özel Hayaletler shop tab lists products in exact requested order inside the 4x4 grid with zero duplicates', () => {
   const shopSrc = fs.readFileSync(path.join(ROOT, 'src/components/GhostShopModal.tsx'), 'utf8');
   const panelStart = shopSrc.indexOf('data-testid="shop-panel-special-offers"');
   assert.ok(panelStart > 0);
   const panelSlice = shopSrc.slice(panelStart, shopSrc.indexOf('CHEST REWARD REVEAL OVERLAY', panelStart));
 
   const idxExtraLife = panelSlice.indexOf('data-testid="permanent-extra-life-card"');
+  const idxGrid = panelSlice.indexOf('data-testid="special-ghosts-4x4-grid"');
   const idxPhoenix = panelSlice.indexOf('data-testid="shop-helper-card-helper_phoenix"');
-  const idxDragon = panelSlice.indexOf('data-testid="catalog-helpers-group-legendary-pack"');
-  const idxClassic = panelSlice.indexOf('data-testid="shop-legacy-helpers-group"');
-  const idxOtherHelpers = panelSlice.indexOf('data-testid="shop-other-helpers-group"');
+  const idxDragon = panelSlice.indexOf('setInspectedHelperId(DRAGON_HELPER_ID)');
+  const idxCatalog = panelSlice.indexOf('data-testid={`helper-silhouette-lock-${def.id}`}');
+  const idxClassic = panelSlice.indexOf('setInspectedClassicHelperId(item.id)');
 
   assert.ok(
     idxExtraLife > 0 &&
-      idxExtraLife < idxPhoenix &&
+      idxExtraLife < idxGrid &&
+      idxGrid < idxPhoenix &&
       idxPhoenix < idxDragon &&
-      idxDragon < idxClassic &&
-      idxClassic < idxOtherHelpers,
-    `Expected exact Özel Hayaletler order (ExtraLife < Phoenix < Dragon < Classic < OtherHelpers), got [${idxExtraLife}, ${idxPhoenix}, ${idxDragon}, ${idxClassic}, ${idxOtherHelpers}]`
+      idxDragon < idxCatalog &&
+      idxCatalog < idxClassic,
+    `Expected exact Özel Hayaletler 4x4 grid order (ExtraLife < Grid < Phoenix < Dragon < Catalog < Classic), got [${idxExtraLife}, ${idxGrid}, ${idxPhoenix}, ${idxDragon}, ${idxCatalog}, ${idxClassic}]`
   );
 
-  // Verify no duplicate renderCatalogGroup calls for basic/advanced
-  const basicMatches = panelSlice.match(/renderCatalogGroup\(\s*'Temel Yardımcı Hayaletler/g) ?? [];
-  const advMatches = panelSlice.match(/renderCatalogGroup\(\s*'Gelişmiş Yardımcı Hayaletler/g) ?? [];
-  assert.equal(basicMatches.length, 1);
-  assert.equal(advMatches.length, 1);
+  // Verify each grid group is rendered once with zero duplicate loops
+  assert.equal((panelSlice.match(/shop-helper-card-helper_phoenix/g) ?? []).length, 1);
+  assert.equal((panelSlice.match(/setInspectedHelperId\(DRAGON_HELPER_ID\)/g) ?? []).length, 1);
+  assert.equal((panelSlice.match(/helper-silhouette-lock-\$\{def\.id\}/g) ?? []).length, 1);
+  assert.equal((panelSlice.match(/setInspectedClassicHelperId\(item\.id\)/g) ?? []).length, 1);
 });
 
 test('Consolidated ghost and Boss tips: separate popups suppressed on L1-6, L11-16, and ALL Boss levels while every tip lives in the matching ghost/Boss notice', () => {

@@ -53,7 +53,6 @@ export interface LevelItemGiftDefinition {
   readonly displayName: string;
   readonly badge: string;
   readonly whatItDoes: string;
-  readonly howToUse: string;
   readonly guidedPrompt: string;
 }
 
@@ -63,9 +62,7 @@ export const LEVEL_ITEM_GIFTS: readonly LevelItemGiftDefinition[] = Object.freez
     abilityId: 'ability_magic_lantern',
     displayName: ABILITY_DEFINITIONS.ability_magic_lantern.name,
     badge: 'SEVİYE 2 HEDİYESİ · +1 ÜCRETSİZ',
-    whatItDoes: ABILITY_DEFINITIONS.ability_magic_lantern.description,
-    howToUse:
-      'Alt yetenek çubuğundaki Sihirli Fener ikonuna dokunarak hayaletleri anında dondurabilirsin.',
+    whatItDoes: '3 saniye boyunca ekrandaki tüm hayaletleri ve Boss’u dondurur.',
     guidedPrompt: 'Dondurmak için Sihirli Fener ikonuna dokun!',
   }),
   Object.freeze({
@@ -73,9 +70,7 @@ export const LEVEL_ITEM_GIFTS: readonly LevelItemGiftDefinition[] = Object.freez
     abilityId: 'ability_hourglass',
     displayName: ABILITY_DEFINITIONS.ability_hourglass.name,
     badge: 'SEVİYE 3 HEDİYESİ · +1 ÜCRETSİZ',
-    whatItDoes: ABILITY_DEFINITIONS.ability_hourglass.description,
-    howToUse:
-      'Alt yetenek çubuğundaki Zaman Kum Saati ikonuna dokunarak zamanı yavaşlat.',
+    whatItDoes: '4 saniye boyunca tüm hayaletlerin ve Boss’un hareket hızını yavaşlatır.',
     guidedPrompt: 'Yavaşlatmak için Zaman Kum Saati ikonuna dokun!',
   }),
   Object.freeze({
@@ -83,9 +78,8 @@ export const LEVEL_ITEM_GIFTS: readonly LevelItemGiftDefinition[] = Object.freez
     abilityId: 'ability_magic_net',
     displayName: ABILITY_DEFINITIONS.ability_magic_net.name,
     badge: 'SEVİYE 4 HEDİYESİ · +1 ÜCRETSİZ',
-    whatItDoes: ABILITY_DEFINITIONS.ability_magic_net.description,
-    howToUse:
-      'Ekranda normal bir hayalet görünürken alt çubuktaki Sihirli Ağ ikonuna dokun.',
+    whatItDoes:
+      'Seçtiğin 1 normal hayaleti 3 saniye boyunca yerinde sabitler. Boss üzerinde çalışmaz.',
     guidedPrompt: 'Hayalet çıkınca Sihirli Ağ ikonuna dokun!',
   }),
   Object.freeze({
@@ -93,9 +87,8 @@ export const LEVEL_ITEM_GIFTS: readonly LevelItemGiftDefinition[] = Object.freez
     abilityId: 'ability_swamp_shield',
     displayName: ABILITY_DEFINITIONS.ability_swamp_shield.name,
     badge: 'SEVİYE 5 HEDİYESİ · +1 ÜCRETSİZ',
-    whatItDoes: ABILITY_DEFINITIONS.ability_swamp_shield.description,
-    howToUse:
-      'Alt yetenek çubuğundaki Bataklık Kalkanı ikonuna dokunarak koruyucu kalkanı aç.',
+    whatItDoes:
+      '5 saniye boyunca kaçan hayaletlerin kaçış kotasını artırmasını engeller.',
     guidedPrompt: 'Korumak için Bataklık Kalkanı ikonuna dokun!',
   }),
   Object.freeze({
@@ -103,9 +96,7 @@ export const LEVEL_ITEM_GIFTS: readonly LevelItemGiftDefinition[] = Object.freez
     abilityId: 'ability_gold_magnet',
     displayName: 'Altın Mıknatısı Stoğu',
     badge: 'SEVİYE 6 HEDİYESİ · +1 ÜCRETSİZ',
-    whatItDoes: ABILITY_DEFINITIONS.ability_gold_magnet.description,
-    howToUse:
-      'Alt yetenek çubuğundaki Altın Mıknatısı ikonuna dokunarak otomatik toplamayı başlat.',
+    whatItDoes: '8 saniye boyunca ekranda beliren altınları otomatik olarak toplar.',
     guidedPrompt: 'Altın toplamak için Altın Mıknatısı ikonuna dokun!',
   }),
 ]);

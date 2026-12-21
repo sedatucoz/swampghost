@@ -288,20 +288,39 @@ test('10-15. Approaching ghost glides back->front, holds fairly at foreground, s
   assert.equal(state.score, scoreAfter);
   assert.equal(state.missedCount, 1, 'Caught ghost must never increment missedCount');
 
-  // C) Catching during early retreat works cleanly and never double-catches or penalizes
-  const earlyRetreatGhost = spawnRandomGhost(state, rng, false, 'normal', 'approach')!;
-  for (let step = 0; step < 240; step++) {
+  // C) Foreground strike triggers strictly ONE escape; subsequent downward sink is visual-only and NEVER double-counts
+  const strikeSinkGhost = spawnRandomGhost(state, rng, false, 'normal', 'approach')!;
+  const missesBeforeStrike = state.missedCount;
+  for (let step = 0; step < 260; step++) {
     stepGame(state, 0.05, rng);
-    if (earlyRetreatGhost.approach?.approachStage === 'retreating') break;
+    if (strikeSinkGhost.approach?.approachStage === 'retreating') break;
   }
-  assert.equal(earlyRetreatGhost.approach?.approachStage, 'retreating');
-  const spRet = state.spawnPoints.find((p) => p.id === earlyRetreatGhost.spawnId)!;
-  const bRet = getGhostVisualBounds(earlyRetreatGhost, spRet, state.swampMesh);
-  const retTap = handlePointerTap(state, bRet.cx, bRet.hitCy, rng);
-  assert.equal(retTap.hit, true, 'Ghost in early retreat should still register accurate tap');
-  assert.equal(earlyRetreatGhost.caught, true);
-  assert.equal(earlyRetreatGhost.lifecycle, 'dying');
-  assert.equal(state.missedCount, 1);
+  assert.equal(strikeSinkGhost.approach?.approachStage, 'retreating');
+  assert.equal(strikeSinkGhost.approach?.strikeLanded, true, 'Foreground strike lunge must have landed');
+  assert.equal(strikeSinkGhost.missHandled, true, 'Strike must mark missHandled strictly once');
+  assert.equal(
+    state.missedCount,
+    missesBeforeStrike + 1,
+    'Foreground strike must increment missedCount by strictly 1'
+  );
+  const spRet = state.spawnPoints.find((p) => p.id === strikeSinkGhost.spawnId)!;
+  const bRet = getGhostVisualBounds(strikeSinkGhost, spRet, state.swampMesh);
+  const postStrikeTap = handlePointerTap(state, bRet.cx, bRet.hitCy, rng);
+  assert.equal(postStrikeTap.hit, false, 'Visual-only post-strike sinking ghost must not be re-caught');
+  // Finish the downward sink animation completely -> missedCount MUST NOT increment a second time
+  for (let step = 0; step < 60; step++) {
+    stepGame(state, 0.05, rng);
+  }
+  assert.equal(
+    state.ghosts.some((g) => g.id === strikeSinkGhost.id),
+    false,
+    'Sinking ghost should be removed once downward sink animation finishes'
+  );
+  assert.equal(
+    state.missedCount,
+    missesBeforeStrike + 1,
+    'Visual-only downward sink after strike must NEVER count as a second escape'
+  );
 
   // D) Escaping approaching ghost on final life & final quota triggers existing Game Over cleanly
   const goState = createInitialState(430, 900, 0, 'master');

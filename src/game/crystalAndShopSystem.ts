@@ -3,13 +3,18 @@ import {
   ABILITY_IDS,
   type AbilityId,
 } from './abilities';
-import type { DifficultyId } from './difficulty';
+import {
+  DEFAULT_DIFFICULTY,
+  resolveDifficultyId,
+  type DifficultyId,
+} from './difficulty';
 import {
   creditGoldToWallet,
   grantAbilityChargeToWallet,
   purchaseAbilityPack,
   saveGoldWallet,
   spendGoldFromWallet,
+  syncActiveDifficultySlice,
   type GoldWalletState,
   type WalletStorageLike,
 } from './goldEconomy';
@@ -2709,7 +2714,8 @@ export function upgradeCatalogHelperStage(
   }
 
   const ts = options?.timestampMs ?? Date.now();
-  const idempotencyKey = `helper_evo:${helperId}:to_${cost.toLevel}`;
+  const activeDiff = resolveDifficultyId(goldWallet.activeDifficulty ?? DEFAULT_DIFFICULTY);
+  const idempotencyKey = `helper_evo:${activeDiff}:${helperId}:to_${cost.toLevel}`;
 
   const goldSpend = spendGoldFromWallet(goldWallet, {
     amount: cost.gold,
@@ -2748,13 +2754,13 @@ export function upgradeCatalogHelperStage(
     nextCrystal = crystalSpend.wallet;
   }
 
-  const nextGold: GoldWalletState = {
+  const nextGold: GoldWalletState = syncActiveDifficultySlice({
     ...goldSpend.wallet,
     helperLevels: {
       ...goldSpend.wallet.helperLevels,
       [helperId]: cost.toLevel,
     },
-  };
+  });
 
   if (options?.persist) {
     saveGoldWallet(nextGold, options.storage);

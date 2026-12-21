@@ -93,43 +93,66 @@ export const SwampOrnateModalShell: React.FC<SwampOrnateModalShellProps> = ({
       >
         {/* Outer wooden-vine & golden-trimmed ornate frame */}
         <div
-          className="relative w-full max-h-[92dvh] flex flex-col rounded-[26px] border-[3px] border-[#8b5c34] bg-gradient-to-b from-[#2c1e3e]/96 via-[#231833]/97 to-[#1b1228]/98 shadow-[0_22px_54px_rgba(0,0,0,0.78),0_0_0_2px_rgba(40,22,12,0.92),inset_0_0_0_2px_rgba(218,167,82,0.42),inset_0_18px_36px_rgba(92,55,142,0.22)]"
+          className="relative w-full max-h-[92dvh] flex flex-col rounded-[26px] border-[4px] border-[#6E4423] bg-gradient-to-b from-[#2B1C42]/97 via-[#211534]/98 to-[#170E27]/99 shadow-[0_24px_60px_rgba(0,0,0,0.84),0_0_0_2px_rgba(24,13,6,0.96),0_0_24px_rgba(124,58,237,0.18),inset_0_0_0_2px_rgba(218,167,82,0.48),inset_0_22px_40px_rgba(92,55,142,0.25)]"
         >
-          {/* Decorative moss-vine inner rim accent */}
+          {/* Decorative bronze-gold inner rim accent */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-[4px] rounded-[21px] border border-[#d8a556]/40 shadow-[inset_0_0_24px_rgba(12,6,24,0.72)]"
+            className="pointer-events-none absolute inset-[4px] rounded-[21px] border border-[#e3b25a]/45 shadow-[inset_0_0_26px_rgba(10,5,22,0.78)]"
           />
+
+          {/* Subtle creeping swamp moss vines hugging top-left, top-right & bottom edges */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 120 40"
+            className="pointer-events-none absolute -top-[8px] left-5 w-24 h-8 z-20 opacity-90"
+            fill="none"
+          >
+            <path d="M4 22 C24 8, 52 10, 86 16 C100 18, 110 12, 116 8" stroke="#4D8B3A" strokeWidth="3.2" strokeLinecap="round" />
+            <path d="M18 14 C12 8, 22 4, 28 11" fill="#70B64B" stroke="#1E3A18" strokeWidth="1.2" />
+            <path d="M54 11 C58 4, 68 6, 64 14" fill="#5CA042" stroke="#1E3A18" strokeWidth="1.2" />
+            <path d="M92 15 C96 8, 106 10, 101 18" fill="#7AC454" stroke="#1E3A18" strokeWidth="1.2" />
+          </svg>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 120 40"
+            className="pointer-events-none absolute -bottom-[7px] right-6 w-24 h-8 z-20 opacity-85"
+            fill="none"
+          >
+            <path d="M4 20 C26 30, 62 28, 92 20 C102 18, 110 22, 116 26" stroke="#4D8B3A" strokeWidth="3" strokeLinecap="round" />
+            <path d="M36 27 C30 34, 42 36, 46 28" fill="#6BB347" stroke="#1E3A18" strokeWidth="1.2" />
+            <path d="M84 22 C88 30, 98 28, 94 20" fill="#5CA042" stroke="#1E3A18" strokeWidth="1.2" />
+          </svg>
 
           {/* Top center ornate golden crest with glowing purple crystal gem */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-[15px] left-1/2 -translate-x-1/2 z-20 flex items-center justify-center"
+            className="pointer-events-none absolute -top-[16px] left-1/2 -translate-x-1/2 z-20 flex items-center justify-center"
           >
-            <svg width="114" height="30" viewBox="0 0 114 30" fill="none">
+            <svg width="124" height="32" viewBox="0 0 124 32" fill="none">
               <path
-                d="M12 24C24 14 39 10 57 3C75 10 90 14 102 24L90 27C77 20 67 22 57 25C47 22 37 20 24 27L12 24Z"
+                d="M10 25C24 14 42 10 62 2C82 10 100 14 114 25L99 29C84 21 73 23 62 27C51 23 40 21 25 29L10 25Z"
                 fill="url(#crestGold)"
-                stroke="#4a2b14"
-                strokeWidth="2"
+                stroke="#3A200D"
+                strokeWidth="2.2"
               />
               <polygon
-                points="57,4 66,15 57,25 48,15"
+                points="62,4 72,15.5 62,26.5 52,15.5"
                 fill="url(#crestGem)"
-                stroke="#fde68a"
-                strokeWidth="1.6"
+                stroke="#FDE68A"
+                strokeWidth="1.8"
               />
-              <polygon points="57,7 62,15 57,19 52,15" fill="#f3d4ff" opacity="0.6" />
+              <polygon points="62,7.5 67.5,15.5 62,20 56.5,15.5" fill="#FAE8FF" opacity="0.7" />
               <defs>
-                <linearGradient id="crestGold" x1="12" y1="4" x2="102" y2="27" gradientUnits="userSpaceOnUse">
-                  <stop stopColor="#c58b43" />
-                  <stop offset="0.5" stopColor="#f5d07a" />
-                  <stop offset="1" stopColor="#a76d2f" />
+                <linearGradient id="crestGold" x1="10" y1="4" x2="114" y2="29" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#B87A35" />
+                  <stop offset="0.5" stopColor="#F9DA84" />
+                  <stop offset="1" stopColor="#9A6024" />
                 </linearGradient>
-                <linearGradient id="crestGem" x1="48" y1="4" x2="66" y2="25" gradientUnits="userSpaceOnUse">
-                  <stop stopColor="#f0abfc" />
-                  <stop offset="0.45" stopColor="#a855f7" />
-                  <stop offset="1" stopColor="#581c87" />
+                <linearGradient id="crestGem" x1="52" y1="4" x2="72" y2="26.5" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#F5D0FE" />
+                  <stop offset="0.45" stopColor="#A855F7" />
+                  <stop offset="1" stopColor="#581C87" />
                 </linearGradient>
               </defs>
             </svg>
@@ -137,21 +160,21 @@ export const SwampOrnateModalShell: React.FC<SwampOrnateModalShellProps> = ({
 
           {/* Four purple crystal corner gems */}
           {[
-            'top-[-5px] left-[-5px] rotate-[-45deg]',
-            'top-[-5px] right-[-5px] rotate-[45deg]',
-            'bottom-[-5px] left-[-5px] rotate-[45deg]',
-            'bottom-[-5px] right-[-5px] rotate-[-45deg]',
+            'top-[-6px] left-[-6px] rotate-[-45deg]',
+            'top-[-6px] right-[-6px] rotate-[45deg]',
+            'bottom-[-6px] left-[-6px] rotate-[45deg]',
+            'bottom-[-6px] right-[-6px] rotate-[-45deg]',
           ].map((pos, idx) => (
             <span
               key={idx}
               aria-hidden="true"
-              className={`pointer-events-none absolute ${pos} z-20 w-4 h-4 rounded-[4px] border border-[#f5d07a] bg-gradient-to-br from-[#f0abfc] via-[#9333ea] to-[#4c1d95] shadow-[0_0_10px_rgba(192,132,252,0.75)]`}
+              className={`pointer-events-none absolute ${pos} z-20 w-4 h-4 rounded-[4px] border border-[#fde68a] bg-gradient-to-br from-[#f5d0fe] via-[#9333ea] to-[#4c1d95] shadow-[0_0_12px_rgba(192,132,252,0.85)]`}
             />
           ))}
 
           {/* Optional top-left decorative emblem (e.g. golden Trophy on Leaderboard) */}
           {topLeftControls && (
-            <div className="pointer-events-none absolute -top-2 left-3 z-30 flex items-center">
+            <div className="pointer-events-none absolute -top-2.5 left-3 z-30 flex items-center">
               {topLeftControls}
             </div>
           )}

@@ -156,6 +156,13 @@ export function PhoenixOfferModal({
               </p>
             </div>
 
+            <p
+              data-testid="phoenix-offer-summary"
+              className="relative z-10 mt-1.5 text-center text-[10.5px] font-semibold leading-snug text-[#F5DEC0] px-1"
+            >
+              Her 3 saniyede otomatik saldırır ve Bosslara da vurur. Günlük kullanım süresi dolunca ertesi gün yenilenir.
+            </p>
+
             {/* Full Bundle Contents Summary (+250 Altın · +50 Elmas · 5 Sihirli Eşya x2) */}
             <div
               data-testid="phoenix-offer-bundle-contents"
@@ -245,16 +252,16 @@ export function PhoenixOfferModal({
                 <ShieldAlert className="w-3.5 h-3.5 text-[#FBBF24] shrink-0 mt-0.5" />
                 <span>
                   {!isAndroidPlayRuntime
-                    ? 'Gerçek para satın alma yalnızca Google Play Android uygulamasında sunucu doğrulamasıyla çalışır.'
+                    ? 'Satın alma yalnızca Android Google Play sürümünde aktiftir.'
                     : !serverVerificationConfigured
-                    ? 'Google Play sunucu doğrulaması yapılandırıldığında satın alma aktifleşir.'
-                    : 'Tek seferlik kalıcı sahiplik · Google Play ile güvenli ödeme.'}
+                    ? 'Google Play doğrulaması hazır olduğunda aktifleşir.'
+                    : 'Tek seferlik kalıcı sahiplik · Güvenli Google Play ödemesi.'}
                 </span>
               </div>
             )}
 
             {/* Footer micro-actions: Restore & Continue */}
-            <div className="mt-2 flex items-center justify-between gap-2 text-[10px]">
+            <div className="mt-2 px-3 pb-1 flex items-center justify-between gap-2 text-[10px]">
               <button
                 type="button"
                 data-testid="phoenix-offer-restore-btn"

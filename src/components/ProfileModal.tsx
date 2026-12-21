@@ -586,9 +586,6 @@ export function ProfileModal({
                       <span className="font-display text-sm font-bold text-[var(--color-light)]">
                         {row.label}
                       </span>
-                      <span className="rounded-md bg-[var(--color-swamp)]/50 px-1.5 py-0.5 text-[10px] font-bold text-[var(--color-cream)]">
-                        {row.shortTag}
-                      </span>
                     </div>
                     <div className="flex items-center gap-2.5 font-mono-num text-xs">
                       <span className="text-[var(--color-light)] font-bold">

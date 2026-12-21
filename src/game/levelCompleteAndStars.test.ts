@@ -145,7 +145,7 @@ test('5 & 6. Escape-ratio 3-star thresholds match exact integer boundaries acros
   > = {
     very_easy: { limit: 50, s3Max: 5, s2Max: 15 },
     easy: { limit: 40, s3Max: 4, s2Max: 12 },
-    normal: { limit: 30, s3Max: 3, s2Max: 9 },
+    normal: { limit: 20, s3Max: 2, s2Max: 6 },
     hard: { limit: 20, s3Max: 2, s2Max: 6 },
     master: { limit: 10, s3Max: 1, s2Max: 3 },
   };
@@ -246,7 +246,7 @@ test('3, 4 & 11. Engine snapshots real level score, gold, EXP, and escaped count
     assert.equal(snap.isBoss, true);
     assert.ok(snap.score > 0 && snap.rewardPoints > 0);
     assert.ok(snap.xp > 0);
-    assert.equal(snap.escapeLimit, 30);
+    assert.equal(snap.escapeLimit, 20);
   }
 });
 

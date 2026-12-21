@@ -209,12 +209,12 @@ test('4. Levels 2-5 intro notifications fire once with exact Turkish messages, a
   }
 });
 
-test('5. Difficulty profiles preserve Turkish names, multipliers, default Çocuk, and exact simultaneous ghost caps across L1-5, L6-10, and L11+', () => {
-  assert.equal(DEFAULT_DIFFICULTY, 'easy');
-  assert.equal(DIFFICULTY_PROFILES.very_easy.label, 'BEBEK');
-  assert.equal(DIFFICULTY_PROFILES.easy.label, 'ÇOCUK');
-  assert.equal(DIFFICULTY_PROFILES.normal.label, 'ERGEN');
-  assert.equal(DIFFICULTY_PROFILES.hard.label, 'YETİŞKİN');
+test('5. Difficulty profiles preserve 3-tier Turkish names, multipliers, default Normal, and exact simultaneous ghost caps across L1-5, L6-10, and L11+', () => {
+  assert.equal(DEFAULT_DIFFICULTY, 'normal');
+  assert.equal(DIFFICULTY_PROFILES.very_easy.label, 'KOLAY');
+  assert.equal(DIFFICULTY_PROFILES.easy.label, 'KOLAY');
+  assert.equal(DIFFICULTY_PROFILES.normal.label, 'NORMAL');
+  assert.equal(DIFFICULTY_PROFILES.hard.label, 'NORMAL');
   assert.equal(DIFFICULTY_PROFILES.master.label, 'USTA');
 
   assert.equal(getDifficultyMultiplier('very_easy'), 1);

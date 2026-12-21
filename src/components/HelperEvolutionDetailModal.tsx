@@ -6,6 +6,7 @@ import {
   Crown,
   Flame,
   Lock,
+  RefreshCw,
   Sparkles,
   Target,
   X,
@@ -46,6 +47,8 @@ export interface HelperEvolutionDetailModalProps {
   readonly onBuyDragonFullEvolution?: (
     offer: GooglePlayDragonFullEvolutionStoreProduct
   ) => void;
+  readonly billingRestoring?: boolean;
+  readonly onRestorePurchases?: () => void;
   readonly onClose: () => void;
 }
 
@@ -70,6 +73,8 @@ export function HelperEvolutionDetailModal({
   onBuyDragonStarter,
   onBuyDragonSingleUpgrade,
   onBuyDragonFullEvolution,
+  billingRestoring = false,
+  onRestorePurchases,
   onClose,
 }: HelperEvolutionDetailModalProps) {
   const actionLockRef = useRef(false);
@@ -433,20 +438,34 @@ export function HelperEvolutionDetailModal({
           <footer className="shrink-0 px-3.5 sm:px-5 py-2.5 border-t border-[#D6AE5A]/25 bg-[#09151B]/95 flex flex-wrap items-center gap-2">
             {!owned ? (
               profile.isDragon ? (
-                <button
-                  type="button"
-                  data-testid="helper-detail-buy-dragon-btn"
-                  disabled={
-                    !onBuyDragonStarter ||
-                    (dragonStarter !== null && billingBusyProductId === dragonStarter.productId)
-                  }
-                  onClick={() => runGuardedAction(() => onBuyDragonStarter?.())}
-                  className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-b from-[#FDE68A] via-[#F59E0B] to-[#C2410C] text-[#220E04] text-xs font-black shadow hover:brightness-105 active:scale-95 transition cursor-pointer disabled:opacity-60"
-                >
-                  {dragonStarter && billingBusyProductId === dragonStarter.productId
-                    ? 'Doğrulanıyor...'
-                    : `Efsanevi Ejderha Paketi · ${dragonStarter?.displayPrice ?? '249,99 TL'}`}
-                </button>
+                <div className="flex-1 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="helper-detail-buy-dragon-btn"
+                    disabled={
+                      !onBuyDragonStarter ||
+                      (dragonStarter !== null && billingBusyProductId === dragonStarter.productId)
+                    }
+                    onClick={() => runGuardedAction(() => onBuyDragonStarter?.())}
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-b from-[#FDE68A] via-[#F59E0B] to-[#C2410C] text-[#220E04] text-xs font-black shadow hover:brightness-105 active:scale-95 transition cursor-pointer disabled:opacity-60"
+                  >
+                    {dragonStarter && billingBusyProductId === dragonStarter.productId
+                      ? 'Doğrulanıyor...'
+                      : `Efsanevi Ejderha Paketi · ${dragonStarter?.displayPrice ?? '249,99 TL'}`}
+                  </button>
+                  {onRestorePurchases && (
+                    <button
+                      type="button"
+                      data-testid="shop-dragon-restore-btn"
+                      disabled={billingRestoring}
+                      onClick={onRestorePurchases}
+                      className="py-2.5 px-3 rounded-xl bg-[#13262E] border border-[#36545D] text-[#C8DFD8] text-[11px] font-bold hover:bg-[#19333D] transition cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-1"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${billingRestoring ? 'animate-spin' : ''}`} />
+                      Geri Yükle
+                    </button>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"

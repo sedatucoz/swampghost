@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import {
-  DIFFICULTY_ORDER,
+  ACTIVE_DIFFICULTY_ORDER,
   DIFFICULTY_PROFILES,
   type DifficultyId,
 } from '../game/difficulty';
@@ -90,7 +90,21 @@ interface ProgressionHubModalProps {
   isAdminTest?: boolean;
   crystalWallet?: SwampCrystalWalletState;
   onClaimDailyQuest: (questId: string) => { ok: boolean; error?: string };
+  onClaimAllDailyQuests?: () => {
+    ok: boolean;
+    error?: string;
+    claimedCount: number;
+    totalGoldAwarded: number;
+    totalChestsAwarded: number;
+  };
   onClaimAchievement: (achievementId: string) => { ok: boolean; error?: string };
+  onClaimAllAchievements?: () => {
+    ok: boolean;
+    error?: string;
+    claimedCount: number;
+    totalGoldAwarded: number;
+    totalChestsAwarded: number;
+  };
   onClaimMilestone: (
     difficulty: DifficultyId,
     level: MilestoneLevel
@@ -263,7 +277,9 @@ export function ProgressionHubModal({
   isAdminTest = false,
   crystalWallet,
   onClaimDailyQuest,
+  onClaimAllDailyQuests,
   onClaimAchievement,
+  onClaimAllAchievements,
   onClaimMilestone,
   onOpenChest,
   onOpenAllChests,
@@ -546,24 +562,24 @@ export function ProgressionHubModal({
       role="dialog"
       aria-modal="true"
       aria-label="Koleksiyon, Görevler, Başarımlar ve Hazine Sandıkları"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-1.5 sm:p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#060913]/82 p-1.5 sm:p-4 backdrop-blur-[3px]"
     >
-      <div className="relative flex h-[min(96dvh,840px)] w-full max-w-[min(100vw-0.75rem,560px)] flex-col overflow-hidden rounded-[22px] sm:rounded-[26px] border-[3px] border-[#26160C] bg-[#3B2618] shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
-        {/* Top Wood Header Bar */}
-        <header className="shrink-0 border-b-[3px] border-[#26160C] bg-gradient-to-b from-[#6F4829] to-[#52331C] px-3 py-2.5 sm:px-4">
+      <div className="swamp-theme-wood-frame relative flex h-[min(96dvh,840px)] w-full max-w-[min(100vw-0.75rem,560px)] flex-col overflow-hidden rounded-[24px] sm:rounded-[28px]">
+        {/* Top Royal Purple & Gold-Trimmed Header Bar */}
+        <header className="shrink-0 border-b-[2px] border-[#C8964C]/75 bg-gradient-to-b from-[#4F267D] via-[#37195A] to-[#23113C] px-3 py-2.5 sm:px-4 shadow-[inset_0_1px_0_rgba(255,232,174,0.3)]">
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
             <button
               type="button"
               data-testid="progression-close-btn"
               onClick={onClose}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border-2 border-[#26160C] bg-[#8B5D36] px-2 sm:px-2.5 py-1 text-xs font-extrabold text-[#FDF5E2] shadow-[0_2px_0_#26160C] transition hover:bg-[#9D6C41] active:translate-y-[1px] cursor-pointer"
+              className="swamp-theme-btn-purple inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-extrabold text-[#FFF6D6] cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
               <span>Geri</span>
             </button>
 
             <div className="text-center min-w-0 flex-1">
-              <h2 className="font-display text-[13.5px] sm:text-lg font-extrabold tracking-normal sm:tracking-wide text-[#FDE68A] drop-shadow-[0_2px_0_#26160C] whitespace-nowrap">
+              <h2 className="font-display text-[13.5px] sm:text-lg font-extrabold tracking-normal sm:tracking-wide text-[#FDE68A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] whitespace-nowrap">
                 {effectiveSingleSection === 'collection'
                   ? 'PROFİL HAYALET KOLEKSİYONU'
                   : effectiveSingleSection === 'quests'
@@ -574,7 +590,7 @@ export function ProgressionHubModal({
                   ? 'BAŞARIMLAR'
                   : 'KOLEKSİYON & ÖDÜLLER'}
               </h2>
-              <p className="text-[10px] font-bold text-[#EAD7B7] truncate">
+              <p className="text-[10px] font-bold text-[#DBC8F7] truncate">
                 {effectiveSingleSection === 'collection'
                   ? 'Açılan hayaletlerin ve profil simgesi seçimi'
                   : effectiveSingleSection === 'quests'
@@ -589,7 +605,7 @@ export function ProgressionHubModal({
 
             <div
               data-testid="progression-gold-balance"
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border-2 border-[#26160C] bg-[#2D1C11] px-2 sm:px-2.5 py-1 font-mono-num text-xs font-extrabold text-[#FDE047] shadow-inner"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border-2 border-[#D49F47] bg-gradient-to-b from-[#3A2210] to-[#231308] px-2 sm:px-2.5 py-1 font-mono-num text-xs font-extrabold text-[#FDE047] shadow-[inset_0_1px_0_rgba(255,230,165,0.28)]"
             >
               <ShopGoldCoinIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
               <span>{formatNumber(goldBalance)}</span>
@@ -641,10 +657,10 @@ export function ProgressionHubModal({
                     aria-selected={isActive}
                     data-testid={`progression-tab-${tab.id}`}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative flex min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-[#26160C] px-1.5 py-1 text-[10px] sm:text-xs font-extrabold transition cursor-pointer ${
+                    className={`relative flex min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-1.5 py-1 text-[10px] sm:text-xs font-extrabold transition cursor-pointer ${
                       isActive
-                        ? 'bg-[#F5E5C0] text-[#2C1B10] shadow-[0_2px_0_#26160C]'
-                        : 'bg-[#3C2516] text-[#DFCAA8] hover:bg-[#4B2F1D]'
+                        ? 'border-[#FEF08A] bg-gradient-to-b from-[#FCD34D] via-[#DC9719] to-[#A4600A] text-[#281302] shadow-[0_0_12px_rgba(250,204,21,0.35)]'
+                        : 'border-[#9B7242]/75 bg-gradient-to-b from-[#34224A] to-[#201432] text-[#E5D7FA] hover:brightness-110'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1299,6 +1315,47 @@ export function ProgressionHubModal({
                   Tarih: {progression.dailyDateKey} · İlerleme yalnızca gerçek oyun olaylarıyla
                   artar.
                 </p>
+                {onClaimAllDailyQuests && (() => {
+                  const claimableDailyCount = dailyQuests.filter(
+                    (q) => q.completed && !q.claimed
+                  ).length;
+                  return (
+                    <div className="mt-2.5 flex justify-end">
+                      <button
+                        type="button"
+                        data-testid="claim-all-daily-quests-btn"
+                        disabled={claimableDailyCount <= 0 || isAdminTest}
+                        onClick={() => {
+                          const res = onClaimAllDailyQuests();
+                          if (res.ok) {
+                            flashNotice(
+                              `${res.claimedCount} görev ödülü alındı: +${formatNumber(
+                                res.totalGoldAwarded
+                              )} Altın${
+                                res.totalChestsAwarded > 0
+                                  ? ` + ${res.totalChestsAwarded} Sandık`
+                                  : ''
+                              }`
+                            );
+                          } else if (res.error) {
+                            flashNotice(res.error);
+                          }
+                        }}
+                        className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border-2 border-[#26160C] px-3.5 text-xs font-black tracking-wide transition whitespace-nowrap ${
+                          claimableDailyCount > 0 && !isAdminTest
+                            ? 'bg-gradient-to-b from-[#FDE047] via-[#F5B928] to-[#D98B14] text-[#26160C] shadow-[0_2px_0_#26160C] hover:brightness-105 active:translate-y-[1px] cursor-pointer'
+                            : 'bg-[#D5C29B] text-[#7A6345] opacity-70 cursor-not-allowed'
+                        }`}
+                      >
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          TÜM ÖDÜLLERİ AL
+                          {claimableDailyCount > 0 ? ` (${claimableDailyCount})` : ''}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="space-y-2.5">
@@ -1444,16 +1501,59 @@ export function ProgressionHubModal({
           {/* =============================================================== */}
           {activeTab === 'achievements' && (
             <div data-testid="progression-panel-achievements" className="space-y-3">
-              <div className="rounded-2xl border-2 border-[#6B4423] bg-[#E8D09E] p-3 flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-extrabold text-[#2B1B10]">Kalıcı Başarımlar</h3>
-                  <p className="text-[11px] font-semibold text-[#5C3D24]">
-                    Ödül alınca yeni başarım otomatik eklenir · Geçmişin kalıcı saklanır.
-                  </p>
+              <div className="rounded-2xl border-2 border-[#6B4423] bg-[#E8D09E] p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-[#2B1B10]">Kalıcı Başarımlar</h3>
+                    <p className="text-[11px] font-semibold text-[#5C3D24]">
+                      Ödül alınca yeni başarım otomatik eklenir · Geçmişin kalıcı saklanır.
+                    </p>
+                  </div>
+                  <span className="rounded-xl border-2 border-[#2B1B10] bg-[#2A4236] px-2.5 py-1 font-mono-num text-xs font-extrabold text-[#FDE68A] whitespace-nowrap">
+                    {completedAchievementHistory.length} Tamamlandı
+                  </span>
                 </div>
-                <span className="rounded-xl border-2 border-[#2B1B10] bg-[#2A4236] px-2.5 py-1 font-mono-num text-xs font-extrabold text-[#FDE68A] whitespace-nowrap">
-                  {completedAchievementHistory.length} Tamamlandı
-                </span>
+                {onClaimAllAchievements && (() => {
+                  const claimableAchCount = achievements.filter(
+                    (a) => a.completed && !a.claimed
+                  ).length;
+                  return (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        data-testid="claim-all-achievements-btn"
+                        disabled={claimableAchCount <= 0 || isAdminTest}
+                        onClick={() => {
+                          const res = onClaimAllAchievements();
+                          if (res.ok) {
+                            flashNotice(
+                              `${res.claimedCount} başarım ödülü alındı: +${formatNumber(
+                                res.totalGoldAwarded
+                              )} Altın${
+                                res.totalChestsAwarded > 0
+                                  ? ` + ${res.totalChestsAwarded} Sandık`
+                                  : ''
+                              }`
+                            );
+                          } else if (res.error) {
+                            flashNotice(res.error);
+                          }
+                        }}
+                        className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border-2 border-[#26160C] px-3.5 text-xs font-black tracking-wide transition whitespace-nowrap ${
+                          claimableAchCount > 0 && !isAdminTest
+                            ? 'bg-gradient-to-b from-[#FDE047] via-[#F5B928] to-[#D98B14] text-[#26160C] shadow-[0_2px_0_#26160C] hover:brightness-105 active:translate-y-[1px] cursor-pointer'
+                            : 'bg-[#D5C29B] text-[#7A6345] opacity-70 cursor-not-allowed'
+                        }`}
+                      >
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          TÜM ÖDÜLLERİ AL
+                          {claimableAchCount > 0 ? ` (${claimableAchCount})` : ''}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="space-y-2.5">
@@ -1660,20 +1760,20 @@ export function ProgressionHubModal({
                                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Sandığı Aç</span>
                               </button>
-                              {owned >= BULK_CHEST_MIN_COUNT && onOpenAllChests && (
+                              {onOpenAllChests && (
                                 <button
                                   type="button"
                                   data-testid={`open-all-chest-btn-${chestType}`}
-                                  disabled={isAdminTest || chestAnimStage !== 'idle'}
+                                  disabled={owned <= 0 || isAdminTest || chestAnimStage !== 'idle'}
                                   onClick={() => handleTriggerOpenAllChests(chestType)}
-                                  className={`inline-flex min-h-[32px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3 text-[11px] font-black transition whitespace-nowrap ${
-                                    !isAdminTest && chestAnimStage === 'idle'
+                                  className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3 text-[11px] font-black transition whitespace-nowrap ${
+                                    owned > 0 && !isAdminTest && chestAnimStage === 'idle'
                                       ? 'bg-[#2F6A4A] text-[#FEF3C7] shadow-[0_2px_0_#1A3D2A] hover:bg-[#3A7D58] active:translate-y-[1px] cursor-pointer'
-                                      : 'bg-[#B5C4BA] text-[#5B6B61] opacity-70 cursor-not-allowed'
+                                      : 'bg-[#D5C29B] text-[#7A6345] opacity-70 cursor-not-allowed'
                                   }`}
                                 >
                                   <Gift className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                  <span>Tümünü Aç ({owned})</span>
+                                  <span>TÜMÜNÜ AÇ{owned > 0 ? ` (${owned})` : ''}</span>
                                 </button>
                               )}
                             </div>
@@ -1756,20 +1856,20 @@ export function ProgressionHubModal({
                                     <span>Sandığı Aç</span>
                                   </button>
                                 )}
-                                {owned >= BULK_CHEST_MIN_COUNT && onOpenAllPremiumChestsOfType && (
+                                {onOpenAllPremiumChestsOfType && (
                                   <button
                                     type="button"
                                     data-testid={`open-all-chest-btn-${premiumType}`}
-                                    disabled={isAdminTest || chestAnimStage !== 'idle'}
+                                    disabled={owned <= 0 || isAdminTest || chestAnimStage !== 'idle'}
                                     onClick={() => handleTriggerOpenPremiumChest(premiumType, true)}
-                                    className={`inline-flex min-h-[32px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3 text-[11px] font-black transition whitespace-nowrap ${
-                                      !isAdminTest && chestAnimStage === 'idle'
+                                    className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3 text-[11px] font-black transition whitespace-nowrap ${
+                                      owned > 0 && !isAdminTest && chestAnimStage === 'idle'
                                         ? 'bg-[#2F6A4A] text-[#FEF3C7] shadow-[0_2px_0_#1A3D2A] hover:bg-[#3A7D58] active:translate-y-[1px] cursor-pointer'
-                                        : 'bg-[#B5C4BA] text-[#5B6B61] opacity-70 cursor-not-allowed'
+                                        : 'bg-[#D5C29B] text-[#7A6345] opacity-70 cursor-not-allowed'
                                     }`}
                                   >
                                     <Gift className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                    <span>Tümünü Aç ({owned})</span>
+                                    <span>TÜMÜNÜ AÇ{owned > 0 ? ` (${owned})` : ''}</span>
                                   </button>
                                 )}
                               </div>
@@ -1844,13 +1944,13 @@ export function ProgressionHubModal({
                   </p>
                 </div>
 
-                {/* 5-Difficulty Switcher */}
+                {/* 3-Difficulty Switcher */}
                 <div
                   role="tablist"
                   aria-label="Kilometre taşı zorluk seçimi"
-                  className="grid grid-cols-5 gap-1"
+                  className="grid grid-cols-3 gap-1.5"
                 >
-                  {DIFFICULTY_ORDER.map((diffId) => {
+                  {ACTIVE_DIFFICULTY_ORDER.map((diffId) => {
                     const prof = DIFFICULTY_PROFILES[diffId];
                     const selected = milestoneDiff === diffId;
                     const claimableCount = getLevelMilestonesView(progression, diffId).filter(

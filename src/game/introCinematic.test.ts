@@ -112,10 +112,11 @@ test('corrupted storage record safely falls back to first-launch state', () => {
   assert.equal(shouldPlayOpeningCinematic(storage), true);
 });
 
-test('intro video volume syncs with sound settings and clamps safely', () => {
+test('intro video volume syncs with sound settings, applies +40% boost, and clamps safely at 1.0', () => {
   assert.equal(computeIntroVideoVolume(true, 100, 100), 0);
-  assert.equal(computeIntroVideoVolume(false, 70, 90), 0.9);
-  assert.equal(computeIntroVideoVolume(false, 65, 30), 0.65);
+  assert.equal(computeIntroVideoVolume(false, 50, 40), 0.7);
+  assert.equal(computeIntroVideoVolume(false, 65, 30), 0.91);
+  assert.equal(computeIntroVideoVolume(false, 70, 90), 1);
   assert.equal(computeIntroVideoVolume(false, 250, -10), 1);
   assert.equal(computeIntroVideoVolume(false, 0, 0), 0);
 });

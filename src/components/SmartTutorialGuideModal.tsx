@@ -26,9 +26,9 @@ import {
   WEEKLY_CRYSTAL_QUESTS,
 } from '../game/crystalAndShopSystem';
 import {
+  ACTIVE_DIFFICULTY_ORDER,
   COMBO_MAX_MULTIPLIER,
   COMBO_STEP_SIZE,
-  DIFFICULTY_ORDER,
   DIFFICULTY_PROFILES,
 } from '../game/difficulty';
 import {
@@ -707,22 +707,22 @@ export function SmartTutorialGuideModal({
         </SwampOrnateCard>
 
         {/* ================================================================= */}
-        {/* 8. ZORLUK SEVİYELERİ (BEBEK → USTA)                               */}
+        {/* 8. ZORLUK SEVİYELERİ (KOLAY → USTA)                               */}
         {/* ================================================================= */}
         <SwampOrnateCard testId="guide-section-difficulties" className="p-3.5 space-y-2.5">
           <div className="flex items-center gap-2">
             <Shield className="h-4.5 w-4.5 text-[#A78BFA] shrink-0" aria-hidden="true" />
             <h3 className="font-display text-sm sm:text-base font-black text-[#FCE7A2]">
-              8. Zorluk Seviyeleri (Bebek → Usta)
+              8. Zorluk Seviyeleri (Kolay → Usta)
             </h3>
           </div>
           <p className="text-xs leading-relaxed text-[#DFD5F2]">
             Her zorluk seviyesi hayaletlerin çıkış temposunu, tepki süresini, Boss saldırı hızını
-            ve kaçış kotasını değiştirir. Kendi oyun ritmine uygun seviyeyi ana ekrandan
-            seçebilirsin:
+            ve kaçış kotasını değiştirir. Kendi oyun ritmine uygun seviyeyi ana ekrandan veya
+            ayarlardan seçebilirsin:
           </p>
           <div className="space-y-1.5">
-            {DIFFICULTY_ORDER.map((diffId) => {
+            {ACTIVE_DIFFICULTY_ORDER.map((diffId) => {
               const prof = DIFFICULTY_PROFILES[diffId];
               return (
                 <div

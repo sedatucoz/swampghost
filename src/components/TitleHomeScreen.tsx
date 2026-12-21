@@ -1,9 +1,11 @@
 import React from 'react';
 import { ShieldAlert, WifiOff } from 'lucide-react';
 import {
-  DIFFICULTY_ORDER,
+  ACTIVE_DIFFICULTY_ORDER,
+  type ActiveDifficultyId,
   DIFFICULTY_PROFILES,
   type DifficultyId,
+  normalizeActiveDifficultyId,
 } from '../game/difficulty';
 import type { ProfileAvatarOption } from '../game/profileAvatar';
 import type { PlayerProfileData } from '../services/leaderboardService';
@@ -63,52 +65,34 @@ export interface TitleHomeScreenProps {
   onOpenAdminPanel?: () => void;
 }
 
-interface DifficultyHotspotRect {
-  readonly leftPct: number;
-  readonly topPct: number;
-  readonly widthPct: number;
-  readonly heightPct: number;
-  readonly centerXPct: number;
-}
-
-/**
- * Calibrated 1:1 pixel coordinates inside the Compact Full-Width Lower Wooden Frame (1344x790)
- */
-const DIFFICULTY_HOTSPOTS: Readonly<Record<DifficultyId, DifficultyHotspotRect>> = {
-  very_easy: {
-    leftPct: 7.74,
-    topPct: 17.66,
-    widthPct: 15.33,
-    heightPct: 32.34,
-    centerXPct: 15.4,
-  },
+const ACTIVE_DIFFICULTY_CARD_STYLE: Readonly<
+  Record<
+    ActiveDifficultyId,
+    {
+      readonly badge: string;
+      readonly subtitle: string;
+      readonly accentRing: string;
+      readonly activeBg: string;
+    }
+  >
+> = {
   easy: {
-    leftPct: 24.93,
-    topPct: 17.66,
-    widthPct: 15.33,
-    heightPct: 32.34,
-    centerXPct: 32.59,
+    badge: 'Rahat',
+    subtitle: 'Yavaş & Rahat',
+    accentRing: 'border-[#6EE7B7]/85',
+    activeBg: 'from-[#18584E] via-[#133D3A] to-[#0D2527]',
   },
   normal: {
-    leftPct: 42.19,
-    topPct: 17.66,
-    widthPct: 15.33,
-    heightPct: 32.34,
-    centerXPct: 49.85,
-  },
-  hard: {
-    leftPct: 59.45,
-    topPct: 17.66,
-    widthPct: 15.33,
-    heightPct: 32.34,
-    centerXPct: 67.11,
+    badge: 'Varsayılan',
+    subtitle: 'Dengeli Tempo',
+    accentRing: 'border-[#FDE047]',
+    activeBg: 'from-[#6B33A8] via-[#451D72] to-[#271045]',
   },
   master: {
-    leftPct: 76.19,
-    topPct: 13.12,
-    widthPct: 16.07,
-    heightPct: 36.88,
-    centerXPct: 84.23,
+    badge: 'Usta',
+    subtitle: 'Yoğun & Hızlı',
+    accentRing: 'border-[#FBBF24]',
+    activeBg: 'from-[#7C2D12] via-[#551B14] to-[#2D0D12]',
   },
 };
 
@@ -150,12 +134,11 @@ export function TitleHomeScreen({
   onOpenTutorialGuide,
   onOpenAdminPanel,
 }: TitleHomeScreenProps) {
-  const effectiveDiff = activeTitleDifficulty ?? selectedDifficulty;
+  const effectiveDiff: ActiveDifficultyId = normalizeActiveDifficultyId(
+    activeTitleDifficulty ?? selectedDifficulty
+  );
   const selectedDiffProfile = DIFFICULTY_PROFILES[effectiveDiff];
   const safePlayerLevel = Math.max(1, Math.floor(playerLevel));
-  const selectedHotspot = activeTitleDifficulty
-    ? DIFFICULTY_HOTSPOTS[activeTitleDifficulty]
-    : null;
 
   return (
     <div
@@ -194,10 +177,12 @@ export function TitleHomeScreen({
         data-testid="title-exact-stage"
         className="swamp-home-stage relative z-10 flex min-h-0 w-full flex-1 flex-col justify-between overflow-hidden"
       >
-        {/* Continuous Full-Width Branded Swamp Forest Canvas (100% width on phones, aligned seamlessly to lower frame on desktop) */}
+        {/* Continuous Full-Width Branded Swamp Forest Canvas anchored cleanly below the top bar
+            so the original white serif SWAMP GHOST title is 100% visible with zero top clipping */}
         <div
           aria-hidden="true"
-          className="swamp-home-art-canvas pointer-events-none absolute inset-y-0 left-1/2 z-0 -translate-x-1/2 overflow-hidden"
+          data-testid="title-hero-art-canvas"
+          className="swamp-home-art-canvas pointer-events-none absolute left-1/2 z-0 -translate-x-1/2 overflow-hidden"
         >
           <img
             src={TITLE_SCREEN_HERO_CLOSEUP_SRC}
@@ -205,7 +190,15 @@ export function TitleHomeScreen({
             data-testid="title-exact-backdrop-img"
             draggable={false}
             decoding="async"
-            className="pointer-events-none h-full w-full object-cover object-[50%_14%] select-none"
+            className="pointer-events-none h-full w-full object-cover object-[50%_0%] select-none"
+          />
+          {/* Subtle bottom vignette so the independent difficulty panel floats cleanly above the swamp floor */}
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[34%]"
+            style={{
+              background:
+                'linear-gradient(to bottom, rgba(10, 14, 24, 0) 0%, rgba(11, 8, 24, 0.56) 55%, rgba(12, 7, 22, 0.88) 100%)',
+            }}
           />
         </div>
         {/* =============================================================== */}
@@ -553,114 +546,106 @@ export function TitleHomeScreen({
         </div>
 
         {/* =============================================================== */}
-        {/* 3. LOWER DIFFICULTY, PARCHMENT & START FRAME (Full-Width Phone) */}
+        {/* 3. INDEPENDENT DIFFICULTY PANEL + SEPARATE START CTA BUTTON     */}
         {/* =============================================================== */}
         <section
           data-testid="title-lower-panel"
-          className="swamp-home-lower relative z-20 mx-auto shrink-0"
+          className="swamp-home-lower relative z-20 mx-auto flex shrink-0 flex-col items-stretch gap-1.5 px-2.5 pb-1"
         >
-          <img
-            src={TITLE_SCREEN_LOWER_FRAME_SRC}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            decoding="async"
-            className="pointer-events-none absolute inset-0 h-full w-full object-fill select-none"
-          />
-
-          {/* 5 DIFFICULTY MEDALLIONS (Instant selection — crisp press feel, zero 1s delay) */}
+          {/* Independent Dark Royal Purple & Antique Gold Difficulty Panel (Compact for full Hero & Ghost visibility) */}
           <div
-            role="radiogroup"
-            aria-label="Zorluk seviyesi seçimi"
-            className="contents"
+            data-testid="title-difficulty-panel"
+            className="relative flex flex-col gap-1.5 rounded-[15px] border-2 border-[#DDA84F] bg-gradient-to-b from-[#291344]/94 via-[#1C0D31]/95 to-[#130824]/97 px-2 pt-3 pb-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(254,240,138,0.34),0_0_14px_rgba(168,85,247,0.2)] backdrop-blur-[2px]"
           >
-            {DIFFICULTY_ORDER.map((diffId) => {
-              const prof = DIFFICULTY_PROFILES[diffId];
-              const rect = DIFFICULTY_HOTSPOTS[diffId];
-              const isSelected = activeTitleDifficulty === diffId;
+            {/* Compact Gold Header Plaque */}
+            <div className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full border border-[#FACC15]/90 bg-gradient-to-b from-[#4C1D95] via-[#341463] to-[#210B42] px-2.5 py-[1px] shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
+              <span className="font-display block whitespace-nowrap text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-[0.12em] text-[#FEF08A] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                ZORLUK SEVİYESİ
+              </span>
+            </div>
 
-              return (
-                <button
-                  key={diffId}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  aria-label={`${prof.label} zorluk seviyesi — ${prof.description}`}
-                  data-testid={`difficulty-btn-${diffId}`}
-                  data-press-variant="hotspot"
-                  data-press-action="instant"
-                  onClick={() => onSelectDifficulty(diffId)}
-                  style={{
-                    left: `${rect.leftPct}%`,
-                    top: `${rect.topPct}%`,
-                    width: `${rect.widthPct}%`,
-                    height: `${rect.heightPct}%`,
-                  }}
-                  className={`absolute z-20 rounded-[26%] transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FDE047] ${
-                    isSelected
-                      ? diffId === 'master'
-                        ? 'ring-2 ring-[#FEF08A]/75 shadow-[0_0_22px_rgba(250,204,21,0.5)]'
-                        : 'ring-[2.5px] ring-[#FDE047] bg-[#FACC15]/10 shadow-[0_0_24px_rgba(250,204,21,0.65),inset_0_0_16px_rgba(254,240,138,0.28)]'
-                      : 'hover:bg-white/10'
-                  }`}
-                />
-              );
-            })}
+            {/* 3-Tier Distinct Difficulty Cards (KOLAY · NORMAL · USTA) */}
+            <div
+              role="radiogroup"
+              aria-label="Zorluk seviyesi seçimi"
+              data-testid="title-difficulty-selector"
+              className="grid w-full grid-cols-3 gap-1.5 pb-0.5"
+            >
+              {ACTIVE_DIFFICULTY_ORDER.map((diffId) => {
+                const prof = DIFFICULTY_PROFILES[diffId];
+                const styleMeta = ACTIVE_DIFFICULTY_CARD_STYLE[diffId];
+                const isSelected = effectiveDiff === diffId;
+
+                return (
+                  <button
+                    key={diffId}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    aria-label={`${prof.label} zorluk seviyesi — ${prof.description}`}
+                    data-testid={`difficulty-btn-${diffId}`}
+                    data-press-variant="hotspot"
+                    data-press-action="instant"
+                    onClick={() => onSelectDifficulty(diffId)}
+                    className={`relative flex min-h-[38px] sm:min-h-[42px] w-full flex-col items-center justify-center rounded-[11px] border-2 px-1 py-1 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FDE047] ${
+                      isSelected
+                        ? `${styleMeta.accentRing} bg-gradient-to-b ${styleMeta.activeBg} shadow-[0_0_14px_rgba(250,204,21,0.44),inset_0_1px_0_rgba(255,245,196,0.42)] -translate-y-[1px]`
+                        : 'border-[#73519B]/80 bg-gradient-to-b from-[#331B52]/95 via-[#24123D]/95 to-[#180B2B]/95 hover:border-[#DDA84F]/85 hover:brightness-110'
+                    }`}
+                  >
+                    <span
+                      className={`font-display text-[12px] sm:text-[13.5px] font-black leading-none tracking-[0.04em] drop-shadow-[0_1.5px_2.5px_rgba(0,0,0,0.92)] ${
+                        isSelected ? 'text-[#FEF08A]' : 'text-[#F3EAFF]'
+                      }`}
+                    >
+                      {prof.label}
+                    </span>
+                    <span
+                      className={`mt-0.5 text-[8.5px] sm:text-[9.5px] font-extrabold leading-none truncate max-w-full ${
+                        isSelected ? 'text-[#D8F9EE]' : 'text-[#CAB7E8]'
+                      }`}
+                    >
+                      {styleMeta.subtitle}
+                    </span>
+                    {isSelected && (
+                      <span
+                        data-testid={`difficulty-selected-badge-${diffId}`}
+                        className="pointer-events-none absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-[#FEF08A] bg-gradient-to-b from-[#F59E0B] via-[#D97706] to-[#92400E] px-1.5 py-[0.5px] text-[7.5px] font-black uppercase tracking-[0.06em] text-[#FFFBEB] shadow-[0_2px_4px_rgba(0,0,0,0.8)] whitespace-nowrap"
+                      >
+                        SEÇİLDİ
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Separate High-Contrast Compact Description Strip Below Difficulty Cards */}
+              <div
+                data-testid="selected-difficulty-description"
+                className="flex items-center justify-center rounded-[8px] border border-[#C99446]/45 bg-[#120821]/92 px-2 py-1 text-center shadow-[inset_0_1.5px_5px_rgba(0,0,0,0.55)]"
+              >
+                {difficultySelectionWarning ? (
+                  <p
+                    data-testid="difficulty-required-warning"
+                    role="alert"
+                    className="text-[9.5px] sm:text-[10.5px] font-black leading-[1.2] text-[#FCA5A5]"
+                  >
+                    {difficultySelectionWarning}
+                  </p>
+                ) : (
+                  <p className="text-[9.5px] sm:text-[10.5px] font-bold leading-[1.2] text-[#F6EEDB]">
+                    {selectedDiffProfile.description}
+                  </p>
+                )}
+              </div>
           </div>
 
-          {/* Authentic Hanging Golden "SEÇİLDİ" Ribbon positioned directly beneath active difficulty */}
-          {activeTitleDifficulty && selectedHotspot && (
-            <img
-              src={TITLE_SCREEN_SECILDI_BADGE_SRC}
-              alt="SEÇİLDİ"
-              data-testid={`difficulty-selected-badge-${activeTitleDifficulty}`}
-              draggable={false}
-              style={{
-                left: `${selectedHotspot.centerXPct}%`,
-                top: '47.5%',
-                width: '11.6%',
-                height: '10.2%',
-              }}
-              className="pointer-events-none absolute z-30 -translate-x-1/2 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.75)] select-none"
-            />
-          )}
-
-          {/* ROLLED ANTIQUE PARCHMENT DESCRIPTION (Live Difficulty Text) */}
-          <div
-            data-testid="selected-difficulty-description"
-            style={{
-              left: '14.58%',
-              top: '54.4%',
-              width: '71.13%',
-              height: '11.8%',
-            }}
-            className="pointer-events-none absolute z-20 flex items-center justify-center px-[2.4cqw] text-center"
-          >
-            {difficultySelectionWarning ? (
-              <p
-                data-testid="difficulty-required-warning"
-                role="alert"
-                style={{ fontSize: '2.75cqw' }}
-                className="font-black leading-[1.15] text-[#991B1B]"
-              >
-                {difficultySelectionWarning}
-              </p>
-            ) : (
-              <p
-                style={{ fontSize: '2.75cqw' }}
-                className="font-extrabold leading-[1.16] text-[#2C190B] line-clamp-2"
-              >
-                {selectedDiffProfile.description}
-              </p>
-            )}
-          </div>
-
-          {/* START CTA BUTTON (0.4s navigation transition when difficulty selected) */}
+          {/* Clearly Separated Prominent START CTA Button Underneath the Difficulty Panel */}
           <button
             type="button"
             data-start="true"
             data-testid="start-game-btn"
-            data-press-variant="hotspot"
             data-press-action={activeTitleDifficulty ? 'navigate' : 'instant'}
             onClick={onStart}
             aria-label={
@@ -668,24 +653,17 @@ export function TitleHomeScreen({
                 ? `Başlat (${selectedDiffProfile.label})`
                 : 'Zorluk seçin ve başlatın'
             }
-            style={{
-              left: '17.11%',
-              top: '70.2%',
-              width: '65.85%',
-              height: '28.4%',
-            }}
-            className="group absolute z-20 rounded-full cursor-pointer focus:outline-none"
+            className="group relative mx-auto flex h-[40px] sm:h-[44px] w-[82%] items-center justify-center gap-2 rounded-full border-2 border-[#FACC15] bg-gradient-to-b from-[#7E3AF2] via-[#5B21B6] to-[#3B0F7A] px-4 shadow-[0_5px_16px_rgba(0,0,0,0.72),0_0_16px_rgba(250,204,21,0.34),inset_0_2px_0_rgba(254,240,138,0.55),inset_0_-3px_5px_rgba(20,5,44,0.78)] transition-transform active:translate-y-[1px] hover:brightness-110 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FEF08A]"
           >
             <span
-              style={{
-                left: '35.2%',
-                top: '31.5%',
-                width: '54.2%',
-                height: '38%',
-                fontSize: activeTitleDifficulty ? '3.95cqw' : '3.75cqw',
-              }}
-              className="pointer-events-none font-display absolute flex items-center justify-center whitespace-nowrap font-black uppercase tracking-[0.03em] text-[#FCE9AC] drop-shadow-[0_2px_4px_rgba(16,5,32,0.96)]"
+              aria-hidden="true"
+              className="flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-full border border-[#FEF08A]/90 bg-gradient-to-b from-[#FDE047] via-[#F59E0B] to-[#B45309] shadow-[0_2px_5px_rgba(0,0,0,0.55)]"
             >
+              <svg viewBox="0 0 16 16" className="h-3 w-3 translate-x-[0.5px] fill-[#2A1044]">
+                <path d="M4 2.5L13.2 8L4 13.5V2.5Z" />
+              </svg>
+            </span>
+            <span className="font-display whitespace-nowrap text-[14.5px] sm:text-[16px] font-black uppercase tracking-[0.05em] text-[#FFF7D6] drop-shadow-[0_2px_4px_rgba(16,5,32,0.96)]">
               {activeTitleDifficulty
                 ? `BAŞLAT (${selectedDiffProfile.label.toUpperCase()})`
                 : 'ZORLUK SEÇİN'}

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from 'firebase/auth';
 import { AdminTestPanel } from './components/AdminTestPanel';
 import { DailyLoginModal } from './components/DailyLoginModal';
+import { DragonOfferModal } from './components/DragonOfferModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GameHud } from './components/GameHud';
 import {
@@ -11,6 +12,7 @@ import {
   type ShopChestRevealItem,
 } from './components/GhostShopModal';
 import { GoldOptionsModal, REWARDED_AD_GOLD_BONUS } from './components/GoldOptionsModal';
+import { HelperEvolutionDetailModal } from './components/HelperEvolutionDetailModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { LevelCompleteCelebration } from './components/LevelCompleteCelebration';
 import {
@@ -18,6 +20,9 @@ import {
   type LevelCompleteModalData,
 } from './components/LevelCompleteModal';
 import { LevelItemGiftModal } from './components/LevelItemGiftModal';
+import { InGameGhostIntroNotice } from './components/InGameGhostIntroNotice';
+import { InteractiveTutorialOverlay } from './components/InteractiveTutorialOverlay';
+import { StartConfirmModal } from './components/StartConfirmModal';
 import { DifficultyIntroPlayer } from './components/DifficultyIntroPlayer';
 import { OpeningCinematicPlayer } from './components/OpeningCinematicPlayer';
 import {
@@ -47,6 +52,13 @@ import {
 } from './game/abilities';
 import { resolveActiveMusicState, swampAudio } from './game/audio';
 import { computeHomeDockBadges } from './game/homeDockBadges';
+import {
+  createPendingArenaLaunch,
+  type PendingArenaLaunch,
+  resolveMainMenuStartAction,
+  resolvePostDifficultyIntroAction,
+  shouldShowStartConfirmBetweenLevels,
+} from './game/startFlow';
 import {
   isEffectId,
   loadVisualSettings,
@@ -100,11 +112,13 @@ import {
   type DifficultyId,
   getDifficultyMultiplier,
   getMaxEscapedGhosts,
+  normalizeActiveDifficultyId,
   resolveDifficultyId,
 } from './game/difficulty';
 import {
   type CatalogHelperId,
   type DailyDealQuantity,
+  DRAGON_HELPER_ID,
   evaluateShopPurchaseLock,
   getCatalogHelperDefinition,
   getPlayerMaxLevelFromMapStore,
@@ -112,6 +126,13 @@ import {
   GOLD_SHOP_DUAL_LOCKS,
   isCatalogHelperPremiumPackOnly,
 } from './game/economyConfig';
+import {
+  createInitialDragonMapIntroState,
+  type DragonMapIntroState,
+  loadDragonMapIntroState,
+  markDragonMapIntroShown,
+  shouldShowDragonMapIntro,
+} from './game/dragonMapIntro';
 import {
   getPhoenixQuotaRemainingSeconds,
   isPhoenixQuotaExhausted,
@@ -153,6 +174,7 @@ import {
   setWalletHelperEnabled,
   shouldAutoShowDailyLoginModal,
   spendGoldFromWallet,
+  switchGoldWalletDifficulty,
   syncWalletCatalogHelperUnlocks,
   toggleEquipShopItem,
   upgradeOwnedHelper,
@@ -186,8 +208,9 @@ import {
 import { type HelperId, PHOENIX_HELPER_ID } from './game/helperCompanion';
 import {
   markDifficultyIntroCompleted,
-  resolveDifficultyStartAction,
+  shouldPlayDifficultyIntro,
 } from './game/difficultyIntroCinematic';
+import { resolveNextPlayableLevel } from './game/worldMapPath';
 import {
   markIntroCinematicCompleted,
   shouldPlayOpeningCinematic,
@@ -212,6 +235,7 @@ import {
   createInitialDifficultyMapStore,
   getAutomaticMapZone,
   getDifficultyMapProgress,
+  getMapZoneById,
   loadDifficultyMapStore,
   type MapZoneId,
   recordLevelCompletionForDifficulty,
@@ -220,10 +244,40 @@ import {
   type WorldMapProgressStore,
 } from './game/mapProgress';
 import {
+  getPendingLevelGhostIntro,
+  type LevelGhostIntroEntry,
+  loadSeenLevelGhostIntroIds,
+  markLevelGhostIntroSeen,
+  resolveGhostIntroDisplayChannel,
+} from './game/levelGhostIntros';
+import {
+  acquireNotificationPauseLock,
+  createNotificationPauseGuardState,
+  type NotificationPauseGuardState,
+  type NotificationPauseLockId,
+  releaseNotificationPauseLock,
+  resetNotificationPauseGuard,
+} from './game/notificationPauseGuard';
+import {
+  createInitialOnboardingTutorialState,
+  dismissLevel6CompletionBanner,
+  hasInterruptedOnboardingTutorial,
+  loadOnboardingTutorialState,
+  markTutorialLevelCompleted,
+  markTutorialStarted,
+  type OnboardingTutorialState,
+  resolveActiveOnboardingTutorialStep,
+  saveOnboardingTutorialState,
+  shouldAutoCompleteTutorialLevel,
+  skipOnboardingTutorial,
+} from './game/onboardingTutorial';
+import {
   applyGameplayProgressionEvent,
   type BulkChestOpenOutcome,
   type ChestOpenOutcome,
   claimAchievementReward,
+  claimAllCompletedAchievements,
+  claimAllCompletedDailyQuests,
   claimDailyQuestReward,
   claimLevelMilestoneReward,
   countClaimableProgressionBadges,
@@ -281,7 +335,6 @@ import {
   type ActiveRunSession,
   ensureOnlinePlayerProfile,
   flushPendingOfflineScores,
-  getExplicitStoredDifficulty,
   getStoredDifficulty,
   migrateGuestWalletIfNeeded,
   type PlayerProfileData,
@@ -377,7 +430,7 @@ function SwampGhostApp() {
   }, []);
 
   const [titleSelectedDifficulty, setTitleSelectedDifficulty] = useState<DifficultyId | null>(
-    () => queryDifficulty ?? (autostart ? getStoredDifficulty() : getExplicitStoredDifficulty())
+    () => normalizeActiveDifficultyId(queryDifficulty ?? getStoredDifficulty())
   );
   const titleSelectedDifficultyRef = useRef<DifficultyId | null>(titleSelectedDifficulty);
   titleSelectedDifficultyRef.current = titleSelectedDifficulty;
@@ -386,7 +439,7 @@ function SwampGhostApp() {
   const [activeDifficultyIntro, setActiveDifficultyIntro] = useState<DifficultyId | null>(null);
 
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyId>(
-    () => queryDifficulty ?? getStoredDifficulty()
+    () => normalizeActiveDifficultyId(queryDifficulty ?? getStoredDifficulty())
   );
   const selectedDifficultyRef = useRef<DifficultyId>(selectedDifficulty);
   selectedDifficultyRef.current = selectedDifficulty;
@@ -409,7 +462,7 @@ function SwampGhostApp() {
 
   const [profile, setProfile] = useState<PlayerProfileData>(() => {
     const local = readLocalGuestProfile();
-    const wallet = loadGoldWallet(local.totalCoins);
+    const wallet = loadGoldWallet(local.totalCoins, undefined, selectedDifficulty);
     return local.totalCoins === wallet.balance
       ? local
       : { ...local, totalCoins: wallet.balance };
@@ -418,7 +471,7 @@ function SwampGhostApp() {
   profileRef.current = profile;
 
   const [goldWallet, setGoldWallet] = useState<GoldWalletState>(() =>
-    loadGoldWallet(profileRef.current.totalCoins)
+    loadGoldWallet(profileRef.current.totalCoins, undefined, selectedDifficulty)
   );
   const goldWalletRef = useRef<GoldWalletState>(goldWallet);
   goldWalletRef.current = goldWallet;
@@ -642,6 +695,33 @@ function SwampGhostApp() {
     [mapProgressStore, selectedDifficulty]
   );
   const [worldMapOpen, setWorldMapOpen] = useState(false);
+  const [startConfirmState, setStartConfirmState] = useState<{
+    readonly difficulty: DifficultyId;
+    readonly level: number;
+  } | null>(null);
+  const [pendingArenaLaunch, setPendingArenaLaunch] = useState<PendingArenaLaunch | null>(null);
+  const pendingArenaLaunchNonceRef = useRef(0);
+  const difficultyIntroHandledRef = useRef(false);
+  const startConfirmContinueBusyRef = useRef(false);
+  const [seenLevelGhostIntros, setSeenLevelGhostIntros] = useState<readonly string[]>(() =>
+    loadSeenLevelGhostIntroIds()
+  );
+  const seenLevelGhostIntrosRef = useRef<readonly string[]>(seenLevelGhostIntros);
+  seenLevelGhostIntrosRef.current = seenLevelGhostIntros;
+  const [activeInGameGhostIntro, setActiveInGameGhostIntro] =
+    useState<LevelGhostIntroEntry | null>(null);
+  const notificationPauseGuardRef = useRef<NotificationPauseGuardState>(
+    createNotificationPauseGuardState()
+  );
+  const [onboardingTutorial, setOnboardingTutorial] = useState<OnboardingTutorialState>(() =>
+    loadOnboardingTutorialState()
+  );
+  const onboardingTutorialRef = useRef<OnboardingTutorialState>(onboardingTutorial);
+  onboardingTutorialRef.current = onboardingTutorial;
+  const [tutorialResumeDismissed, setTutorialResumeDismissed] = useState(false);
+  const initialTutorialInterruptedRef = useRef<boolean>(
+    hasInterruptedOnboardingTutorial(onboardingTutorial)
+  );
   const [worldMapZone, setWorldMapZone] = useState<MapZoneId>('map1_swamp');
   const [worldMapAdminPreview, setWorldMapAdminPreview] = useState(false);
   const [map1CeremonyOpen, setMap1CeremonyOpen] = useState(false);
@@ -679,7 +759,7 @@ function SwampGhostApp() {
   const [goldOptionsOpen, setGoldOptionsOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [shopInitialTab, setShopInitialTab] = useState<ShopItemCategory | PremiumShopTabId>(
-    'crystals'
+    'special_offers'
   );
   const [shopSingleTabOnly, setShopSingleTabOnly] = useState(false);
   const [abilityNotice, setAbilityNotice] = useState<string | null>(null);
@@ -780,13 +860,17 @@ function SwampGhostApp() {
   );
   const helperEnabled = useMemo(() => isWalletHelperEnabled(goldWallet), [goldWallet]);
   const ownedHelperIds = useMemo(() => getOwnedHelperIds(goldWallet), [goldWallet]);
-  const playerMaxLevel = useMemo(
+  const accountMaxLevel = useMemo(
     () => getPlayerMaxLevelFromMapStore(mapProgressStore),
     [mapProgressStore]
   );
+  const activeDifficultyMaxLevel = useMemo(
+    () => Math.max(1, activeMapProgress.highestUnlockedLevel),
+    [activeMapProgress.highestUnlockedLevel]
+  );
   const playerAccountLevel = useMemo(
-    () => computePlayerAccountLevel(profile.totalXp, playerMaxLevel).level,
-    [profile.totalXp, playerMaxLevel]
+    () => computePlayerAccountLevel(profile.totalXp, accountMaxLevel).level,
+    [profile.totalXp, accountMaxLevel]
   );
   const effectiveProfileAvatar = useMemo(
     () =>
@@ -836,6 +920,14 @@ function SwampGhostApp() {
     readonly text: string;
   } | null>(null);
   const phoenixOfferAutoShownRef = useRef(false);
+  const [dragonMapIntroState, setDragonMapIntroState] = useState<DragonMapIntroState>(() =>
+    loadDragonMapIntroState()
+  );
+  const dragonMapIntroRef = useRef<DragonMapIntroState>(dragonMapIntroState);
+  dragonMapIntroRef.current = dragonMapIntroState;
+  const [dragonIntroModalOpen, setDragonIntroModalOpen] = useState(false);
+  const [worldMapDragonDetailOpen, setWorldMapDragonDetailOpen] = useState(false);
+  const [worldMapActiveZone, setWorldMapActiveZone] = useState<MapZoneId>('map1_swamp');
   const [googlePlayServerStatus, setGooglePlayServerStatus] =
     useState<ServerBillingStatusResponse | null>(null);
   const [googlePlayBillingBusy, setGooglePlayBillingBusy] = useState(false);
@@ -1132,18 +1224,35 @@ function SwampGhostApp() {
     [dragonEvolutionLevel, dragonOwned, executePlayProductPurchase]
   );
 
-  // Sync permanent silhouette unlocks for the 12 catalog helpers whenever playerMaxLevel advances
+  // Keep active difficulty's isolated inventory & helper projection synchronized whenever difficulty changes
   useEffect(() => {
-    if (adminTestActiveRef.current) return;
-    const synced = syncWalletCatalogHelperUnlocks(goldWalletRef.current, playerMaxLevel, {
-      isAdminTest: false,
+    const safeDiff = resolveDifficultyId(selectedDifficulty);
+    if (goldWalletRef.current.activeDifficulty === safeDiff) return;
+    const switched = switchGoldWalletDifficulty(goldWalletRef.current, safeDiff, {
       persist: true,
     });
+    if (switched !== goldWalletRef.current) {
+      goldWalletRef.current = switched;
+      setGoldWallet(switched);
+    }
+  }, [selectedDifficulty]);
+
+  // Sync permanent silhouette unlocks for the 12 catalog helpers strictly for the active difficulty
+  useEffect(() => {
+    if (adminTestActiveRef.current) return;
+    const synced = syncWalletCatalogHelperUnlocks(
+      goldWalletRef.current,
+      activeDifficultyMaxLevel,
+      {
+        isAdminTest: false,
+        persist: true,
+      }
+    );
     if (synced !== goldWalletRef.current) {
       goldWalletRef.current = synced;
       setGoldWallet(synced);
     }
-  }, [playerMaxLevel]);
+  }, [activeDifficultyMaxLevel, selectedDifficulty]);
 
   // Auto-display Efsanevi Anka Hayaleti offer card when player enters World Map (once per session if not owned)
   useEffect(() => {
@@ -1155,6 +1264,48 @@ function SwampGhostApp() {
     setPhoenixOfferStatus(null);
     setPhoenixOfferOpen(true);
   }, [worldMapOpen, worldMapAdminPreview, map1CeremonyOpen, phoenixOwned]);
+
+  // Auto-display Efsanevi Ejderha Hayaleti intro once on first entry to Level 11+ (Map 2) and each new map zone
+  useEffect(() => {
+    if (!worldMapOpen) return;
+    if (dragonIntroModalOpen || worldMapDragonDetailOpen || phoenixOfferOpen || map1CeremonyOpen) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const shouldShow = shouldShowDragonMapIntro({
+        state: dragonMapIntroRef.current,
+        difficulty: selectedDifficulty,
+        zoneId: worldMapActiveZone,
+        highestUnlockedLevel: activeMapProgress.highestUnlockedLevel,
+        isDragonOwned: dragonOwned,
+        isAdminPreview: worldMapAdminPreview,
+        map1CeremonyOpen,
+        phoenixOfferOpen,
+      });
+      if (!shouldShow) return;
+      const nextIntro = markDragonMapIntroShown(
+        dragonMapIntroRef.current,
+        selectedDifficulty,
+        worldMapActiveZone,
+        { persist: true }
+      );
+      dragonMapIntroRef.current = nextIntro;
+      setDragonMapIntroState(nextIntro);
+      setDragonIntroModalOpen(true);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [
+    worldMapOpen,
+    worldMapActiveZone,
+    selectedDifficulty,
+    activeMapProgress.highestUnlockedLevel,
+    dragonOwned,
+    worldMapAdminPreview,
+    map1CeremonyOpen,
+    phoenixOfferOpen,
+    dragonIntroModalOpen,
+    worldMapDragonDetailOpen,
+  ]);
 
   // On Android launch & foreground resume, automatically reconcile any pending or unconsumed Play purchases
   useEffect(() => {
@@ -1354,6 +1505,8 @@ function SwampGhostApp() {
     abilities: buildAbilityHudSnapshot(createInitialAbilityRuntimeState(), selectedDifficulty),
     summary: null,
   });
+  const hudPhaseRef = useRef(hud.phase);
+  hudPhaseRef.current = hud.phase;
 
   // Efsanevi Anka Hayaleti daily 2-hour usage quota ticker:
   // Decrements strictly while owned + equipped + ON + actively playing ('playing') + foreground visible.
@@ -1614,39 +1767,47 @@ function SwampGhostApp() {
   }, []);
 
   const openAutomaticWorldMap = useCallback(
-    (difficultyOverride?: DifficultyId, forcedZone?: MapZoneId) => {
+    (
+      difficultyOverride?: DifficultyId,
+      forcedZone?: MapZoneId,
+      _options?: { skipIntroCheck?: boolean }
+    ) => {
       const targetDiff = resolveDifficultyId(difficultyOverride ?? selectedDifficultyRef.current);
       const diffProgress = getDifficultyMapProgress(mapProgressStoreRef.current, targetDiff);
       const targetZone = forcedZone ?? getAutomaticMapZone(diffProgress);
+
+      // World Map opens cleanly without auto-playing the 2nd intro video
+      // (the 2nd intro video is strictly triggered on first BAŞLA press).
       setWorldMapAdminPreview(false);
       setMap1CeremonyOpen(false);
       setWorldMapZone(targetZone);
+      setWorldMapActiveZone(targetZone);
       setWorldMapOpen(true);
     },
     []
   );
 
-  // Strictly selects the difficulty on the Title Screen without starting gameplay, video, or map
+  // Selects difficulty on the Title Screen or Settings without interrupting an active level
   const handleSelectDifficulty = useCallback((difficulty: DifficultyId) => {
-    const safe = resolveDifficultyId(difficulty);
+    const safe = normalizeActiveDifficultyId(difficulty);
     setTitleSelectedDifficulty(safe);
     titleSelectedDifficultyRef.current = safe;
     setTitleSelectionWarning(null);
     setSelectedDifficulty(safe);
     selectedDifficultyRef.current = safe;
     setStoredDifficulty(safe);
-    canvasHandleRef.current?.setDifficulty(safe);
+    const switchedWallet = switchGoldWalletDifficulty(goldWalletRef.current, safe, {
+      persist: true,
+    });
+    if (switchedWallet !== goldWalletRef.current) {
+      goldWalletRef.current = switchedWallet;
+      setGoldWallet(switchedWallet);
+    }
+    // Mid-level changes take effect on the next level without mutating the running round
+    if (hudPhaseRef.current !== 'playing' && hudPhaseRef.current !== 'paused') {
+      canvasHandleRef.current?.setDifficulty(safe);
+    }
   }, []);
-
-  const handleDifficultyIntroComplete = useCallback(
-    (difficulty: DifficultyId) => {
-      const safe = resolveDifficultyId(difficulty);
-      markDifficultyIntroCompleted(safe);
-      setActiveDifficultyIntro(null);
-      openAutomaticWorldMap(safe, 'map1_swamp');
-    },
-    [openAutomaticWorldMap]
-  );
 
   const handleDifficultyIntroDiagnosticError = useCallback(() => {
     // Keep activeDifficultyIntro mounted so the player never gets kicked back to Main Menu;
@@ -1735,29 +1896,265 @@ function SwampGhostApp() {
     });
   }, []);
 
+  const launchArenaLevelDirect = useCallback(
+    (targetDiff: DifficultyId, nextLevel: number) => {
+      adminTestActiveRef.current = false;
+      startConfirmContinueBusyRef.current = false;
+      setTitleSelectionWarning(null);
+      setStartConfirmState(null);
+      setSelectedDifficulty(targetDiff);
+      selectedDifficultyRef.current = targetDiff;
+      setStoredDifficulty(targetDiff);
+      const switchedWallet = switchGoldWalletDifficulty(goldWalletRef.current, targetDiff, {
+        persist: true,
+      });
+      if (switchedWallet !== goldWalletRef.current) {
+        goldWalletRef.current = switchedWallet;
+        setGoldWallet(switchedWallet);
+      }
+      setWorldMapOpen(false);
+      setMap1CeremonyOpen(false);
+      setWorldMapAdminPreview(false);
+
+      const reachedRes = applyGameplayProgressionEvent(progressionRef.current, {
+        type: 'level_started',
+        level: nextLevel,
+        difficulty: targetDiff,
+        isAdminTest: false,
+      });
+      if (reachedRes.changed) {
+        progressionRef.current = reachedRes.state;
+        setProgression(reachedRes.state);
+        saveProgressionState(reachedRes.state);
+      }
+      beginSignedRun(targetDiff);
+      const startingLives = resolveStartingLivesForLevel(
+        activeLivesStoreRef.current,
+        targetDiff,
+        permanentMaxLives,
+        'continue_progression'
+      );
+      canvasHandleRef.current?.setDifficulty(targetDiff);
+      canvasHandleRef.current?.startLevel(nextLevel, targetDiff, startingLives);
+    },
+    [beginSignedRun, permanentMaxLives]
+  );
+
+  const prepareArenaWithStartConfirm = useCallback(
+    (targetDiff: DifficultyId, nextLevel: number) => {
+      adminTestActiveRef.current = false;
+      startConfirmContinueBusyRef.current = false;
+      setTitleSelectionWarning(null);
+      setSelectedDifficulty(targetDiff);
+      selectedDifficultyRef.current = targetDiff;
+      setStoredDifficulty(targetDiff);
+      const switchedWallet = switchGoldWalletDifficulty(goldWalletRef.current, targetDiff, {
+        persist: true,
+      });
+      if (switchedWallet !== goldWalletRef.current) {
+        goldWalletRef.current = switchedWallet;
+        setGoldWallet(switchedWallet);
+      }
+
+      setWorldMapOpen(false);
+      setMap1CeremonyOpen(false);
+      setWorldMapAdminPreview(false);
+
+      // If SwampCanvas is currently unmounted (e.g. during a fullscreen video), defer safely until mounted.
+      if (!canvasHandleRef.current) {
+        pendingArenaLaunchNonceRef.current += 1;
+        setPendingArenaLaunch(
+          createPendingArenaLaunch(
+            targetDiff,
+            nextLevel,
+            'start_confirm',
+            pendingArenaLaunchNonceRef.current
+          )
+        );
+        return;
+      }
+
+      canvasHandleRef.current.setDifficulty(targetDiff);
+      const startingLives = resolveStartingLivesForLevel(
+        activeLivesStoreRef.current,
+        targetDiff,
+        permanentMaxLives,
+        'continue_progression'
+      );
+      // Load the next playable level's gameplay arena directly in a frozen pre-start hold
+      // (zero ghosts spawned, zero timer drain, zero penalties) with OYUNA BAŞLA? on top.
+      canvasHandleRef.current.prepareLevelForStartConfirm(
+        nextLevel,
+        targetDiff,
+        startingLives
+      );
+      setStartConfirmState({ difficulty: targetDiff, level: nextLevel });
+    },
+    [permanentMaxLives]
+  );
+
+  // Execute any queued post-video arena launch immediately once SwampCanvas mounts
+  useEffect(() => {
+    if (!pendingArenaLaunch || introPlaying || activeDifficultyIntro) return;
+    if (!canvasHandleRef.current) return;
+    const launch = pendingArenaLaunch;
+    setPendingArenaLaunch(null);
+    if (launch.mode === 'direct_play') {
+      launchArenaLevelDirect(launch.difficulty, launch.level);
+    } else {
+      prepareArenaWithStartConfirm(launch.difficulty, launch.level);
+    }
+  }, [
+    pendingArenaLaunch,
+    introPlaying,
+    activeDifficultyIntro,
+    launchArenaLevelDirect,
+    prepareArenaWithStartConfirm,
+  ]);
+
+  const handleDifficultyIntroComplete = useCallback(
+    (difficulty: DifficultyId) => {
+      // Prevent duplicate video-end / skip callbacks from double-triggering start flow
+      if (difficultyIntroHandledRef.current) return;
+      difficultyIntroHandledRef.current = true;
+
+      const safe = resolveDifficultyId(difficulty);
+      markDifficultyIntroCompleted(safe);
+      const diffProgress = getDifficultyMapProgress(mapProgressStoreRef.current, safe);
+      const nextLevel = resolveNextPlayableLevel(diffProgress);
+      const decision = resolvePostDifficultyIntroAction({
+        difficulty: safe,
+        nextPlayableLevel: nextLevel,
+      });
+
+      // Defer the imperative canvas launch until after DifficultyIntroPlayer unmounts
+      // and SwampCanvas is mounted, entering the level directly without bouncing to Main Menu.
+      pendingArenaLaunchNonceRef.current += 1;
+      setPendingArenaLaunch(
+        createPendingArenaLaunch(
+          decision.difficulty,
+          decision.level,
+          'direct_play',
+          pendingArenaLaunchNonceRef.current
+        )
+      );
+      setStartConfirmState(null);
+      setActiveDifficultyIntro(null);
+    },
+    []
+  );
+
   const handleStart = useCallback(() => {
+    // Guard against duplicate clicks while a start transition or intro video is already active
+    if (activeDifficultyIntro || pendingArenaLaunch || startConfirmState) return;
     adminTestActiveRef.current = false;
-    const decision = resolveDifficultyStartAction(titleSelectedDifficultyRef.current);
-    if (decision.action === 'require_selection') {
+    const selected = titleSelectedDifficultyRef.current;
+    if (!selected) {
       setTitleSelectionWarning('Lütfen önce bir zorluk seviyesi seç!');
       return;
     }
+    const targetDiff = resolveDifficultyId(selected);
     setTitleSelectionWarning(null);
-    setSelectedDifficulty(decision.difficulty);
-    selectedDifficultyRef.current = decision.difficulty;
-    setStoredDifficulty(decision.difficulty);
-    canvasHandleRef.current?.setDifficulty(decision.difficulty);
+    setSelectedDifficulty(targetDiff);
+    selectedDifficultyRef.current = targetDiff;
+    setStoredDifficulty(targetDiff);
+    const switchedWallet = switchGoldWalletDifficulty(goldWalletRef.current, targetDiff, {
+      persist: true,
+    });
+    if (switchedWallet !== goldWalletRef.current) {
+      goldWalletRef.current = switchedWallet;
+      setGoldWallet(switchedWallet);
+    }
+    canvasHandleRef.current?.setDifficulty(targetDiff);
 
-    if (decision.action === 'play_intro') {
+    const diffProgress = getDifficultyMapProgress(mapProgressStoreRef.current, targetDiff);
+    const nextLevel = resolveNextPlayableLevel(diffProgress);
+    const decision = resolveMainMenuStartAction({
+      difficulty: targetDiff,
+      nextPlayableLevel: nextLevel,
+      shouldPlayIntroVideo: shouldPlayDifficultyIntro(targetDiff),
+    });
+
+    if (decision.action === 'play_difficulty_intro') {
+      difficultyIntroHandledRef.current = false;
+      setWorldMapOpen(false);
+      setWorldMapAdminPreview(false);
+      setMap1CeremonyOpen(false);
+      setStartConfirmState(null);
       setActiveDifficultyIntro(decision.difficulty);
       return;
     }
-    // Returning difficulty: skip intro video and open that difficulty's saved Map progress directly
-    openAutomaticWorldMap(decision.difficulty);
-  }, [openAutomaticWorldMap]);
+
+    // Enter next playable level's gameplay arena directly with OYUNA BAŞLA? confirmation overlay
+    prepareArenaWithStartConfirm(decision.difficulty, decision.level);
+  }, [
+    activeDifficultyIntro,
+    pendingArenaLaunch,
+    startConfirmState,
+    prepareArenaWithStartConfirm,
+  ]);
+
+  const handleConfirmStartContinue = useCallback(() => {
+    if (!startConfirmState || startConfirmContinueBusyRef.current) return;
+    startConfirmContinueBusyRef.current = true;
+    const { difficulty, level } = startConfirmState;
+    const pendingIntro = getPendingLevelGhostIntro(level, seenLevelGhostIntrosRef.current);
+    if (pendingIntro) {
+      const updatedSeen = markLevelGhostIntroSeen(pendingIntro.introId);
+      seenLevelGhostIntrosRef.current = updatedSeen;
+      setSeenLevelGhostIntros(updatedSeen);
+    }
+    setStartConfirmState(null);
+
+    const reachedRes = applyGameplayProgressionEvent(progressionRef.current, {
+      type: 'level_started',
+      level,
+      difficulty,
+      isAdminTest: false,
+    });
+    if (reachedRes.changed) {
+      progressionRef.current = reachedRes.state;
+      setProgression(reachedRes.state);
+      saveProgressionState(reachedRes.state);
+    }
+    beginSignedRun(difficulty);
+    const confirmed = canvasHandleRef.current?.confirmArenaStart() ?? false;
+    if (!confirmed) {
+      // Defensive fallback: if the arena was not in pre-start confirm hold, start the level directly
+      // rather than dumping the player back to the Main Menu.
+      const startingLives = resolveStartingLivesForLevel(
+        activeLivesStoreRef.current,
+        difficulty,
+        permanentMaxLives,
+        'continue_progression'
+      );
+      canvasHandleRef.current?.startLevel(level, difficulty, startingLives);
+    }
+  }, [startConfirmState, beginSignedRun, permanentMaxLives]);
+
+  const handleConfirmStartReturnHome = useCallback(() => {
+    setStartConfirmState(null);
+    canvasHandleRef.current?.returnToTitle();
+  }, []);
+
+  const handleConfirmStartOpenMap = useCallback(() => {
+    if (!startConfirmState) return;
+    const { difficulty } = startConfirmState;
+    setStartConfirmState(null);
+    canvasHandleRef.current?.returnToTitle();
+    openAutomaticWorldMap(difficulty, undefined, { skipIntroCheck: true });
+  }, [startConfirmState, openAutomaticWorldMap]);
+
+  const handleSkipStartConfirmGhostIntro = useCallback((introId: string) => {
+    const updatedSeen = markLevelGhostIntroSeen(introId);
+    seenLevelGhostIntrosRef.current = updatedSeen;
+    setSeenLevelGhostIntros(updatedSeen);
+  }, []);
 
   const handleRestart = useCallback(() => {
     adminTestActiveRef.current = false;
+    setActiveInGameGhostIntro(null);
+    notificationPauseGuardRef.current = resetNotificationPauseGuard();
     const diff = selectedDifficultyRef.current;
     const isFreshAfterGameOver = hud.phase === 'gameover' || hud.lives <= 0;
     const launchRestart = () => {
@@ -1990,6 +2387,7 @@ function SwampGhostApp() {
       setWorldMapOpen(false);
       setMap1CeremonyOpen(false);
       setWorldMapAdminPreview(false);
+      setStartConfirmState(null);
       adminTestActiveRef.current = false;
       const reachedRes = applyGameplayProgressionEvent(progressionRef.current, {
         type: 'level_started',
@@ -2051,6 +2449,18 @@ function SwampGhostApp() {
       false
     );
     commitActiveLivesUpdate(nextLivesStore);
+
+    const prevMapProgress = getDifficultyMapProgress(mapProgressStoreRef.current, targetDiff);
+    const prevLevelRec = prevMapProgress.completedLevels[event.completedLevel];
+    const isFirstClearOfLevel = !prevLevelRec?.completed;
+    const prevLevelBest = prevLevelRec?.bestScore ?? 0;
+    const roundedLevelScore = Math.max(0, Math.round(event.score));
+    const isNewHighScore = roundedLevelScore > 0 && roundedLevelScore > prevLevelBest;
+    const prevCompletedMax = Object.entries(prevMapProgress.completedLevels).reduce(
+      (maxLvl, [lvlStr, rec]) => (rec?.completed ? Math.max(maxLvl, Number(lvlStr) || 0) : maxLvl),
+      0
+    );
+    const highestReachedLevel = Math.max(event.completedLevel, prevCompletedMax);
 
     const res = recordLevelCompletionForDifficulty(
       mapProgressStoreRef.current,
@@ -2158,7 +2568,7 @@ function SwampGhostApp() {
       difficulty: targetDiff,
       level: event.completedLevel,
       starsEarned: res.starsEarned,
-      score: Math.max(0, Math.round(event.score)),
+      score: roundedLevelScore,
       coins: goldBreakdown.totalAdded,
       xp: Math.max(0, Math.round(event.xp)),
       escapedCount: Math.max(0, Math.floor(event.escapedCount)),
@@ -2169,6 +2579,9 @@ function SwampGhostApp() {
       isFirstReleaseComplete: event.completedLevel === MAX_PLAYABLE_RELEASE_LEVEL && event.isBoss,
       normalChestAwarded: progRes.normalChestAwarded,
       specialChestAwarded: progRes.specialChestAwarded,
+      isNewHighScore,
+      highestReachedLevel,
+      isFirstClearOfLevel,
     };
 
     // Smooth 2s level-end ghost retreat: lock inputs & spawns, sink remaining ghosts back into the swamp, then pause as modal opens
@@ -2177,6 +2590,8 @@ function SwampGhostApp() {
       LEVEL_COMPLETE_CELEBRATION_DURATION_MS / 1000
     );
     setActiveLevelGiftModal(null);
+    setActiveInGameGhostIntro(null);
+    notificationPauseGuardRef.current = resetNotificationPauseGuard();
     setGuidedAbility(null);
     setLevelCompleteCelebration({
       completionId: event.completionId,
@@ -2221,21 +2636,32 @@ function SwampGhostApp() {
     setLevelCompleteData(null);
     setGuidedAbility(null);
 
+    const nextDifficulty = normalizeActiveDifficultyId(
+      selectedDifficultyRef.current ?? data.difficulty
+    );
     const decision = resolvePostLevelContinueAction(data.level, false);
     if (decision.action === 'start_next_level') {
-      // Stage 2 rule: clicking DEVAM on Levels 1–19 (including Level 10 Boss -> Level 11)
-      // automatically launches the next level on the same difficulty while strictly preserving missing lives.
+      // OYUNA BAŞLA? is strictly a Main Menu session-entry confirmation and never repeats between levels.
+      if (shouldShowStartConfirmBetweenLevels()) {
+        prepareArenaWithStartConfirm(nextDifficulty, decision.nextLevel);
+        return;
+      }
+
+      // Clicking DEVAM ET on Levels 1–19 (including Level 10 Boss -> Level 11)
+      // directly launches the next level (with its 1.75s preparation window) while applying any
+      // deferred Settings difficulty change and preserving lives.
       adminTestActiveRef.current = false;
+      setStartConfirmState(null);
       setWorldMapOpen(false);
       setWorldMapAdminPreview(false);
       setMap1CeremonyOpen(false);
-      setSelectedDifficulty(data.difficulty);
-      selectedDifficultyRef.current = data.difficulty;
-      setStoredDifficulty(data.difficulty);
+      setSelectedDifficulty(nextDifficulty);
+      selectedDifficultyRef.current = nextDifficulty;
+      setStoredDifficulty(nextDifficulty);
       const reachedRes = applyGameplayProgressionEvent(progressionRef.current, {
         type: 'level_started',
         level: decision.nextLevel,
-        difficulty: data.difficulty,
+        difficulty: nextDifficulty,
         isAdminTest: false,
       });
       if (reachedRes.changed) {
@@ -2243,14 +2669,14 @@ function SwampGhostApp() {
         setProgression(reachedRes.state);
         saveProgressionState(reachedRes.state);
       }
-      beginSignedRun(data.difficulty);
+      beginSignedRun(nextDifficulty);
       const preservedLives = resolveStartingLivesForLevel(
         activeLivesStoreRef.current,
-        data.difficulty,
+        nextDifficulty,
         permanentMaxLives,
         'continue_progression'
       );
-      canvasHandleRef.current?.startLevel(decision.nextLevel, data.difficulty, preservedLives);
+      canvasHandleRef.current?.startLevel(decision.nextLevel, nextDifficulty, preservedLives);
       return;
     }
 
@@ -2260,7 +2686,7 @@ function SwampGhostApp() {
     setMap1CeremonyOpen(false);
     setWorldMapZone(decision.zoneId);
     setWorldMapOpen(true);
-  }, [beginSignedRun, levelCompleteData, permanentMaxLives]);
+  }, [beginSignedRun, levelCompleteData, permanentMaxLives, prepareArenaWithStartConfirm]);
 
   const handleReturnToMapFromLevelComplete = useCallback(() => {
     const targetDiff = levelCompleteData?.difficulty ?? selectedDifficultyRef.current;
@@ -2291,6 +2717,8 @@ function SwampGhostApp() {
     levelCompleteDelayRef.current.cancelPending();
     setLevelCompleteCelebration(null);
     setActiveLevelGiftModal(null);
+    setActiveInGameGhostIntro(null);
+    notificationPauseGuardRef.current = resetNotificationPauseGuard();
     setGuidedAbility(null);
     adminTestActiveRef.current = false;
     setLevelCompleteData(null);
@@ -2312,6 +2740,8 @@ function SwampGhostApp() {
     levelCompleteDelayRef.current.cancelPending();
     setLevelCompleteCelebration(null);
     setActiveLevelGiftModal(null);
+    setActiveInGameGhostIntro(null);
+    notificationPauseGuardRef.current = resetNotificationPauseGuard();
     setGuidedAbility(null);
     adminTestActiveRef.current = false;
     if (pendingSummaryRef.current) {
@@ -2547,7 +2977,7 @@ function SwampGhostApp() {
 
   const handleOpenShop = useCallback(
     (
-      initialTab: ShopItemCategory | PremiumShopTabId = 'crystals',
+      initialTab: ShopItemCategory | PremiumShopTabId = 'special_offers',
       options?: { singleTabOnly?: boolean }
     ) => {
       const currentlyPlaying = hud.phase === 'playing';
@@ -2603,21 +3033,6 @@ function SwampGhostApp() {
           effectsEnabled: VISUAL_EFFECT_INTENSITY_META[patch.visualEffectIntensity].enabled,
         };
         saveVisualSettings(nextVisual);
-      }
-      return next;
-    });
-  }, []);
-
-  const handleToggleTutorialTips = useCallback(() => {
-    setSmartTutorial((prev) => {
-      const next: SmartTutorialState = {
-        ...prev,
-        tipsEnabled: !prev.tipsEnabled,
-      };
-      smartTutorialRef.current = next;
-      saveSmartTutorialState(next);
-      if (!next.tipsEnabled) {
-        setActiveSmartTutorial(null);
       }
       return next;
     });
@@ -2700,7 +3115,8 @@ function SwampGhostApp() {
       hud.isAdminTest ||
       levelCompleteData ||
       levelCompleteCelebration ||
-      activeLevelGiftModal
+      activeLevelGiftModal ||
+      activeInGameGhostIntro
     ) {
       return null;
     }
@@ -2716,8 +3132,37 @@ function SwampGhostApp() {
     levelCompleteData,
     levelCompleteCelebration,
     activeLevelGiftModal,
+    activeInGameGhostIntro,
     levelItemGifts,
   ]);
+
+  const acquireNotificationPause = useCallback(
+    (
+      lockId: NotificationPauseLockId,
+      phaseBefore: 'title' | 'playing' | 'paused' | 'gameover',
+      options?: { readonly alreadyPausedByTrigger?: boolean }
+    ) => {
+      const res = acquireNotificationPauseLock(
+        notificationPauseGuardRef.current,
+        lockId,
+        phaseBefore,
+        options
+      );
+      notificationPauseGuardRef.current = res.nextState;
+      if (res.action === 'pause') {
+        canvasHandleRef.current?.pause();
+      }
+    },
+    []
+  );
+
+  const releaseNotificationPause = useCallback((lockId: NotificationPauseLockId) => {
+    const res = releaseNotificationPauseLock(notificationPauseGuardRef.current, lockId);
+    notificationPauseGuardRef.current = res.nextState;
+    if (res.action === 'resume') {
+      canvasHandleRef.current?.resume();
+    }
+  }, []);
 
   // Invoked by SwampCanvas at exact 5.0s real gameplay (after 3.8s-5.0s temporary ghost surge)
   const handleItemIntroReady = useCallback(
@@ -2744,21 +3189,24 @@ function SwampGhostApp() {
       const giftConfirmedGranted =
         Boolean(res.gift) && res.nextGiftState.grantedLevels.includes(targetLevel);
       if (res.shouldShowIntro && res.gift && giftConfirmedGranted) {
+        acquireNotificationPause('item_gift', 'playing', { alreadyPausedByTrigger: true });
         setActiveLevelGiftModal(res.gift);
       } else {
         canvasHandleRef.current?.stopItemIntroSurge();
         canvasHandleRef.current?.resume();
       }
     },
-    [commitGoldWalletUpdate]
+    [commitGoldWalletUpdate, acquireNotificationPause]
   );
 
-  // Clear guided ability highlight and any pending item intro demo when leaving gameplay or changing levels
+  // Clear guided ability highlight and any pending item intro / ghost intro notice when leaving gameplay or changing levels
   useEffect(() => {
     if (hud.phase === 'title' || hud.phase === 'gameover') {
       canvasHandleRef.current?.cancelItemIntroDemo();
       setGuidedAbility(null);
       setActiveLevelGiftModal(null);
+      setActiveInGameGhostIntro(null);
+      notificationPauseGuardRef.current = resetNotificationPauseGuard();
       return;
     }
     setGuidedAbility((prev) => (prev && prev.level !== hud.level ? null : prev));
@@ -2775,8 +3223,8 @@ function SwampGhostApp() {
     setGuidedAbility(gift);
     // CRITICAL: Keep staged demo ghosts (L2-L5) & 9 spread coins (L6) alive until the player taps the ability!
     canvasHandleRef.current?.commitItemIntroUse();
-    canvasHandleRef.current?.resume();
-  }, [activeLevelGiftModal]);
+    releaseNotificationPause('item_gift');
+  }, [activeLevelGiftModal, releaseNotificationPause]);
 
   const handleSkipLevelGift = useCallback(() => {
     const gift = activeLevelGiftModal;
@@ -2789,8 +3237,80 @@ function SwampGhostApp() {
     setGuidedAbility(null);
     // Skipping cancels demo staging while preserving the gifted item inside player's stock
     canvasHandleRef.current?.cancelItemIntroDemo();
-    canvasHandleRef.current?.resume();
-  }, [activeLevelGiftModal]);
+    releaseNotificationPause('item_gift');
+  }, [activeLevelGiftModal, releaseNotificationPause]);
+
+  // CASE B: When a new-ghost unlock level starts directly WITHOUT StartConfirmModal
+  // (e.g. Level 1 -> Level 2 direct progression), show a compact pause-safe in-game notice once.
+  useEffect(() => {
+    if (
+      hud.phase !== 'playing' ||
+      hud.isAdminTest ||
+      Boolean(startConfirmState) ||
+      Boolean(levelCompleteData) ||
+      Boolean(levelCompleteCelebration) ||
+      Boolean(activeLevelGiftModal) ||
+      Boolean(activeInGameGhostIntro) ||
+      worldMapOpen ||
+      shopOpen ||
+      progressionOpen ||
+      settingsOpen ||
+      dailyLoginOpen ||
+      leaderboardOpen ||
+      profileOpen ||
+      goldOptionsOpen ||
+      tutorialGuideOpen ||
+      parentalGate.open ||
+      adminPanelOpen
+    ) {
+      return;
+    }
+
+    const resolution = resolveGhostIntroDisplayChannel({
+      level: hud.level,
+      seenIds: seenLevelGhostIntrosRef.current,
+      startConfirmOpen: false,
+      isAdminTest: hud.isAdminTest,
+    });
+
+    if (resolution.channel === 'in_game_notice' && resolution.entry) {
+      acquireNotificationPause('ghost_intro', hud.phase);
+      setActiveInGameGhostIntro(resolution.entry);
+    }
+  }, [
+    hud.phase,
+    hud.level,
+    hud.isAdminTest,
+    seenLevelGhostIntros,
+    startConfirmState,
+    levelCompleteData,
+    levelCompleteCelebration,
+    activeLevelGiftModal,
+    activeInGameGhostIntro,
+    worldMapOpen,
+    shopOpen,
+    progressionOpen,
+    settingsOpen,
+    dailyLoginOpen,
+    leaderboardOpen,
+    profileOpen,
+    goldOptionsOpen,
+    tutorialGuideOpen,
+    parentalGate.open,
+    adminPanelOpen,
+    acquireNotificationPause,
+  ]);
+
+  const handleDismissInGameGhostIntro = useCallback(
+    (introId: string) => {
+      const updatedSeen = markLevelGhostIntroSeen(introId);
+      seenLevelGhostIntrosRef.current = updatedSeen;
+      setSeenLevelGhostIntros(updatedSeen);
+      setActiveInGameGhostIntro(null);
+      releaseNotificationPause('ghost_intro');
+    },
+    [releaseNotificationPause]
+  );
 
   const handleOpenDailyLogin = useCallback(() => {
     const currentlyPlaying = hud.phase === 'playing';
@@ -2857,9 +3377,15 @@ function SwampGhostApp() {
       wasPlayingBeforeGuideRef.current = false;
       wasPlayingBeforeAdminRef.current = false;
 
-      const freshWallet = createInitialGoldWallet(0);
+      const freshWallet = createInitialGoldWallet(0, 'normal');
       goldWalletRef.current = freshWallet;
       setGoldWallet(freshWallet);
+
+      const freshDragonIntro = createInitialDragonMapIntroState();
+      dragonMapIntroRef.current = freshDragonIntro;
+      setDragonMapIntroState(freshDragonIntro);
+      setDragonIntroModalOpen(false);
+      setWorldMapDragonDetailOpen(false);
 
       // Reset Bataklık Kristali wallet cleanly while preserving verified real-money Permanent +1 Can entitlements
       const freshCrystals = createInitialSwampCrystalWallet(trustedNowMsRef.current);
@@ -2890,6 +3416,17 @@ function SwampGhostApp() {
       setSmartTutorial(freshTutorial);
       setActiveSmartTutorial(null);
 
+      setStartConfirmState(null);
+      seenLevelGhostIntrosRef.current = [];
+      setSeenLevelGhostIntros([]);
+      setActiveInGameGhostIntro(null);
+      notificationPauseGuardRef.current = resetNotificationPauseGuard();
+      const freshOnboarding = createInitialOnboardingTutorialState();
+      onboardingTutorialRef.current = freshOnboarding;
+      setOnboardingTutorial(freshOnboarding);
+      initialTutorialInterruptedRef.current = false;
+      setTutorialResumeDismissed(false);
+
       const freshGifts = createInitialLevelItemGiftState();
       levelItemGiftsRef.current = freshGifts;
       setLevelItemGifts(freshGifts);
@@ -2907,8 +3444,8 @@ function SwampGhostApp() {
       profileRef.current = resetProfile;
       setProfile(resetProfile);
 
-      setTitleSelectedDifficulty(null);
-      titleSelectedDifficultyRef.current = null;
+      setTitleSelectedDifficulty('normal');
+      titleSelectedDifficultyRef.current = 'normal';
       setTitleSelectionWarning(null);
       setSelectedDifficulty('normal');
       selectedDifficultyRef.current = 'normal';
@@ -2916,6 +3453,7 @@ function SwampGhostApp() {
       setLevelCompleteData(null);
       setWorldMapOpen(false);
       setWorldMapZone('map1_swamp');
+      setWorldMapActiveZone('map1_swamp');
       setWorldMapAdminPreview(false);
       setMap1CeremonyOpen(false);
       setShopOpen(false);
@@ -3082,7 +3620,7 @@ function SwampGhostApp() {
           goldWalletRef.current,
           def.id,
           {
-            playerMaxLevel,
+            playerMaxLevel: activeDifficultyMaxLevel,
             unlockedDifficulties,
           },
           {
@@ -3107,7 +3645,7 @@ function SwampGhostApp() {
         paymentCurrency: 'crystal',
         requiredLevel: def.unlockLevel,
         requiredDifficulty: def.requiredDifficulty,
-        playerMaxLevel,
+        playerMaxLevel: activeDifficultyMaxLevel,
         unlockedDifficulties,
         permanentlyUnlocked,
       });
@@ -3122,7 +3660,7 @@ function SwampGhostApp() {
         amount: def.price,
         label: `Yardımcı Hayalet: ${def.name}`,
         itemId: def.id,
-        idempotencyKey: `catalog_helper_buy:${def.id}`,
+        idempotencyKey: `catalog_helper_buy:${selectedDifficultyRef.current}:${def.id}`,
         isAdminTest: adminTestActiveRef.current,
         timestampMs: trustedNowMsRef.current,
       });
@@ -3143,7 +3681,12 @@ function SwampGhostApp() {
       swampAudio.playCollectGold();
       return { ok: true, message: `${def.name} açıldı ve envanterine eklendi!` };
     },
-    [commitCrystalWalletUpdate, commitGoldWalletUpdate, playerMaxLevel, unlockedDifficulties]
+    [
+      activeDifficultyMaxLevel,
+      commitCrystalWalletUpdate,
+      commitGoldWalletUpdate,
+      unlockedDifficulties,
+    ]
   );
 
   // Manual 5-stage evolution upgrade for the 11 Gold/Crystal catalog helper ghosts
@@ -3196,7 +3739,7 @@ function SwampGhostApp() {
           paymentCurrency: 'gold',
           requiredLevel: lockRule.requiredLevel,
           requiredDifficulty: lockRule.requiredDifficulty,
-          playerMaxLevel,
+          playerMaxLevel: activeDifficultyMaxLevel,
           unlockedDifficulties,
         });
         if (!lockEval.allowed) {
@@ -3230,7 +3773,7 @@ function SwampGhostApp() {
         message: `${def.name} envanterine eklendi!`,
       };
     },
-    [commitGoldWalletUpdate, playerMaxLevel, unlockedDifficulties]
+    [activeDifficultyMaxLevel, commitGoldWalletUpdate, unlockedDifficulties]
   );
 
   const handlePurchaseShopChest = useCallback(
@@ -3249,7 +3792,7 @@ function SwampGhostApp() {
         chestType,
         1,
         {
-          playerMaxLevel,
+          playerMaxLevel: activeDifficultyMaxLevel,
           unlockedDifficulties,
           idempotencyKey: `shop_chest:${chestType}:1:${nowMs}`,
           isAdminTest: adminTestActiveRef.current,
@@ -3288,7 +3831,12 @@ function SwampGhostApp() {
         message: `${res.message} Hemen açabilirsin.`,
       };
     },
-    [commitCrystalWalletUpdate, commitGoldWalletUpdate, playerMaxLevel, unlockedDifficulties]
+    [
+      activeDifficultyMaxLevel,
+      commitCrystalWalletUpdate,
+      commitGoldWalletUpdate,
+      unlockedDifficulties,
+    ]
   );
 
   const handleClaimDailyFreeGift = useCallback((): DailyDealActionResult => {
@@ -3746,6 +4294,30 @@ function SwampGhostApp() {
     [commitGoldWalletUpdate]
   );
 
+  const handleClaimAllDailyQuests = useCallback(() => {
+    const res = claimAllCompletedDailyQuests(
+      progressionRef.current,
+      goldWalletRef.current,
+      selectedDifficultyRef.current,
+      { isAdminTest: adminTestActiveRef.current }
+    );
+    if (res.ok) {
+      progressionRef.current = res.nextState;
+      setProgression(res.nextState);
+      saveProgressionState(res.nextState);
+      commitGoldWalletUpdate(res.nextWallet);
+    }
+    const totalChestsAwarded =
+      res.chestsAwarded.normal + res.chestsAwarded.gold + res.chestsAwarded.special;
+    return {
+      ok: res.ok,
+      error: res.error,
+      claimedCount: res.claimedCount,
+      totalGoldAwarded: res.totalGoldAwarded,
+      totalChestsAwarded,
+    };
+  }, [commitGoldWalletUpdate]);
+
   const handleClaimAchievement = useCallback(
     (achievementId: string) => {
       const res = claimAchievementReward(
@@ -3781,6 +4353,211 @@ function SwampGhostApp() {
     },
     [commitCrystalWalletUpdate, commitGoldWalletUpdate, showCrystalEarnToast]
   );
+
+  const handleClaimAllAchievements = useCallback(() => {
+    const res = claimAllCompletedAchievements(
+      progressionRef.current,
+      goldWalletRef.current,
+      { isAdminTest: adminTestActiveRef.current }
+    );
+    if (res.ok) {
+      progressionRef.current = res.nextState;
+      setProgression(res.nextState);
+      saveProgressionState(res.nextState);
+      commitGoldWalletUpdate(res.nextWallet);
+
+      let totalCrystalBonus = 0;
+      let nextCrystalWallet = crystalWalletRef.current;
+      for (const claimedId of res.claimedIds) {
+        const crystalBonus = SPECIAL_ACHIEVEMENT_CRYSTAL_BONUS[claimedId] ?? 0;
+        if (crystalBonus > 0) {
+          const cr = creditCrystalsToWallet(nextCrystalWallet, {
+            amount: crystalBonus,
+            source: 'special_achievement',
+            label: `Özel Başarım Ödülü (+${crystalBonus} Kristal)`,
+            idempotencyKey: `special_ach_crystal:${claimedId}`,
+            isAdminTest: adminTestActiveRef.current,
+            timestampMs: trustedNowMsRef.current,
+          });
+          if (cr.ok) {
+            nextCrystalWallet = cr.wallet;
+            totalCrystalBonus += crystalBonus;
+          }
+        }
+      }
+      if (totalCrystalBonus > 0) {
+        commitCrystalWalletUpdate(nextCrystalWallet);
+        showCrystalEarnToast(totalCrystalBonus, 'Özel Başarım Bonusu');
+      }
+    }
+    const totalChestsAwarded =
+      res.chestsAwarded.normal + res.chestsAwarded.gold + res.chestsAwarded.special;
+    return {
+      ok: res.ok,
+      error: res.error,
+      claimedCount: res.claimedCount,
+      totalGoldAwarded: res.totalGoldAwarded,
+      totalChestsAwarded,
+    };
+  }, [commitCrystalWalletUpdate, commitGoldWalletUpdate, showCrystalEarnToast]);
+
+  // Interactive First-5-Levels Tutorial + Level 6 Completion Banner
+  useEffect(() => {
+    if (
+      hud.phase !== 'playing' ||
+      hud.isAdminTest ||
+      adminTestActiveRef.current ||
+      startConfirmState
+    ) {
+      return;
+    }
+    const curState = onboardingTutorialRef.current;
+    if (!curState.enabled || curState.skipped) return;
+    if (hud.level >= 1 && hud.level <= 5 && !curState.completedLevels.includes(hud.level)) {
+      if (
+        shouldAutoCompleteTutorialLevel(hud.level, {
+          level: hud.level,
+          levelCaught: hud.levelCaught,
+          streak: hud.streak,
+        })
+      ) {
+        const next = markTutorialLevelCompleted(curState, hud.level);
+        if (next !== curState) {
+          onboardingTutorialRef.current = next;
+          setOnboardingTutorial(next);
+          saveOnboardingTutorialState(next);
+        }
+      }
+    }
+  }, [hud.phase, hud.isAdminTest, hud.level, hud.levelCaught, hud.streak, startConfirmState]);
+
+  const activeOnboardingTutorialStep = useMemo(() => {
+    if (
+      hud.phase !== 'playing' ||
+      hud.isAdminTest ||
+      Boolean(startConfirmState) ||
+      Boolean(levelCompleteData) ||
+      Boolean(levelCompleteCelebration) ||
+      Boolean(activeLevelGiftModal) ||
+      Boolean(activeInGameGhostIntro) ||
+      worldMapOpen ||
+      shopOpen ||
+      progressionOpen ||
+      settingsOpen ||
+      dailyLoginOpen
+    ) {
+      return null;
+    }
+    return resolveActiveOnboardingTutorialStep(onboardingTutorial, {
+      level: hud.level,
+      levelCaught: hud.levelCaught,
+      streak: hud.streak,
+    });
+  }, [
+    hud.phase,
+    hud.isAdminTest,
+    hud.level,
+    hud.levelCaught,
+    hud.streak,
+    startConfirmState,
+    levelCompleteData,
+    levelCompleteCelebration,
+    activeLevelGiftModal,
+    activeInGameGhostIntro,
+    worldMapOpen,
+    shopOpen,
+    progressionOpen,
+    settingsOpen,
+    dailyLoginOpen,
+    onboardingTutorial,
+  ]);
+
+  const showTutorialResumePrompt = useMemo(() => {
+    if (
+      !initialTutorialInterruptedRef.current ||
+      tutorialResumeDismissed ||
+      !hasInterruptedOnboardingTutorial(onboardingTutorial)
+    ) {
+      return false;
+    }
+    return (
+      hud.phase === 'playing' &&
+      !hud.isAdminTest &&
+      !startConfirmState &&
+      !levelCompleteData &&
+      !levelCompleteCelebration &&
+      !activeLevelGiftModal &&
+      !activeInGameGhostIntro &&
+      !worldMapOpen &&
+      !shopOpen &&
+      !progressionOpen &&
+      !settingsOpen &&
+      !dailyLoginOpen
+    );
+  }, [
+    tutorialResumeDismissed,
+    onboardingTutorial,
+    hud.phase,
+    hud.isAdminTest,
+    startConfirmState,
+    levelCompleteData,
+    levelCompleteCelebration,
+    activeLevelGiftModal,
+    activeInGameGhostIntro,
+    worldMapOpen,
+    shopOpen,
+    progressionOpen,
+    settingsOpen,
+    dailyLoginOpen,
+  ]);
+
+  // Persist tutorial started marker once a level 1-5 tutorial card is shown
+  useEffect(() => {
+    if (
+      !activeOnboardingTutorialStep ||
+      activeOnboardingTutorialStep.isCompletionBanner ||
+      showTutorialResumePrompt
+    ) {
+      return;
+    }
+    const cur = onboardingTutorialRef.current;
+    const next = markTutorialStarted(cur, activeOnboardingTutorialStep.level);
+    if (next !== cur) {
+      onboardingTutorialRef.current = next;
+      setOnboardingTutorial(next);
+      saveOnboardingTutorialState(next);
+    }
+  }, [activeOnboardingTutorialStep, showTutorialResumePrompt]);
+
+  const handleResumeOnboardingTutorial = useCallback(() => {
+    initialTutorialInterruptedRef.current = false;
+    setTutorialResumeDismissed(true);
+  }, []);
+
+  const handleAcknowledgeOnboardingStep = useCallback(() => {
+    const step = activeOnboardingTutorialStep;
+    if (!step) return;
+    const next = step.isCompletionBanner
+      ? dismissLevel6CompletionBanner(onboardingTutorialRef.current)
+      : markTutorialLevelCompleted(onboardingTutorialRef.current, step.level);
+    onboardingTutorialRef.current = next;
+    setOnboardingTutorial(next);
+    saveOnboardingTutorialState(next);
+  }, [activeOnboardingTutorialStep]);
+
+  const handleSkipOnboardingTutorial = useCallback(() => {
+    const next = skipOnboardingTutorial(onboardingTutorialRef.current);
+    onboardingTutorialRef.current = next;
+    setOnboardingTutorial(next);
+    saveOnboardingTutorialState(next);
+    initialTutorialInterruptedRef.current = false;
+    setTutorialResumeDismissed(true);
+  }, []);
+
+  const activeStartConfirmGhostIntro = useMemo(() => {
+    if (!startConfirmState) return null;
+    return getPendingLevelGhostIntro(startConfirmState.level, seenLevelGhostIntros);
+  }, [startConfirmState, seenLevelGhostIntros]);
 
   const handleClaimMilestone = useCallback(
     (difficulty: DifficultyId, level: MilestoneLevel) => {
@@ -4171,9 +4948,11 @@ function SwampGhostApp() {
         parentalGate.open ||
         adminPanelOpen ||
         worldMapOpen ||
+        Boolean(startConfirmState) ||
         Boolean(levelCompleteData) ||
         Boolean(levelCompleteCelebration) ||
-        Boolean(activeLevelGiftModal)
+        Boolean(activeLevelGiftModal) ||
+        Boolean(activeInGameGhostIntro)
       ) {
         return;
       }
@@ -4238,11 +5017,13 @@ function SwampGhostApp() {
     parentalGate.open,
     adminPanelOpen,
     worldMapOpen,
+    startConfirmState,
     introPlaying,
     activeDifficultyIntro,
     levelCompleteData,
     levelCompleteCelebration,
     activeLevelGiftModal,
+    activeInGameGhostIntro,
     handleOpenAdminPanel,
     handleCloseAdminPanel,
     handlePause,
@@ -4295,7 +5076,7 @@ function SwampGhostApp() {
   }
 
   return (
-    <main className="relative w-screen h-dvh overflow-hidden bg-[var(--color-background)]">
+    <main className="relative w-screen h-dvh overflow-hidden bg-black">
       <SwampCanvas
         ref={canvasHandleRef}
         initialBestScore={initialBestScore}
@@ -4365,6 +5146,8 @@ function SwampGhostApp() {
         levelCompleteOpen={Boolean(levelCompleteData)}
         levelCompleteCelebrating={Boolean(levelCompleteCelebration)}
         levelGiftModalOpen={Boolean(activeLevelGiftModal)}
+        ghostIntroNoticeOpen={Boolean(activeInGameGhostIntro)}
+        startConfirmOpen={Boolean(startConfirmState)}
         canAccessAdmin={canAccessAdmin}
         abilityCharges={goldWallet.abilityCharges}
         abilityNotice={abilityNotice}
@@ -4405,7 +5188,7 @@ function SwampGhostApp() {
             { initialSection: 'crystal' }
           )
         }
-        onOpenShop={() => handleOpenShop('crystals', { singleTabOnly: false })}
+        onOpenShop={() => handleOpenShop('special_offers', { singleTabOnly: false })}
         onOpenDeals={() => handleOpenShop('daily_deals', { singleTabOnly: true })}
         onOpenProgression={() => handleOpenProgression('collection', { singleSectionMode: null })}
         onOpenQuests={() => handleOpenProgression('quests', { singleSectionMode: 'quests' })}
@@ -4466,9 +5249,40 @@ function SwampGhostApp() {
           onSkip={handleSkipLevelGift}
         />
       )}
+      {activeInGameGhostIntro &&
+        !startConfirmState &&
+        !levelCompleteCelebration &&
+        !levelCompleteData &&
+        !activeLevelGiftModal && (
+          <InGameGhostIntroNotice
+            entry={activeInGameGhostIntro}
+            onDismiss={handleDismissInGameGhostIntro}
+          />
+        )}
+      <InteractiveTutorialOverlay
+        step={activeOnboardingTutorialStep}
+        resumePromptVisible={showTutorialResumePrompt}
+        onResumeTutorial={handleResumeOnboardingTutorial}
+        onAcknowledgeStep={handleAcknowledgeOnboardingStep}
+        onSkipTutorial={handleSkipOnboardingTutorial}
+      />
+      {startConfirmState && (
+        <StartConfirmModal
+          open={true}
+          level={startConfirmState.level}
+          difficulty={startConfirmState.difficulty}
+          ghostIntro={activeStartConfirmGhostIntro}
+          onContinue={handleConfirmStartContinue}
+          onReturnHome={handleConfirmStartReturnHome}
+          onOpenMap={handleConfirmStartOpenMap}
+          onSkipGhostIntro={handleSkipStartConfirmGhostIntro}
+          onClose={handleConfirmStartReturnHome}
+        />
+      )}
       {levelCompleteData && (
         <LevelCompleteModal
           data={levelCompleteData}
+          abilityCharges={goldWallet.abilityCharges}
           onReplay={handleReplayCompletedLevel}
           onContinue={handleContinueAfterLevelComplete}
           onReturnToMap={handleReturnToMapFromLevelComplete}
@@ -4494,7 +5308,19 @@ function SwampGhostApp() {
           isPhoenixOwned={phoenixOwned}
           phoenixDisplayPrice={phoenixStoreProduct.displayPrice}
           onOpenPhoenixOffer={handleOpenPhoenixOffer}
-          onBackToTitle={handleCloseWorldMap}
+          isDragonOwned={dragonOwned}
+          dragonEvolutionLevel={dragonEvolutionLevel || 1}
+          dragonDisplayPrice={dragonStoreCatalog.starterPack.displayPrice}
+          onOpenDragonInfo={() => {
+            setDragonIntroModalOpen(false);
+            setWorldMapDragonDetailOpen(true);
+          }}
+          onActiveZoneChange={setWorldMapActiveZone}
+          onBackToTitle={() => {
+            setDragonIntroModalOpen(false);
+            setWorldMapDragonDetailOpen(false);
+            handleCloseWorldMap();
+          }}
         />
       )}
       <PhoenixOfferModal
@@ -4519,6 +5345,41 @@ function SwampGhostApp() {
           });
         }}
         isPhoenixEquipped={goldWallet.equippedHelperId === PHOENIX_HELPER_ID}
+      />
+      <DragonOfferModal
+        open={dragonIntroModalOpen}
+        displayPrice={dragonStoreCatalog.starterPack.displayPrice}
+        mapZoneTitle={getMapZoneById(worldMapActiveZone).title}
+        onOpenDragonDetails={() => {
+          setDragonIntroModalOpen(false);
+          setWorldMapDragonDetailOpen(true);
+        }}
+        onClose={() => setDragonIntroModalOpen(false)}
+      />
+      <HelperEvolutionDetailModal
+        open={worldMapDragonDetailOpen}
+        helperId={DRAGON_HELPER_ID}
+        owned={dragonOwned}
+        equipped={goldWallet.equippedHelperId === DRAGON_HELPER_ID}
+        currentLevel={dragonOwned ? dragonEvolutionLevel || 1 : 0}
+        goldBalance={goldWallet.balance}
+        crystalBalance={crystalWallet.balance}
+        purchaseLock={null}
+        dragonCatalog={dragonStoreCatalog}
+        billingBusyProductId={billingBusyProductId}
+        onToggleEquipHelper={(helperId) => {
+          handleShopToggleEquip(helperId);
+        }}
+        onBuyDragonStarter={() => {
+          void handlePurchaseDragonStarterPack();
+        }}
+        onBuyDragonSingleUpgrade={(offer) => {
+          void handlePurchaseDragonSingleUpgrade(offer);
+        }}
+        onBuyDragonFullEvolution={(offer) => {
+          void handlePurchaseDragonFullEvolution(offer);
+        }}
+        onClose={() => setWorldMapDragonDetailOpen(false)}
       />
       <GhostShopModal
         open={shopOpen}
@@ -4547,7 +5408,7 @@ function SwampGhostApp() {
         phoenixQuotaRemainingSec={getPhoenixQuotaRemainingSeconds(phoenixDailyQuota)}
         phoenixQuotaExhausted={isPhoenixQuotaExhausted(phoenixDailyQuota)}
         dragonStoreCatalog={dragonStoreCatalog}
-        playerMaxLevel={playerMaxLevel}
+        playerMaxLevel={activeDifficultyMaxLevel}
         unlockedDifficulties={unlockedDifficulties}
         helperEnabled={helperEnabled}
         onOpenPhoenixOffer={handleOpenPhoenixOffer}
@@ -4592,7 +5453,9 @@ function SwampGhostApp() {
         isAdminTest={adminTestActiveRef.current}
         crystalWallet={crystalWallet}
         onClaimDailyQuest={handleClaimDailyQuest}
+        onClaimAllDailyQuests={handleClaimAllDailyQuests}
         onClaimAchievement={handleClaimAchievement}
+        onClaimAllAchievements={handleClaimAllAchievements}
         onClaimMilestone={handleClaimMilestone}
         onOpenChest={handleOpenChest}
         onOpenAllChests={handleOpenAllChests}
@@ -4630,11 +5493,15 @@ function SwampGhostApp() {
       <SettingsModal
         open={settingsOpen}
         settings={playerSettings}
-        tutorialTipsEnabled={smartTutorial.tipsEnabled}
+        selectedDifficulty={selectedDifficulty}
+        inActiveLevel={hud.phase === 'playing' || hud.phase === 'paused'}
+        onSelectDifficulty={handleSelectDifficulty}
+        isSignedIn={Boolean(authUser)}
+        accountDisplayName={authUser?.displayName || profile.username}
+        accountEmail={authUser?.email ?? null}
+        onGoogleSignIn={handleSignIn}
         onUpdateSettings={handleUpdatePlayerSettings}
-        onToggleTutorialTips={handleToggleTutorialTips}
         onTestSfx={handleTestSfx}
-        onOpenTutorialGuide={handleOpenTutorialGuide}
         onResetGame={handleResetGame}
         onClose={handleCloseSettings}
       />

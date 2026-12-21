@@ -460,21 +460,69 @@ function drawInWorldBossHealthBar(
   ctx.restore();
 }
 
+export interface MultiHitBadgePlacement {
+  readonly cx: number;
+  readonly cy: number;
+  readonly radius: number;
+  readonly label: string;
+  readonly side: 'right' | 'left';
+}
+
 /**
- * Draws compact, clean flat-matte hit pips (2 segments for Uzun Hayalet, 3 segments for Şişman Hayalet)
- * directly above multi-hit regular ghosts strictly within the 5-color palette:
- *   #31364C frame, #5A4E4E depleted pips, #F4DBC5 remaining pips (#CED0DC brief hit flash).
+ * Pure placement calculator for the compact gold-framed remaining-tap badge beside
+ * multi-hit regular ghosts. Always positions the badge outside the ghost's horizontal
+ * silhouette (right by default, flipping left near the right viewport edge) so it
+ * never covers the ghost's face or body.
+ */
+export function computeMultiHitBadgePlacement(params: {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly hp: number;
+  readonly viewportWidth: number;
+  readonly viewportHeight: number;
+  readonly recoilJoltX?: number;
+}): MultiHitBadgePlacement {
+  const isMobile = params.viewportWidth < 560;
+  const radius = isMobile ? 12.5 : 14;
+  const marginX = 8;
+  const minTopY = isMobile ? 96 : 112;
+  const maxBottomY = Math.max(minTopY + radius * 2, params.viewportHeight - 96);
+  const offsetGap = Math.max(6, radius * 0.55);
+  const jolt = params.recoilJoltX ?? 0;
+
+  const rightCx = params.maxX + offsetGap + radius * 0.55 + jolt;
+  const fitsRight = rightCx + radius <= params.viewportWidth - marginX;
+  const leftCx = params.minX - offsetGap - radius * 0.55 + jolt;
+  const side: 'right' | 'left' = fitsRight ? 'right' : 'left';
+  const rawCx = side === 'right' ? rightCx : leftCx;
+  const cx = Math.max(marginX + radius, Math.min(params.viewportWidth - marginX - radius, rawCx));
+
+  const bodyHeight = Math.max(24, params.maxY - params.minY);
+  const rawCy = params.minY + bodyHeight * 0.22;
+  const cy = Math.max(minTopY + radius, Math.min(maxBottomY - radius, rawCy));
+
+  return {
+    cx,
+    cy,
+    radius,
+    label: String(Math.max(1, Math.floor(params.hp))),
+    side,
+  };
+}
+
+/**
+ * Renders a compact gold-framed numeric badge beside multi-hit regular ghosts showing
+ * ONLY the remaining successful tap count (`ghost.hp`). Disappears immediately when caught.
  */
 function drawMultiHitGhostPips(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   nowSeconds: number,
-  c: PaletteColors
+  _c: PaletteColors
 ): void {
   if (state.phase !== 'playing') return;
-
-  const isMobile = state.width < 560;
-  const minTopY = isMobile ? 96 : 112;
 
   for (let i = 0; i < state.ghosts.length; i++) {
     const ghost = state.ghosts[i];
@@ -483,9 +531,10 @@ function drawMultiHitGhostPips(
       ghost.ambient ||
       ghost.caught ||
       ghost.maxHp <= 1 ||
+      ghost.hp <= 0 ||
       ghost.lifecycle === 'bubbling' ||
       ghost.lifecycle === 'dying' ||
-      ghost.emergeProgress < 0.32
+      ghost.emergeProgress < 0.28
     ) {
       continue;
     }
@@ -495,65 +544,96 @@ function drawMultiHitGhostPips(
     const surface = state.poolSurfaces.find((ps) => ps.spawnId === ghost.spawnId);
     const evalData = evaluateMorphContour(ghost, spawn, surface, nowSeconds, state.swampMesh);
 
-    let topY = evalData.baseY - evalData.fullH;
-    let apexX = evalData.baseX;
+    let minX = evalData.baseX - evalData.halfW;
+    let maxX = evalData.baseX + evalData.halfW;
+    let minY = evalData.baseY - evalData.fullH;
+    let maxY = evalData.baseY;
     for (let k = 0; k < evalData.contour.length; k++) {
-      if (evalData.contour[k].y < topY) {
-        topY = evalData.contour[k].y;
-        apexX = evalData.contour[k].x;
-      }
+      const pt = evalData.contour[k];
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
     }
-
-    const pipCount = ghost.maxHp;
-    const pipW = pipCount >= 4 ? (isMobile ? 10 : 12) : isMobile ? 12 : 14;
-    const pipH = isMobile ? 6 : 7;
-    const gap = 3;
-    const padX = 5;
-    const padY = 4;
-    const totalW = padX * 2 + pipCount * pipW + (pipCount - 1) * gap;
-    const totalH = padY * 2 + pipH;
 
     const recoilJoltX =
       ghost.hitRecoilTimer > 0
         ? Math.sin(ghost.hitRecoilTimer * 82) * 3.0 * (ghost.hitRecoilTimer / 0.22)
         : 0;
-    const anchorX = evalData.baseX * 0.22 + apexX * 0.78;
-    const panelX = Math.max(
-      10,
-      Math.min(state.width - totalW - 10, anchorX - totalW * 0.5 + recoilJoltX)
-    );
-    const panelY = Math.max(minTopY, topY - totalH - 12);
+
+    const badge = computeMultiHitBadgePlacement({
+      minX,
+      maxX,
+      minY,
+      maxY,
+      hp: ghost.hp,
+      viewportWidth: state.width,
+      viewportHeight: state.height,
+      recoilJoltX,
+    });
+
     const isFlashing = ghost.hitRecoilTimer > 0.04;
+    const pulseScale = isFlashing ? 1.14 : 1.0;
     const fadeAlpha =
       ghost.lifecycle === 'sinking'
-        ? clamp01(ghost.emergeProgress * 1.4)
-        : clamp01((ghost.emergeProgress - 0.32) / 0.35);
+        ? clamp01(ghost.emergeProgress * 1.45)
+        : clamp01((ghost.emergeProgress - 0.28) / 0.3);
 
     ctx.save();
     ctx.globalAlpha = fadeAlpha;
+    ctx.translate(badge.cx, badge.cy);
+    ctx.scale(pulseScale, pulseScale);
 
-    const isSpecialRare = ghost.encounterCategory === 'rare_special';
-    drawRoundedRectPath(ctx, panelX, panelY, totalW, totalH, 6);
-    ctx.fillStyle = c.dark;
+    const r = badge.radius;
+
+    // Soft grounding drop shadow
+    ctx.beginPath();
+    ctx.arc(0, 1.8, r + 1.2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(12, 6, 24, 0.58)';
     ctx.fill();
-    ctx.strokeStyle = isFlashing ? c.light : isSpecialRare ? '#FACC15' : c.cream;
-    ctx.lineWidth = isFlashing ? 1.8 : isSpecialRare ? 1.7 : 1.3;
+
+    // Outer metallic gold ring
+    const goldGrad = ctx.createLinearGradient(0, -r, 0, r);
+    goldGrad.addColorStop(0, '#FFF6BE');
+    goldGrad.addColorStop(0.45, '#F5B82E');
+    goldGrad.addColorStop(1, '#9E5E0B');
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = goldGrad;
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#2B1306';
     ctx.stroke();
 
-    for (let p = 0; p < pipCount; p++) {
-      const px = panelX + padX + p * (pipW + gap);
-      const py = panelY + padY;
-      drawRoundedRectPath(ctx, px, py, pipW, pipH, 3);
-      ctx.fillStyle =
-        p < ghost.hp
-          ? isFlashing
-            ? c.light
-            : isSpecialRare
-            ? '#FACC15'
-            : c.cream
-          : c.background;
-      ctx.fill();
+    // Inner dark royal purple medallion (flashes warm gold-violet briefly on hit)
+    const innerR = r - 2.6;
+    const innerGrad = ctx.createRadialGradient(0, -innerR * 0.35, 1, 0, 0, innerR);
+    if (isFlashing) {
+      innerGrad.addColorStop(0, '#8B5CF6');
+      innerGrad.addColorStop(1, '#3B1668');
+    } else {
+      innerGrad.addColorStop(0, '#442074');
+      innerGrad.addColorStop(1, '#1B0D33');
     }
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR, 0, Math.PI * 2);
+    ctx.fillStyle = innerGrad;
+    ctx.fill();
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = 'rgba(255, 242, 184, 0.52)';
+    ctx.stroke();
+
+    // Crisp centered remaining tap count ONLY (zero extra words)
+    const fontSize = Math.round(r * 1.18);
+    ctx.font = `900 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#1E0A04';
+    ctx.lineJoin = 'round';
+    ctx.strokeText(badge.label, 0, 0.8);
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#FFF4C2';
+    ctx.fillText(badge.label, 0, 0.8);
 
     ctx.restore();
   }

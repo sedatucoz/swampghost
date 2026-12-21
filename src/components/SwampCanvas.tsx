@@ -14,6 +14,7 @@ import {
   advanceAdminBossToLowerBoundary,
   cancelItemIntroDemo,
   commitItemIntroUse,
+  confirmArenaStart,
   createDefaultSeenGhostIntros,
   createInitialState,
   dismissNewGhostUnlock,
@@ -23,6 +24,7 @@ import {
   getHudSnapshot,
   handlePointerTap,
   isGhostTappable,
+  LEVEL_PREPARATION_DURATION_SEC,
   pauseGame,
   resizeWorld,
   resumeGame,
@@ -158,6 +160,8 @@ export interface LevelCompletedEvent {
 export interface SwampCanvasHandle {
   start: (difficulty?: DifficultyId) => void;
   startLevel: (level: number, difficulty?: DifficultyId, initialLives?: number) => void;
+  prepareLevelForStartConfirm: (level: number, difficulty?: DifficultyId, initialLives?: number) => void;
+  confirmArenaStart: () => boolean;
   restart: (difficulty?: DifficultyId) => void;
   startAdminLevel: (level: number, difficulty?: DifficultyId) => void;
   spawnAdminRegularGhost: (kind: GhostKind, options?: AdminGhostSpawnOptions) => boolean;
@@ -493,7 +497,9 @@ export function SwampCanvas({
         swampAudio.unlock();
         setDefeatedBosses(st, loadDefeatedBossesForDifficulty(resolvedDiff, undefined, resolvedDiff));
         setSeenGhostIntros(st, readPersistedSeenGhostIntros());
-        startGame(st, Math.random, 1, resolvedDiff, false);
+        startGame(st, Math.random, 1, resolvedDiff, false, undefined, {
+          preparationDurationSec: LEVEL_PREPARATION_DURATION_SEC,
+        });
         swampAudio.playStart();
         document.body.dataset.state = st.phase;
         bgCanvasRef.current?.focus();
@@ -508,11 +514,40 @@ export function SwampCanvas({
         swampAudio.unlock();
         setDefeatedBosses(st, loadDefeatedBossesForDifficulty(resolvedDiff, undefined, resolvedDiff));
         setSeenGhostIntros(st, readPersistedSeenGhostIntros());
-        startGame(st, Math.random, safeLevel, resolvedDiff, false, initialLives);
+        startGame(st, Math.random, safeLevel, resolvedDiff, false, initialLives, {
+          preparationDurationSec: LEVEL_PREPARATION_DURATION_SEC,
+        });
         swampAudio.playStart();
         document.body.dataset.state = st.phase;
         bgCanvasRef.current?.focus();
         syncHudRef.current();
+      },
+      prepareLevelForStartConfirm(level: number, difficulty?: DifficultyId, initialLives?: number) {
+        const st = stateRef.current;
+        if (!st) return;
+        const resolvedDiff = resolveDifficultyId(difficulty ?? st.difficulty);
+        const safeLevel = Math.min(MAX_PLAYABLE_RELEASE_LEVEL, Math.max(1, Math.floor(level)));
+        lastTriggeredItemIntroKeyRef.current = '';
+        setDefeatedBosses(st, loadDefeatedBossesForDifficulty(resolvedDiff, undefined, resolvedDiff));
+        setSeenGhostIntros(st, readPersistedSeenGhostIntros());
+        startGame(st, Math.random, safeLevel, resolvedDiff, false, initialLives, {
+          startPausedAwaitingConfirm: true,
+        });
+        document.body.dataset.state = 'start_confirm';
+        syncHudRef.current();
+      },
+      confirmArenaStart(): boolean {
+        const st = stateRef.current;
+        if (!st) return false;
+        swampAudio.unlock();
+        const ok = confirmArenaStart(st, Math.random, LEVEL_PREPARATION_DURATION_SEC);
+        if (ok) {
+          swampAudio.playStart();
+          document.body.dataset.state = st.phase;
+          bgCanvasRef.current?.focus();
+          syncHudRef.current();
+        }
+        return ok;
       },
       restart(difficulty?: DifficultyId) {
         const st = stateRef.current;
@@ -522,7 +557,9 @@ export function SwampCanvas({
         swampAudio.unlock();
         setDefeatedBosses(st, loadDefeatedBossesForDifficulty(resolvedDiff, undefined, resolvedDiff));
         setSeenGhostIntros(st, readPersistedSeenGhostIntros());
-        startGame(st, Math.random, 1, resolvedDiff, false);
+        startGame(st, Math.random, 1, resolvedDiff, false, undefined, {
+          preparationDurationSec: LEVEL_PREPARATION_DURATION_SEC,
+        });
         swampAudio.playStart();
         document.body.dataset.state = st.phase;
         bgCanvasRef.current?.focus();
@@ -2316,32 +2353,63 @@ export function SwampCanvas({
             });
           }
         }
-        if (result.leveledUpTo) {
-          swampAudio.playLevelUp();
-          const stats = gameState.lastCompletedLevelStats;
-          const completedLvl = stats?.level ?? Math.max(1, result.leveledUpTo - 1);
-          onLevelCompletedRef.current?.({
-            completionId:
-              stats?.completionId ??
-              `${gameState.runCounter}:L${completedLvl}:${gameState.levelCompletionSeq}`,
-            difficulty: stats?.difficulty ?? gameState.difficulty,
-            completedLevel: completedLvl,
-            score: stats?.score ?? gameState.levelScore,
-            coins: stats?.coins ?? gameState.levelEarnedCoins,
-            xp: stats?.xp ?? gameState.levelEarnedXp,
-            escapedCount: stats?.escapedCount ?? gameState.levelEscapedCount,
-            escapeLimit: stats?.escapeLimit ?? getMaxEscapedGhosts(gameState.difficulty),
-            livesRemaining: stats?.livesRemaining ?? gameState.lives,
-            isBoss: false,
-            rewardPoints: 0,
-            isAdminTest: gameState.isAdminTest,
-          });
-        }
         if (!gameState.isAdminTest) {
           onBestScoreChangeRef.current(gameState.bestScore);
         }
       } else {
         swampAudio.playWaterMiss();
+      }
+
+      // Unified level-completion dispatch across ALL tap outcomes (regular catch, multi-tap partial hit + helper_machinist catch, etc.)
+      if (result.leveledUpTo) {
+        swampAudio.playLevelUp();
+        const stats = gameState.lastCompletedLevelStats;
+        const completedLvl = stats?.level ?? Math.max(1, result.leveledUpTo - 1);
+        onLevelCompletedRef.current?.({
+          completionId:
+            stats?.completionId ??
+            `I${gameState.engineInstanceId ?? 0}:R${gameState.runCounter}:L${completedLvl}:${gameState.levelCompletionSeq}`,
+          difficulty: stats?.difficulty ?? gameState.difficulty,
+          completedLevel: completedLvl,
+          score: stats?.score ?? gameState.levelScore,
+          coins: stats?.coins ?? gameState.levelEarnedCoins,
+          xp: stats?.xp ?? gameState.levelEarnedXp,
+          escapedCount: stats?.escapedCount ?? gameState.levelEscapedCount,
+          escapeLimit: stats?.escapeLimit ?? getMaxEscapedGhosts(gameState.difficulty),
+          livesRemaining: stats?.livesRemaining ?? gameState.lives,
+          isBoss: false,
+          rewardPoints: 0,
+          isAdminTest: gameState.isAdminTest,
+        });
+      } else if (result.bossDefeated && !result.bossHit) {
+        // Boss defeated via helper_machinist bonus strike during a non-Boss tap
+        swampAudio.playBossDefeat();
+        if (!gameState.isAdminTest) {
+          onBestScoreChangeRef.current(gameState.bestScore);
+          saveDefeatedBossesForDifficulty(
+            gameState.difficulty,
+            gameState.defeatedBosses,
+            undefined,
+            gameState.difficulty
+          );
+        }
+        const stats = gameState.lastCompletedLevelStats;
+        if (stats) {
+          onLevelCompletedRef.current?.({
+            completionId: stats.completionId,
+            difficulty: stats.difficulty,
+            completedLevel: stats.level,
+            score: stats.score,
+            coins: stats.coins,
+            xp: stats.xp,
+            escapedCount: stats.escapedCount,
+            escapeLimit: stats.escapeLimit,
+            livesRemaining: stats.livesRemaining,
+            isBoss: true,
+            rewardPoints: stats.rewardPoints,
+            isAdminTest: gameState.isAdminTest,
+          });
+        }
       }
 
       syncHud(false);
@@ -2618,7 +2686,7 @@ export function SwampCanvas({
             onLevelCompletedRef.current?.({
               completionId:
                 stats?.completionId ??
-                `${gameState.runCounter}:L${prevLevel}:${gameState.levelCompletionSeq}`,
+                `I${gameState.engineInstanceId ?? 0}:R${gameState.runCounter}:L${prevLevel}:${gameState.levelCompletionSeq}`,
               difficulty: stats?.difficulty ?? gameState.difficulty,
               completedLevel: stats?.level ?? prevLevel,
               score: stats?.score ?? gameState.levelScore,

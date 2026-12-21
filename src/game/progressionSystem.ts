@@ -2362,6 +2362,168 @@ export function claimAchievementReward(
   };
 }
 
+export interface BulkClaimRewardOutcome {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly claimedCount: number;
+  readonly claimedIds: readonly string[];
+  readonly totalGoldAwarded: number;
+  readonly chestsAwarded: Readonly<Record<TreasureChestType, number>>;
+  readonly nextState: ProgressionState;
+  readonly nextWallet: GoldWalletState;
+}
+
+/**
+ * Claims ONLY currently completed & unclaimed daily quests in one atomic batch.
+ * Takes a snapshot of eligible IDs upfront so freshly rotated replacement quests
+ * (starting at 0 progress) are never claimed or touched.
+ */
+export function claimAllCompletedDailyQuests(
+  state: ProgressionState,
+  wallet: GoldWalletState,
+  difficulty: DifficultyId,
+  options?: { readonly isAdminTest?: boolean; readonly timestampMs?: number }
+): BulkClaimRewardOutcome {
+  const emptyChests: Record<TreasureChestType, number> = { normal: 0, gold: 0, special: 0 };
+  if (options?.isAdminTest) {
+    return {
+      ok: false,
+      error: 'Admin test modunda günlük görev ödülü alınamaz.',
+      claimedCount: 0,
+      claimedIds: [],
+      totalGoldAwarded: 0,
+      chestsAwarded: emptyChests,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const eligibleIds = getDailyQuestsView(state, difficulty)
+    .filter((q) => q.completed && !q.claimed)
+    .map((q) => q.id);
+
+  if (eligibleIds.length === 0) {
+    return {
+      ok: false,
+      error: 'Alınacak tamamlanmış görev ödülü bulunmuyor.',
+      claimedCount: 0,
+      claimedIds: [],
+      totalGoldAwarded: 0,
+      chestsAwarded: emptyChests,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const baseTs = options?.timestampMs ?? Date.now();
+  let curState = state;
+  let curWallet = wallet;
+  const claimedIds: string[] = [];
+  let totalGoldAwarded = 0;
+  const chestsAwarded: Record<TreasureChestType, number> = { normal: 0, gold: 0, special: 0 };
+
+  for (let i = 0; i < eligibleIds.length; i++) {
+    const res = claimDailyQuestReward(curState, curWallet, eligibleIds[i], difficulty, {
+      isAdminTest: false,
+      timestampMs: baseTs + i,
+    });
+    if (!res.ok) continue;
+    curState = res.nextState;
+    curWallet = res.nextWallet;
+    claimedIds.push(eligibleIds[i]);
+    totalGoldAwarded += res.goldAwarded;
+    if (res.chestAwarded) {
+      chestsAwarded[res.chestAwarded] += 1;
+    }
+  }
+
+  return {
+    ok: claimedIds.length > 0,
+    error: claimedIds.length > 0 ? undefined : 'Alınacak tamamlanmış görev ödülü bulunmuyor.',
+    claimedCount: claimedIds.length,
+    claimedIds,
+    totalGoldAwarded,
+    chestsAwarded,
+    nextState: curState,
+    nextWallet: curWallet,
+  };
+}
+
+/**
+ * Claims ONLY currently completed & unclaimed achievements in one atomic batch.
+ * Takes a snapshot of eligible IDs upfront so newly tiered replacement achievements
+ * (starting at 0 progress) are never claimed or touched.
+ */
+export function claimAllCompletedAchievements(
+  state: ProgressionState,
+  wallet: GoldWalletState,
+  options?: { readonly isAdminTest?: boolean; readonly timestampMs?: number }
+): BulkClaimRewardOutcome {
+  const emptyChests: Record<TreasureChestType, number> = { normal: 0, gold: 0, special: 0 };
+  if (options?.isAdminTest) {
+    return {
+      ok: false,
+      error: 'Admin test modunda başarım ödülü alınamaz.',
+      claimedCount: 0,
+      claimedIds: [],
+      totalGoldAwarded: 0,
+      chestsAwarded: emptyChests,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const eligibleIds = getAchievementsView(state)
+    .filter((a) => a.completed && !a.claimed)
+    .map((a) => a.id);
+
+  if (eligibleIds.length === 0) {
+    return {
+      ok: false,
+      error: 'Alınacak tamamlanmış başarım ödülü bulunmuyor.',
+      claimedCount: 0,
+      claimedIds: [],
+      totalGoldAwarded: 0,
+      chestsAwarded: emptyChests,
+      nextState: state,
+      nextWallet: wallet,
+    };
+  }
+
+  const baseTs = options?.timestampMs ?? Date.now();
+  let curState = state;
+  let curWallet = wallet;
+  const claimedIds: string[] = [];
+  let totalGoldAwarded = 0;
+  const chestsAwarded: Record<TreasureChestType, number> = { normal: 0, gold: 0, special: 0 };
+
+  for (let i = 0; i < eligibleIds.length; i++) {
+    const res = claimAchievementReward(curState, curWallet, eligibleIds[i], {
+      isAdminTest: false,
+      timestampMs: baseTs + i,
+    });
+    if (!res.ok) continue;
+    curState = res.nextState;
+    curWallet = res.nextWallet;
+    claimedIds.push(eligibleIds[i]);
+    totalGoldAwarded += res.goldAwarded;
+    if (res.chestAwarded) {
+      chestsAwarded[res.chestAwarded] += 1;
+    }
+  }
+
+  return {
+    ok: claimedIds.length > 0,
+    error: claimedIds.length > 0 ? undefined : 'Alınacak tamamlanmış başarım ödülü bulunmuyor.',
+    claimedCount: claimedIds.length,
+    claimedIds,
+    totalGoldAwarded,
+    chestsAwarded,
+    nextState: curState,
+    nextWallet: curWallet,
+  };
+}
+
 export function claimLevelMilestoneReward(
   state: ProgressionState,
   difficulty: DifficultyId,

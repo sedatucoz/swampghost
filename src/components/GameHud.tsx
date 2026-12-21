@@ -30,11 +30,17 @@ import {
   type AbilityChargesMap,
   type AbilityId,
 } from '../game/abilities';
+import { swampAudio } from '../game/audio';
 import {
-  DIFFICULTY_ORDER,
+  COMBO_MILESTONE_META,
+  type ComboMilestoneValue,
+  createInitialComboVisualTrackerState,
+  evaluateComboVisualTransition,
+  getComboEdgeGlowTier,
+} from '../game/comboMilestones';
+import {
   DIFFICULTY_PROFILES,
   type DifficultyId,
-  formatDifficultyMultiplier,
 } from '../game/difficulty';
 import { formatComboMultiplier, getComboVisualTier } from '../game/engine';
 import {
@@ -46,10 +52,7 @@ import {
 } from '../game/helperCompanion';
 import { MAX_PLAYABLE_RELEASE_LEVEL } from '../game/levels';
 import { formatPhoenixQuotaCompact } from '../game/phoenixDailyQuota';
-import {
-  isSeparateTipSuppressedForLevel,
-  type SmartTutorialEntry,
-} from '../game/playerSystems';
+import type { SmartTutorialEntry } from '../game/playerSystems';
 import type { HudSnapshot } from '../game/types';
 import type {
   PlayerProfileData,
@@ -62,6 +65,16 @@ import { SwampGhostSprite } from './SwampGhostSprite';
 import { SwampNoticeCard } from './SwampNoticeCard';
 import { SwampOrnateCard, SwampOrnateModalShell } from './SwampOrnateModalShell';
 import { TitleHomeScreen } from './TitleHomeScreen';
+import {
+  HudCuteSwampGhost,
+  HudGoldPouchIcon,
+  HudHeartIcon,
+  HudHourglassIcon,
+  HudLevelShield,
+  HudMiniMushroom,
+  HudPauseGlyph,
+  HudSoundGlyph,
+} from './SwampHudOrnaments';
 import {
   PauseIcon,
   PlayIcon,
@@ -104,6 +117,8 @@ interface GameHudProps {
   levelCompleteOpen?: boolean;
   levelCompleteCelebrating?: boolean;
   levelGiftModalOpen?: boolean;
+  ghostIntroNoticeOpen?: boolean;
+  startConfirmOpen?: boolean;
   canAccessAdmin?: boolean;
   abilityCharges?: AbilityChargesMap;
   abilityNotice?: string | null;
@@ -157,7 +172,6 @@ export function GameHud({
   muted,
   effectsEnabled = true,
   showHelperCompanion = true,
-  activeSmartTutorial = null,
   selectedDifficulty,
   titleSelectedDifficulty,
   difficultySelectionWarning = null,
@@ -187,6 +201,8 @@ export function GameHud({
   levelCompleteOpen = false,
   levelCompleteCelebrating = false,
   levelGiftModalOpen = false,
+  ghostIntroNoticeOpen = false,
+  startConfirmOpen = false,
   canAccessAdmin = false,
   abilityCharges,
   abilityNotice = null,
@@ -222,8 +238,6 @@ export function GameHud({
   onReturnToTitle,
   onToggleMute,
   onToggleEffectsEnabled,
-  onDismissNewGhostUnlock,
-  onDismissSmartTutorial,
   ownedHelperIds = [],
   helperLevels,
   dragonEvolutionLevel = 1,
@@ -233,26 +247,159 @@ export function GameHud({
   const [helperMenuOpen, setHelperMenuOpen] = useState(false);
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
   const [lifeLossPulseActive, setLifeLossPulseActive] = useState(false);
+  const [centerLifeLossHeartKey, setCenterLifeLossHeartKey] = useState<number | null>(null);
   const prevLifeLossTickRef = useRef<number>(hud.lifeLossTick ?? 0);
+
+  // Combo visual feedback & milestone tracker (5x / 10x / 20x / 30x / 50x)
+  const comboTrackerRef = useRef(createInitialComboVisualTrackerState());
+  const [comboStartFlashKey, setComboStartFlashKey] = useState<number | null>(null);
+  const [activeComboMilestone, setActiveComboMilestone] = useState<{
+    readonly milestone: ComboMilestoneValue;
+    readonly key: number;
+  } | null>(null);
+  const [comboMilestoneShakeKey, setComboMilestoneShakeKey] = useState(0);
+  const prevComboMultiplierRef = useRef<number>(hud.comboMultiplier);
+  const [comboX2ActiveNoticeKey, setComboX2ActiveNoticeKey] = useState<number | null>(null);
+  const comboX2TimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (comboX2TimerRef.current !== null) {
+        window.clearTimeout(comboX2TimerRef.current);
+        comboX2TimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (hud.phase !== 'paused') {
       setConfirmRestartOpen(false);
     }
+    if (hud.phase !== 'playing') {
+      comboTrackerRef.current = createInitialComboVisualTrackerState();
+      setComboStartFlashKey(null);
+      setActiveComboMilestone(null);
+      if (hud.phase === 'title' || hud.phase === 'gameover') {
+        prevComboMultiplierRef.current = 1;
+        setComboX2ActiveNoticeKey(null);
+        if (comboX2TimerRef.current !== null) {
+          window.clearTimeout(comboX2TimerRef.current);
+          comboX2TimerRef.current = null;
+        }
+      }
+    }
   }, [hud.phase]);
+
+  // Show a compact, non-blocking "COMBO X2 AKTİF!" badge right above the bottom-left Combo HUD
+  // whenever Combo X2 activates (including during tutorial Combo X2 stage).
+  useEffect(() => {
+    if (hud.phase !== 'playing') {
+      return;
+    }
+    const prevMult = prevComboMultiplierRef.current;
+    prevComboMultiplierRef.current = hud.comboMultiplier;
+
+    if (hud.comboMultiplier < 2 || hud.streak === 0) {
+      if (comboX2TimerRef.current !== null) {
+        window.clearTimeout(comboX2TimerRef.current);
+        comboX2TimerRef.current = null;
+      }
+      setComboX2ActiveNoticeKey(null);
+      return;
+    }
+
+    if (prevMult < 2 && hud.comboMultiplier >= 2) {
+      if (comboX2TimerRef.current !== null) {
+        window.clearTimeout(comboX2TimerRef.current);
+      }
+      const noticeKey = Date.now();
+      setComboX2ActiveNoticeKey(noticeKey);
+      comboX2TimerRef.current = window.setTimeout(() => {
+        comboX2TimerRef.current = null;
+        setComboX2ActiveNoticeKey((prev) => (prev === noticeKey ? null : prev));
+      }, 3400);
+    }
+  }, [hud.phase, hud.comboMultiplier, hud.streak, hud.level]);
 
   useEffect(() => {
     const currentTick = hud.lifeLossTick ?? 0;
     if (currentTick > prevLifeLossTickRef.current) {
       prevLifeLossTickRef.current = currentTick;
       setLifeLossPulseActive(true);
-      const timer = window.setTimeout(() => {
+      setCenterLifeLossHeartKey(currentTick);
+      const pulseTimer = window.setTimeout(() => {
         setLifeLossPulseActive(false);
       }, 460);
-      return () => window.clearTimeout(timer);
+      const centerTimer = window.setTimeout(() => {
+        setCenterLifeLossHeartKey((prev) => (prev === currentTick ? null : prev));
+      }, 620);
+      return () => {
+        window.clearTimeout(pulseTimer);
+        window.clearTimeout(centerTimer);
+      };
     }
     prevLifeLossTickRef.current = currentTick;
   }, [hud.lifeLossTick]);
+
+  useEffect(() => {
+    if (hud.phase !== 'playing') return;
+    const transition = evaluateComboVisualTransition(comboTrackerRef.current, hud.streak);
+    comboTrackerRef.current = transition.nextState;
+
+    const timers: number[] = [];
+
+    if (transition.comboBroken) {
+      setActiveComboMilestone(null);
+      setComboStartFlashKey(null);
+    }
+
+    if (transition.comboStarted) {
+      const flashId = Date.now();
+      setComboStartFlashKey(flashId);
+      timers.push(
+        window.setTimeout(() => {
+          setComboStartFlashKey((prev) => (prev === flashId ? null : prev));
+        }, 430)
+      );
+    }
+
+    if (transition.triggeredMilestone !== null) {
+      const m = transition.triggeredMilestone;
+      const meta = COMBO_MILESTONE_META[m];
+      const eventKey = Date.now() + m;
+      setActiveComboMilestone({ milestone: m, key: eventKey });
+      if (meta.shakesComboBadge) {
+        setComboMilestoneShakeKey((k) => k + 1);
+      }
+
+      // Play existing matching game sound cue (respects mute & sfxVolume)
+      if (m === 5) {
+        swampAudio.playCollectGold();
+      } else if (m === 10) {
+        swampAudio.playCollectLife();
+      } else if (m === 20) {
+        swampAudio.playRevive();
+      } else if (m === 30) {
+        swampAudio.playLevelUp();
+      } else if (m === 50) {
+        swampAudio.playBossDefeat();
+      }
+
+      timers.push(
+        window.setTimeout(() => {
+          setActiveComboMilestone((prev) => (prev && prev.key === eventKey ? null : prev));
+        }, meta.durationMs)
+      );
+    }
+
+    return () => {
+      for (const id of timers) {
+        window.clearTimeout(id);
+      }
+    };
+  }, [hud.phase, hud.streak]);
+
+  const comboEdgeGlowTier = hud.phase === 'playing' ? getComboEdgeGlowTier(hud.streak) : 0;
 
   const isUrgentTime = hud.phase === 'playing' && !hud.boss && hud.timeRemaining <= 8;
   const isCompletedSummary =
@@ -301,12 +448,14 @@ export function GameHud({
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between">
       {/* ACTIVE PLAYING HUD — Original Clean Minimal Flat-Matte Swamp Interface */}
       {(hud.phase === 'playing' ||
-        (hud.phase === 'paused' && (goldOptionsOpen || levelGiftModalOpen))) && (
+        (hud.phase === 'paused' &&
+          (goldOptionsOpen || levelGiftModalOpen || ghostIntroNoticeOpen))) && (
         <>
           {/* ~1-SECOND SPECIAL PRE-ITEM-INTRO TRANSITION EFFECT (5.0s -> 6.0s, non-blocking) */}
           {hud.phase === 'playing' &&
             hud.itemIntroSurgeActive &&
             !levelGiftModalOpen &&
+            !ghostIntroNoticeOpen &&
             !levelCompleteCelebrating &&
             !levelCompleteOpen && (
               <div
@@ -324,336 +473,490 @@ export function GameHud({
               </div>
             )}
 
-          {/* TOP HUD BAR */}
+          {/* CONTINUOUS SUBTLE RISING COMBO EDGE GLOW (Fades smoothly out when combo breaks, 100% non-blocking) */}
           <div
-            className="w-full max-w-[1440px] mx-auto px-2.5 sm:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] flex flex-col gap-1.5"
+            data-testid="hud-combo-edge-aura"
+            data-edge-tier={comboEdgeGlowTier}
+            aria-hidden="true"
+            className={`pointer-events-none fixed inset-0 z-10 transition-opacity duration-500 ${
+              comboEdgeGlowTier > 0 ? 'opacity-100' : 'opacity-0'
+            }`}
+            style={{
+              boxShadow:
+                comboEdgeGlowTier >= 3
+                  ? 'inset 0 0 42px rgba(250, 204, 21, 0.34), inset 0 0 80px rgba(168, 85, 247, 0.24)'
+                  : comboEdgeGlowTier === 2
+                  ? 'inset 0 0 32px rgba(45, 212, 191, 0.3), inset 0 0 56px rgba(139, 92, 246, 0.18)'
+                  : comboEdgeGlowTier === 1
+                  ? 'inset 0 0 22px rgba(94, 234, 212, 0.2)'
+                  : 'none',
+            }}
+          />
+
+          {/* BRIEF COMBO START LIGHT FLASH (Non-blocking) */}
+          {comboStartFlashKey !== null && (
+            <div
+              key={`combo-start-${comboStartFlashKey}`}
+              data-testid="hud-combo-start-flash"
+              aria-hidden="true"
+              className="swamp-combo-start-flash pointer-events-none fixed inset-0 z-10"
+              style={{
+                background:
+                  'radial-gradient(circle at 50% 50%, rgba(153, 246, 228, 0.16) 0%, rgba(45, 212, 191, 0.08) 45%, transparent 78%)',
+              }}
+            />
+          )}
+
+          {/* COMBO MILESTONE EFFECTS: 5x / 10x / 20x / 30x / 50x (Non-blocking, resets on combo break) */}
+          {activeComboMilestone && (
+            <div
+              key={`combo-milestone-${activeComboMilestone.key}`}
+              data-testid={`hud-combo-milestone-${activeComboMilestone.milestone}`}
+              data-combo-milestone={activeComboMilestone.milestone}
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-0 z-20 overflow-hidden"
+            >
+              {/* 5x: Small light flash */}
+              {activeComboMilestone.milestone === 5 && (
+                <div
+                  className="swamp-combo-start-flash absolute inset-0"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 50%, rgba(254, 240, 138, 0.22) 0%, rgba(94, 234, 212, 0.12) 48%, transparent 78%)',
+                  }}
+                />
+              )}
+
+              {/* 10x / 30x / 50x: Screen-edge energy wave */}
+              {(activeComboMilestone.milestone === 10 ||
+                activeComboMilestone.milestone === 30 ||
+                activeComboMilestone.milestone === 50) && (
+                <div
+                  className="swamp-combo-edge-wave absolute inset-0 rounded-[8px]"
+                  style={{
+                    boxShadow:
+                      activeComboMilestone.milestone === 50
+                        ? 'inset 0 0 64px rgba(250, 204, 21, 0.62), inset 0 0 110px rgba(192, 132, 252, 0.45), inset 0 0 28px rgba(94, 234, 212, 0.55)'
+                        : activeComboMilestone.milestone === 30
+                        ? 'inset 0 0 54px rgba(251, 146, 60, 0.52), inset 0 0 92px rgba(168, 85, 247, 0.38)'
+                        : 'inset 0 0 42px rgba(45, 212, 191, 0.52), inset 0 0 74px rgba(56, 189, 248, 0.28)',
+                  }}
+                />
+              )}
+
+              {/* 20x / 30x / 50x: Magical particle burst */}
+              {(activeComboMilestone.milestone === 20 ||
+                activeComboMilestone.milestone === 30 ||
+                activeComboMilestone.milestone === 50) && (
+                <div className="absolute left-1/2 top-[42%] h-0 w-0">
+                  {[
+                    { dx: '-72px', dy: '-54px', color: '#5EEAD4' },
+                    { dx: '72px', dy: '-54px', color: '#FDE047' },
+                    { dx: '-94px', dy: '10px', color: '#C084FC' },
+                    { dx: '94px', dy: '10px', color: '#67E8F9' },
+                    { dx: '-58px', dy: '58px', color: '#FDE047' },
+                    { dx: '58px', dy: '58px', color: '#5EEAD4' },
+                    { dx: '0px', dy: '-82px', color: '#FDE68A' },
+                    { dx: '0px', dy: '72px', color: '#E879F9' },
+                  ].map((p, idx) => (
+                    <span
+                      key={idx}
+                      className="swamp-combo-particle absolute -left-1.5 -top-1.5 h-3 w-3 rounded-full"
+                      style={
+                        {
+                          '--dx': p.dx,
+                          '--dy': p.dy,
+                          backgroundColor: p.color,
+                          boxShadow: `0 0 12px ${p.color}`,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* Subtle floating milestone callout badge (non-blocking, fades smoothly) */}
+              <div className="swamp-combo-milestone-banner absolute left-1/2 top-[34%] flex flex-col items-center">
+                <div
+                  className={`rounded-full border-2 px-4 py-1 font-display font-black uppercase tracking-[0.06em] whitespace-nowrap shadow-[0_8px_24px_rgba(0,0,0,0.62)] ${
+                    activeComboMilestone.milestone === 50
+                      ? 'border-[#FEF08A] bg-gradient-to-r from-[#7E22CE] via-[#D97706] to-[#7E22CE] text-[18px] sm:text-[22px] text-[#FFFDF0]'
+                      : activeComboMilestone.milestone === 30
+                      ? 'border-[#FDBA74] bg-gradient-to-r from-[#581C87] via-[#B45309] to-[#581C87] text-[16px] sm:text-[19px] text-[#FEF3C7]'
+                      : activeComboMilestone.milestone === 20
+                      ? 'border-[#67E8F9] bg-gradient-to-r from-[#1E1B4B]/92 via-[#0F766E]/92 to-[#1E1B4B]/92 text-[15px] sm:text-[17px] text-[#ECFEFF]'
+                      : 'border-[#5EEAD4]/85 bg-[#132B34]/90 text-[13px] sm:text-[15px] text-[#CCFBF1]'
+                  }`}
+                >
+                  {COMBO_MILESTONE_META[activeComboMilestone.milestone].label}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* CENTER SEMI-TRANSPARENT LIFE-LOSS HEART INDICATOR (~0.62s flash + pulse, non-blocking) */}
+          {centerLifeLossHeartKey !== null && (
+            <div
+              key={`center-heart-loss-${centerLifeLossHeartKey}`}
+              data-testid="hud-center-life-loss-heart"
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center"
+            >
+              <div className="swamp-center-heart-loss flex items-center justify-center">
+                <svg
+                  viewBox="0 0 88 80"
+                  className="h-24 w-24 sm:h-28 sm:w-28 drop-shadow-[0_0_26px_rgba(239,68,68,0.82)]"
+                >
+                  <defs>
+                    <radialGradient id="hud-center-loss-heart-grad" cx="42%" cy="35%" r="65%">
+                      <stop offset="0%" stopColor="#FCA5A5" stopOpacity="0.92" />
+                      <stop offset="48%" stopColor="#EF4444" stopOpacity="0.82" />
+                      <stop offset="100%" stopColor="#991B1B" stopOpacity="0.72" />
+                    </radialGradient>
+                  </defs>
+                  <path
+                    d="M44 72 C41 69 10 47 10 26 C10 14 20 6 31 6 C38 6 42 10 44 15 C46 10 50 6 57 6 C68 6 78 14 78 26 C78 47 47 69 44 72 Z"
+                    fill="url(#hud-center-loss-heart-grad)"
+                    stroke="#FECACA"
+                    strokeWidth="3.2"
+                    strokeLinejoin="round"
+                  />
+                  {/* Subtle crack accent showing life lost */}
+                  <path
+                    d="M44 18 L39 32 L48 41 L41 56"
+                    fill="none"
+                    stroke="#450A0A"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity="0.75"
+                  />
+                </svg>
+              </div>
+            </div>
+          )}
+
+          {/* TOP HUD BAR — Reference-Matched Cute Dark Swamp Fantasy HUD */}
+          <div
+            className="w-full max-w-[540px] mx-auto px-2 sm:px-3 pt-[max(0.45rem,env(safe-area-inset-top))] flex flex-col gap-1.5"
             aria-label="Oyun bilgileri"
           >
-            <div className="w-full flex items-start justify-between gap-2">
-              {/* TOP LEFT: Compact Level, Score, Time & Target Readout */}
-              <div className="flex flex-col items-start gap-1 min-w-0">
-                <div className="swamp-hud-box rounded-xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-2 sm:gap-3.5">
-                  <div className="flex items-baseline gap-1 whitespace-nowrap">
-                    <span className="text-[10px] sm:text-[11px] font-bold tracking-[0.12em] uppercase text-[var(--color-muted)]">
-                      LVL
-                    </span>
-                    <span
-                      data-testid="hud-level"
-                      className="font-mono-num text-sm sm:text-lg font-extrabold text-[var(--color-cream)] leading-none"
-                    >
-                      {hud.level}
-                    </span>
-                  </div>
-
-                  <span className="w-[1px] h-4 bg-[var(--color-swamp)]/50 shrink-0" aria-hidden="true" />
-
-                  <div className="flex items-baseline gap-1 whitespace-nowrap">
-                    <span className="hidden sm:inline text-[10px] font-bold tracking-[0.12em] uppercase text-[var(--color-muted)]">
-                      SKOR
-                    </span>
-                    <span
-                      data-testid="hud-score"
-                      className="font-mono-num text-sm sm:text-lg font-extrabold text-[var(--color-light)] leading-none"
-                    >
-                      {formatScore(hud.score)}
-                    </span>
-                  </div>
-
-                  <span className="w-[1px] h-4 bg-[var(--color-swamp)]/50 shrink-0" aria-hidden="true" />
-
-                  <div className="flex items-baseline gap-1 whitespace-nowrap">
+            {/* ROW 1: Top-Left (LVL Shield + Score | Hourglass Time), Top-Center (3-Heart Mossy Twig Nest), Top-Right (Gold Pouch + Plus, Pause, Sound) */}
+            <div className="w-full flex items-center justify-between gap-1 sm:gap-1.5">
+              {/* TOP LEFT: Stone LVL Shield + Mossy Wooden Score & Time Plaque */}
+              <div className="relative flex items-center min-w-0 shrink">
+                <HudLevelShield level={hud.level} />
+                <div className="swamp-ref-wood-plaque relative flex items-center gap-1.5 sm:gap-2 rounded-xl pl-3.5 pr-2 sm:pl-4 sm:pr-2.5 h-[32px] sm:h-[36px] min-w-0">
+                  {/* Delicate swamp vine sprout & turquoise firefly accents */}
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 28 10"
+                    className="pointer-events-none absolute -top-1.5 left-3.5 h-2.5 w-7"
+                  >
+                    <path
+                      d="M2 8 Q9 2 18 5 Q22 6 26 2"
+                      fill="none"
+                      stroke="#5DA147"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+                    <ellipse cx="11" cy="3.2" rx="2.6" ry="1.3" transform="rotate(-18 11 3.2)" fill="#78C257" />
+                    <ellipse cx="21" cy="3.8" rx="2.2" ry="1.1" transform="rotate(15 21 3.8)" fill="#5DA147" />
+                  </svg>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-1 right-2.5 h-1.5 w-1.5 rounded-full bg-[#6BF6EB] shadow-[0_0_6px_#6BF6EB]"
+                  />
+                  <span
+                    data-testid="hud-score"
+                    className="font-mono-num text-[12px] sm:text-[14px] font-black text-[#FFF3DB] leading-none tabular-nums whitespace-nowrap drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.85)]"
+                  >
+                    {formatScore(hud.score)}
+                  </span>
+                  <span
+                    className="w-[1.5px] h-4 bg-[#B68C5A]/45 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <div className="flex items-center gap-1 whitespace-nowrap">
+                    <HudHourglassIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                     <span
                       data-testid="hud-time"
-                      className={`font-mono-num text-sm sm:text-lg font-extrabold leading-none ${
-                        isUrgentTime ? 'text-[#FCA5A5]' : 'text-[var(--color-light)]'
+                      className={`font-mono-num text-[12px] sm:text-[14px] font-black leading-none tabular-nums drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.85)] ${
+                        isUrgentTime ? 'text-[#FCA5A5]' : 'text-[#FFF3DB]'
                       }`}
                     >
                       {hud.boss && hud.timeRemaining <= 0 ? 'BOSS' : `${hud.timeRemaining}s`}
                     </span>
                   </div>
                 </div>
-
-                {/* Secondary subtle level target, difficulty & escaped progress strip */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <div
-                    data-testid="hud-missed"
-                    className="swamp-hud-box rounded-lg px-2 py-1 flex items-center gap-2"
-                  >
-                    <span className="font-mono-num text-[10px] sm:text-xs font-bold text-[var(--color-light)] whitespace-nowrap leading-none">
-                      Kaçan:{' '}
-                      <span className={isUrgentEscapes ? 'text-[#FCA5A5]' : 'text-[var(--color-cream)]'}>
-                        {hud.missedCount}
-                      </span>
-                      /{hud.maxEscapedGhosts}
-                    </span>
-                    <div
-                      className="w-12 sm:w-16 h-1.5 rounded-full bg-[var(--color-background)] overflow-hidden"
-                      role="progressbar"
-                      aria-label="Kaçan hayalet sayacı"
-                      aria-valuenow={hud.missedCount}
-                      aria-valuemin={0}
-                      aria-valuemax={hud.maxEscapedGhosts}
-                    >
-                      <div
-                        className={`h-full transition-[width] duration-200 ${
-                          isUrgentEscapes ? 'bg-[#FCA5A5]' : 'bg-[var(--color-cream)]'
-                        }`}
-                        style={{ width: `${Math.round(escapedRatio * 100)}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="hidden sm:flex items-center gap-2 swamp-hud-box rounded-lg px-2.5 py-1 font-mono-num text-[11px] font-bold text-[var(--color-muted)] leading-none">
-                    <span data-testid="hud-difficulty-badge" className="text-[var(--color-cream)] whitespace-nowrap">
-                      {activeDiffProfile.label} ({activeDiffProfile.shortTag})
-                    </span>
-                  </div>
-                  <span className="sr-only" data-testid="hud-level-progress">
-                    {formatScore(hud.levelXp)} / {formatScore(hud.levelRequiredXp)} Puan
-                  </span>
-                  <span className="sr-only" data-testid="hud-level-score">
-                    {formatScore(hud.levelScore)}
-                  </span>
-                  <span className="sr-only" data-testid="hud-target">
-                    {formatScore(hud.levelRequiredXp)}
-                  </span>
-                  <span className="sr-only" data-testid="hud-remaining">
-                    {formatScore(hud.levelXpRemaining)}
-                  </span>
-                </div>
               </div>
 
-              {/* TOP RIGHT: Simple Lives, Gold (+), XP & Utility Controls */}
-              <div className="flex flex-col items-end gap-1.5 shrink-0 pointer-events-auto">
-                <div className="flex items-center gap-1.5">
-                  {/* Lives Counter — 3..5 Swamp Ghost Hearts + Compact +N Permanent Extra Capacity Counter */}
-                  <div
-                    key={`hud-life-${hud.lifeGainTick}-${hud.lifeLossTick ?? 0}`}
-                    data-testid="hud-lives"
-                    data-lives-count={currentRunLives}
-                    data-max-lives={maxLifeCapacity}
-                    data-life-loss-pulse={lifeLossPulseActive ? '1' : '0'}
-                    aria-label={
-                      extraLifeCapCounter > 0
-                        ? `Canlar: ${currentRunLives} / ${maxLifeCapacity} (5 Kalp + ${extraLifeCapCounter} Ek Can)`
-                        : `Canlar: ${currentRunLives} / ${maxLifeCapacity}`
-                    }
-                    title={
-                      extraLifeCapCounter > 0
-                        ? `Mevcut Can: ${currentRunLives} / ${maxLifeCapacity} (5 Kalp + ${extraLifeCapCounter} Ek Can)`
-                        : `Mevcut Can: ${currentRunLives} / ${maxLifeCapacity}`
-                    }
-                    className={`${
-                      lifeLossPulseActive
-                        ? 'swamp-heart-loss-pulse'
-                        : hud.lifeGainTick > 0
-                        ? 'swamp-coin-pop'
-                        : ''
-                    } swamp-hud-box h-8 sm:h-9 px-1.5 sm:px-2.5 rounded-lg flex items-center gap-0.5 sm:gap-1 shrink-0`}
+              {/* TOP CENTER: Mossy Twig Nest with 3..5 Hearts & Tiny Purple Mushrooms */}
+              <div
+                key={`hud-life-${hud.lifeGainTick}-${hud.lifeLossTick ?? 0}`}
+                data-testid="hud-lives"
+                data-lives-count={currentRunLives}
+                data-max-lives={maxLifeCapacity}
+                data-life-loss-pulse={lifeLossPulseActive ? '1' : '0'}
+                aria-label={
+                  extraLifeCapCounter > 0
+                    ? `Canlar: ${currentRunLives} / ${maxLifeCapacity} (5 Kalp + ${extraLifeCapCounter} Ek Can)`
+                    : `Canlar: ${currentRunLives} / ${maxLifeCapacity}`
+                }
+                title={
+                  extraLifeCapCounter > 0
+                    ? `Mevcut Can: ${currentRunLives} / ${maxLifeCapacity} (5 Kalp + ${extraLifeCapCounter} Ek Can)`
+                    : `Mevcut Can: ${currentRunLives} / ${maxLifeCapacity}`
+                }
+                className={`${
+                  lifeLossPulseActive
+                    ? 'swamp-heart-loss-pulse'
+                    : hud.lifeGainTick > 0
+                    ? 'swamp-coin-pop'
+                    : ''
+                } swamp-ref-twig-nest relative h-[32px] sm:h-[36px] px-2 sm:px-2.5 rounded-full flex items-center justify-center gap-0.5 sm:gap-1 shrink-0`}
+              >
+                <HudMiniMushroom className="absolute -top-2.5 -left-1.5 w-4 h-4 -rotate-12" />
+                <HudMiniMushroom flip className="absolute -top-2.5 -right-1.5 w-4 h-4 rotate-12" />
+                {Array.from({ length: heartSlotsCount }, (_, slotIdx) => {
+                  const isFull = slotIdx < filledHearts;
+                  return (
+                    <HudHeartIcon
+                      key={slotIdx}
+                      full={isFull}
+                      className={
+                        heartSlotsCount >= 5
+                          ? 'w-3.5 h-3.5 sm:w-4 sm:h-4'
+                          : 'w-[17px] h-[16px] sm:w-[20px] sm:h-[19px]'
+                      }
+                    />
+                  );
+                })}
+                {extraLifeCapCounter > 0 && (
+                  <span
+                    data-testid="hud-extra-life-cap"
+                    className={`ml-0.5 px-1 py-0.5 rounded-full text-[9px] sm:text-[10px] font-mono-num font-black leading-none border ${
+                      hasActiveExtraLives
+                        ? 'bg-[#EF4444]/35 border-[#FCA5A5]/80 text-[#FFE4E6]'
+                        : 'bg-[#2B1B22]/90 border-[#FCA5A5]/45 text-[#FDA4AF]'
+                    }`}
                   >
-                    {Array.from({ length: heartSlotsCount }, (_, slotIdx) => {
-                      const isFull = slotIdx < filledHearts;
-                      return (
-                        <Heart
-                          key={slotIdx}
-                          className={`${
-                            heartSlotsCount >= 5 ? 'w-3 h-3 sm:w-3.5 sm:h-3.5' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'
-                          } shrink-0 ${
-                            isFull
-                              ? 'text-[#FCA5A5] fill-[#EF4444]'
-                              : 'text-[var(--color-muted)]/45'
-                          }`}
-                          aria-hidden="true"
-                        />
-                      );
-                    })}
-                    {extraLifeCapCounter > 0 && (
-                      <span
-                        data-testid="hud-extra-life-cap"
-                        className={`ml-0.5 px-1 py-0.5 rounded text-[10px] sm:text-[11px] font-mono-num font-extrabold leading-none border ${
-                          hasActiveExtraLives
-                            ? 'bg-[#EF4444]/25 border-[#FCA5A5]/65 text-[#FFE4E6]'
-                            : 'bg-[#1D2F3A]/85 border-[#FCA5A5]/35 text-[#FDA4AF]/90'
-                        }`}
-                      >
-                        +{extraLifeCapCounter}
-                      </span>
-                    )}
-                  </div>
+                    +{extraLifeCapCounter}
+                  </span>
+                )}
+              </div>
 
-                  {/* Utility Icon Buttons */}
+              {/* TOP RIGHT: Gold Pouch + Balance + Green (+), Circular Purple Pause & Sound */}
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 pointer-events-auto">
+                <div
+                  key={`hud-coin-${hud.coinGainTick}`}
+                  data-testid="hud-coins"
+                  title="Toplam Altın"
+                  className={`${
+                    hud.coinGainTick > 0 ? 'swamp-coin-pop' : ''
+                  } swamp-ref-gold-pill relative h-[32px] sm:h-[36px] pl-1 pr-1 rounded-full flex items-center gap-1 shrink-0`}
+                >
+                  <HudGoldPouchIcon className="w-6 h-6 sm:w-7 sm:h-7 -ml-1.5 -my-1" />
+                  <span className="font-mono-num text-[12px] sm:text-[14px] font-black text-[#FFE9A3] leading-none tabular-nums drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.9)]">
+                    {formatScore(liveTotalCoins)}
+                  </span>
                   <button
                     type="button"
                     tabIndex={-1}
-                    data-testid="hud-pause-btn"
+                    data-testid="hud-add-coins-btn"
                     onClick={(e) => {
                       e.currentTarget.blur();
-                      onPause();
+                      onOpenGoldOptions();
                     }}
-                    aria-label="Duraklat"
-                    title="Duraklat (P)"
-                    className="swamp-icon-btn w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--color-cream)]"
+                    aria-label="Altın Seçenekleri"
+                    title="Altın Seçenekleri"
+                    className="swamp-ref-plus-btn w-[20px] h-[20px] sm:w-[22px] sm:h-[22px] rounded-full text-white flex items-center justify-center font-black text-[13px] leading-none cursor-pointer shrink-0 active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
                   >
-                    <PauseIcon />
+                    +
                   </button>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      onToggleMute();
-                    }}
-                    aria-label={muted ? 'Sesi Aç' : 'Sesi Kapat'}
-                    title={muted ? 'Sesi Aç (M)' : 'Sesi Kapat (M)'}
-                    className="swamp-icon-btn w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--color-cream)]"
-                  >
-                    <SoundIcon muted={muted} />
-                  </button>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      onRestart();
-                    }}
-                    aria-label="Yeniden Başlat"
-                    title="Yeniden Başlat (R)"
-                    className="swamp-icon-btn hidden sm:flex w-9 h-9 rounded-lg items-center justify-center shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--color-cream)]"
-                  >
-                    <RestartIcon />
-                  </button>
-                  {canAccessAdmin && onOpenAdminPanel && (
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      data-testid="hud-utility-admin-btn"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        onOpenAdminPanel();
-                      }}
-                      aria-label="Admin Test Paneli"
-                      title="Admin Test Paneli (Ctrl+Shift+A)"
-                      className="swamp-icon-btn w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center shrink-0 cursor-pointer border border-[var(--color-cream)]/70 focus-visible:outline-2 focus-visible:outline-[var(--color-cream)]"
-                    >
-                      <ShieldCheck className="w-4 h-4 text-[var(--color-cream)]" aria-hidden="true" />
-                    </button>
-                  )}
                 </div>
 
-                {/* Compact Coins (+ button) & XP strip */}
-                <div className="flex items-center gap-1.5">
-                  <div
-                    key={`hud-coin-${hud.coinGainTick}`}
-                    data-testid="hud-coins"
-                    title="Toplam Altın"
-                    className={`${
-                      hud.coinGainTick > 0 ? 'swamp-coin-pop' : ''
-                    } swamp-hud-box h-7 sm:h-8 pl-2 pr-1 rounded-lg flex items-center gap-1.5 shrink-0`}
-                  >
-                    <Coins className="w-3.5 h-3.5 text-[var(--color-cream)] shrink-0" aria-hidden="true" />
-                    <span className="font-mono-num text-[11px] sm:text-xs font-extrabold text-[var(--color-cream)] leading-none tabular-nums">
-                      {formatScore(liveTotalCoins)}
-                    </span>
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      data-testid="hud-add-coins-btn"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        onOpenGoldOptions();
-                      }}
-                      aria-label="Altın Seçenekleri"
-                      title="Altın Seçenekleri"
-                      className="w-5 h-5 rounded-md bg-[var(--color-swamp)] text-[var(--color-dark)] border border-[var(--color-dark)] flex items-center justify-center font-extrabold text-xs leading-none cursor-pointer shrink-0 hover:bg-[var(--color-cream)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--color-cream)]"
-                    >
-                      +
-                    </button>
-                  </div>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="hud-pause-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onPause();
+                  }}
+                  aria-label="Duraklat"
+                  title="Duraklat (P)"
+                  className="swamp-ref-purple-btn w-[32px] h-[32px] sm:w-[36px] sm:h-[36px] rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
+                >
+                  <HudPauseGlyph className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                </button>
 
-                  <div
-                    data-testid="hud-xp"
-                    title="Toplam Puan"
-                    className="swamp-hud-box h-7 sm:h-8 px-2 rounded-lg flex items-center gap-1 shrink-0"
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleMute();
+                  }}
+                  aria-label={muted ? 'Sesi Aç' : 'Sesi Kapat'}
+                  title={muted ? 'Sesi Aç (M)' : 'Sesi Kapat (M)'}
+                  className="swamp-ref-purple-btn w-[32px] h-[32px] sm:w-[36px] sm:h-[36px] rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
+                >
+                  <HudSoundGlyph muted={muted} className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                </button>
+
+                {canAccessAdmin && onOpenAdminPanel && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="hud-utility-admin-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onOpenAdminPanel();
+                    }}
+                    aria-label="Admin Test Paneli"
+                    title="Admin Test Paneli (Ctrl+Shift+A)"
+                    className="swamp-ref-purple-btn w-[30px] h-[30px] sm:w-[34px] sm:h-[34px] rounded-full flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[var(--color-light)] shrink-0" aria-hidden="true" />
-                    <span className="font-mono-num text-[11px] sm:text-xs font-extrabold text-[var(--color-light)] leading-none tabular-nums">
-                      {formatScore(liveTotalXp)} Puan
-                    </span>
-                  </div>
-                </div>
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#FEF08A]" aria-hidden="true" />
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* CONTINUOUS SLIM HORIZONTAL LEVEL & EXP PROGRESS BAND (non-blocking) */}
-            <div
-              data-testid="hud-exp-bar"
-              className="mx-auto w-full max-w-[440px] swamp-hud-box !border-[1.5px] !border-[var(--color-swamp)] rounded-xl px-2.5 py-1 flex flex-col gap-[3px] pointer-events-none shadow-[0_3px_10px_rgba(14,18,28,0.45)]"
-            >
-              <div className="flex items-center justify-between gap-2 font-mono-num leading-none">
+            {/* ROW 2: Left (Cute Ghost + Escaped Counter Pill) & Right (Ornate Glowing Turquoise Progress Bar + Next Level) */}
+            <div className="w-full flex items-center gap-1.5 sm:gap-2 pointer-events-none">
+              {/* SECOND ROW LEFT: Cute Swamp Ghost + Escaped Ghost Counter */}
+              <div
+                data-testid="hud-missed"
+                className="relative flex items-center shrink-0 pl-4 sm:pl-5"
+              >
+                <HudCuteSwampGhost
+                  variant="full"
+                  className="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-8 h-9 sm:w-9 sm:h-10"
+                />
+                <div className="swamp-ref-escaped-pill relative rounded-lg pl-4 pr-2 sm:pl-4.5 sm:pr-2.5 py-1 flex flex-col justify-center gap-0.5 min-w-[78px] sm:min-w-[92px]">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[#6BF6EB] shadow-[0_0_5px_#6BF6EB]"
+                  />
+                  <span className="font-mono-num text-[10px] sm:text-[11px] font-extrabold text-[#E8E2F8] whitespace-nowrap leading-none">
+                    Kaçan:{' '}
+                    <span className={isUrgentEscapes ? 'text-[#FCA5A5]' : 'text-[#FFF4DE]'}>
+                      {hud.missedCount}
+                    </span>
+                    /{hud.maxEscapedGhosts}
+                  </span>
+                  <div
+                    className="w-full h-[4px] rounded-full bg-[#120E1F] overflow-hidden border border-white/10"
+                    role="progressbar"
+                    aria-label="Kaçan hayalet sayacı"
+                    aria-valuenow={hud.missedCount}
+                    aria-valuemin={0}
+                    aria-valuemax={hud.maxEscapedGhosts}
+                  >
+                    <div
+                      className={`h-full rounded-full transition-[width] duration-200 ${
+                        isUrgentEscapes
+                          ? 'bg-gradient-to-r from-[#F87171] to-[#EF4444]'
+                          : 'bg-gradient-to-r from-[#8B75D6] to-[#B7A6F5]'
+                      }`}
+                      style={{ width: `${Math.round(escapedRatio * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SECOND ROW RIGHT: Ornate Wood/Bronze Glowing Turquoise Progress Bar + Next Level */}
+              <div
+                data-testid="hud-exp-bar"
+                className="swamp-ref-xp-frame relative flex-1 min-w-0 rounded-xl px-1.5 sm:px-2 py-1 flex items-center gap-1.5 sm:gap-2"
+              >
+                {/* Decorative corner rivets & tiny swamp sparkles */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-1 left-5 h-1.5 w-1.5 rounded-full bg-[#63F6E9] shadow-[0_0_6px_#63F6E9]"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -bottom-1 right-6 h-1.5 w-1.5 rounded-full bg-[#63F6E9] shadow-[0_0_6px_#63F6E9]"
+                />
+
+                {/* Glowing Turquoise Energy Bar Track */}
+                <div
+                  className="swamp-ref-xp-trough relative flex-1 min-w-0 h-[20px] sm:h-[22px] rounded-full overflow-hidden flex items-center justify-center"
+                  role="progressbar"
+                  aria-label="Seviye Puan ilerlemesi"
+                  aria-valuenow={hud.isMaxLevel ? hud.levelRequiredXp : hud.levelXp}
+                  aria-valuemin={0}
+                  aria-valuemax={Math.max(1, hud.levelRequiredXp)}
+                >
+                  <div
+                    data-testid="hud-exp-fill"
+                    className="swamp-ref-xp-fill absolute inset-y-0 left-0 rounded-full transition-[width] duration-300 ease-out"
+                    style={{
+                      width: `${hud.isMaxLevel ? 100 : Math.max(hud.levelXpPercent > 0 ? 4 : 0, hud.levelXpPercent)}%`,
+                    }}
+                  />
+                  {/* Subtle glowing cyan inner sheen */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-1 top-[2px] h-[4px] rounded-full bg-white/25"
+                  />
+                  {/* Centered Score & Percent Text */}
+                  <div className="relative z-10 px-1.5 flex items-center justify-center gap-1 font-mono-num text-[9.5px] sm:text-[11px] font-black leading-none whitespace-nowrap tabular-nums text-[#F8FFFE] drop-shadow-[0_1px_2px_rgba(6,16,24,0.95)]">
+                    {hud.isMaxLevel ? (
+                      <span data-testid="hud-exp-values">MAX · %100</span>
+                    ) : hud.boss ? (
+                      <span data-testid="hud-exp-values">BOSS AŞAMASI</span>
+                    ) : (
+                      <>
+                        <span data-testid="hud-exp-values">
+                          {formatScore(hud.levelXp)} / {formatScore(hud.levelRequiredXp)} Puan
+                        </span>
+                        <span aria-hidden="true" className="opacity-80">
+                          ·
+                        </span>
+                        <span data-testid="hud-exp-percent">%{hud.levelXpPercent}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Next Level Callout */}
                 <div
                   data-testid="hud-exp-levels"
-                  className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-extrabold whitespace-nowrap"
+                  className="shrink-0 flex items-center gap-0.5 font-mono-num text-[9.5px] sm:text-[11px] font-black tracking-[0.02em] text-[#FFE8B3] whitespace-nowrap leading-none drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.9)] pr-0.5"
                 >
-                  <span className="text-[var(--color-cream)]">SEVİYE {hud.level}</span>
                   {hud.isMaxLevel ? (
-                    <span className="rounded bg-[var(--color-cream)] text-[var(--color-dark)] px-1.5 py-[1px] text-[8.5px] sm:text-[9.5px] font-extrabold tracking-wide">
-                      SON SEVİYE
-                    </span>
+                    <span>SON SEVİYE</span>
                   ) : (
                     <>
-                      <span className="text-[var(--color-muted)]" aria-hidden="true">
+                      <span className="text-[#FFCC66]" aria-hidden="true">
                         →
                       </span>
-                      <span className="text-[var(--color-light)]">SEVİYE {hud.level + 1}</span>
+                      <span>SEVİYE {hud.level + 1}</span>
                     </>
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-extrabold whitespace-nowrap tabular-nums">
-                  {hud.isMaxLevel ? (
-                    <span data-testid="hud-exp-values" className="text-[var(--color-cream)]">
-                      MAX · %100
-                    </span>
-                  ) : hud.boss ? (
-                    <span data-testid="hud-exp-values" className="text-[var(--color-cream)]">
-                      BOSS AŞAMASI
-                    </span>
-                  ) : (
-                    <>
-                      <span data-testid="hud-exp-values" className="text-[var(--color-light)]">
-                        {formatScore(hud.levelXp)} / {formatScore(hud.levelRequiredXp)} Puan
-                      </span>
-                      <span
-                        data-testid="hud-exp-percent"
-                        className="rounded bg-[var(--color-background)] border border-[var(--color-swamp)]/85 px-1.5 py-[1px] text-[8.5px] sm:text-[9.5px] text-[var(--color-cream)]"
-                      >
-                        %{hud.levelXpPercent}
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <div
-                className="w-full h-1.5 rounded-full bg-[var(--color-background)] overflow-hidden"
-                role="progressbar"
-                aria-label="Seviye Puan ilerlemesi"
-                aria-valuenow={hud.isMaxLevel ? hud.levelRequiredXp : hud.levelXp}
-                aria-valuemin={0}
-                aria-valuemax={Math.max(1, hud.levelRequiredXp)}
-              >
-                <div
-                  data-testid="hud-exp-fill"
-                  className="h-full rounded-full bg-[var(--color-cream)] transition-[width] duration-300 ease-out"
-                  style={{ width: `${hud.isMaxLevel ? 100 : hud.levelXpPercent}%` }}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-2 text-[9.5px] sm:text-[10.5px] font-semibold leading-none">
-                <span
-                  data-testid="hud-exp-remaining"
-                  className="text-[var(--color-muted)] truncate"
-                >
+                {/* Screen-reader & automated test compatibility readouts (non-visual) */}
+                <span className="sr-only" data-testid="hud-difficulty-badge">
+                  {activeDiffProfile.label}
+                </span>
+                <span className="sr-only" data-testid="hud-level-progress">
+                  {formatScore(hud.levelXp)} / {formatScore(hud.levelRequiredXp)} Puan
+                </span>
+                <span className="sr-only" data-testid="hud-level-score">
+                  {formatScore(hud.levelScore)}
+                </span>
+                <span className="sr-only" data-testid="hud-target">
+                  {formatScore(hud.levelRequiredXp)}
+                </span>
+                <span className="sr-only" data-testid="hud-remaining">
+                  {formatScore(hud.levelXpRemaining)}
+                </span>
+                <span className="sr-only" data-testid="hud-exp-remaining">
                   {hud.isMaxLevel
                     ? hud.level <= MAX_PLAYABLE_RELEASE_LEVEL
                       ? 'Son seviye — Dev Hayalet’i yenerek ilk 20 seviyeyi tamamla!'
@@ -662,15 +965,12 @@ export function GameHud({
                     ? `Boss'u yenerek Seviye ${hud.level + 1}'e geç!`
                     : `Sonraki seviyeye ${formatScore(hud.levelXpRemaining)} Puan kaldı`}
                 </span>
-                <span className="font-mono-num text-[9px] sm:text-[9.5px] font-extrabold text-[var(--color-cream)] whitespace-nowrap shrink-0">
-                  {activeDiffProfile.label} {activeDiffProfile.shortTag}
-                </span>
               </div>
             </div>
 
             {/* Active Admin Test Mode Indicator Strip (ONLY visible in Admin Test Mode) */}
             {hud.isAdminTest && canAccessAdmin && onOpenAdminPanel && (
-              <div className="mx-auto pointer-events-auto flex items-center gap-2 rounded-lg bg-[var(--color-dark)] border border-[var(--color-cream)] px-2.5 py-1 text-[10px] sm:text-xs font-mono-num font-bold text-[var(--color-cream)]">
+              <div className="mx-auto pointer-events-auto flex items-center gap-2 rounded-lg bg-[#1A1328]/95 border border-[#F6C844]/80 px-2.5 py-1 text-[10px] sm:text-xs font-mono-num font-bold text-[#FDE68A]">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span data-testid="hud-admin-badge">ADMIN TEST MODU · KAYIT DIŞI</span>
                 <button
@@ -680,7 +980,7 @@ export function GameHud({
                     e.currentTarget.blur();
                     onOpenAdminPanel();
                   }}
-                  className="ml-1 rounded bg-[var(--color-cream)] text-[var(--color-dark)] px-2 py-0.5 text-[10px] font-extrabold cursor-pointer hover:opacity-90"
+                  className="ml-1 rounded bg-[#F6C844] text-[#241509] px-2 py-0.5 text-[10px] font-extrabold cursor-pointer hover:opacity-90"
                 >
                   Panel
                 </button>
@@ -689,15 +989,15 @@ export function GameHud({
 
             {/* Compact Boss HP Strip during Boss Encounters */}
             {hud.boss && !hud.boss.defeated && (
-              <div className="mx-auto max-w-[calc(100vw-1.25rem)] swamp-hud-box rounded-xl px-2.5 sm:px-3 py-1.5 flex items-center gap-2 sm:gap-2.5">
+              <div className="mx-auto max-w-[calc(100vw-1.25rem)] swamp-ref-xp-frame rounded-xl px-2.5 sm:px-3 py-1.5 flex items-center gap-2 sm:gap-2.5">
                 <span
                   data-testid="hud-boss-label"
-                  className="font-mono-num text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-[var(--color-cream)] whitespace-nowrap"
+                  className="font-mono-num text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-[#FFE8B3] whitespace-nowrap"
                 >
                   {hud.boss.name}
                 </span>
                 <div
-                  className="w-24 sm:w-44 h-2 rounded-full bg-[var(--color-background)] overflow-hidden shrink-0"
+                  className="w-24 sm:w-44 h-2.5 rounded-full bg-[#19132B] border border-black/60 overflow-hidden shrink-0"
                   role="progressbar"
                   aria-label={`${hud.boss.name} canı`}
                   aria-valuenow={hud.boss.hp}
@@ -705,7 +1005,7 @@ export function GameHud({
                   aria-valuemax={hud.boss.maxHp}
                 >
                   <div
-                    className="h-full bg-[var(--color-cream)] transition-[width] duration-150 ease-out"
+                    className="h-full bg-gradient-to-r from-[#EF4444] via-[#F97316] to-[#FACC15] transition-[width] duration-150 ease-out"
                     style={{
                       width: `${Math.max(
                         0,
@@ -716,7 +1016,7 @@ export function GameHud({
                 </div>
                 <span
                   data-testid="hud-boss-hp"
-                  className="font-mono-num text-[10px] sm:text-xs font-extrabold text-[var(--color-light)] whitespace-nowrap tabular-nums"
+                  className="font-mono-num text-[10px] sm:text-xs font-extrabold text-[#FFF3DB] whitespace-nowrap tabular-nums"
                 >
                   {hud.boss.hp}/{hud.boss.maxHp}
                 </span>
@@ -730,193 +1030,303 @@ export function GameHud({
                 )}
               </div>
             )}
-            {/* UNIFIED COMPACT TOP-POSITIONED LEVEL START / NEW GHOST / GROUP / BOSS INTRO CARD */}
-            {hud.levelIntro && !hud.bossDefeat && !levelCompleteCelebrating && !levelCompleteOpen && !levelGiftModalOpen && (
-              <div className="relative w-full h-0 overflow-visible pointer-events-none z-30">
-                <div
-                  key={`level-intro-${hud.levelIntro.id}`}
-                  data-testid={
-                    hud.levelIntro.variant === 'ghost_unlock'
-                      ? 'new-ghost-unlock-banner'
-                      : hud.levelIntro.variant === 'group_unlock'
-                      ? hud.levelIntro.level === 6
-                        ? 'level6-all-ghosts-banner'
-                        : 'second-group-intro-banner'
-                      : hud.levelIntro.variant === 'boss_intro'
-                      ? 'boss-intro-banner'
-                      : 'level-transition-banner'
-                  }
-                  data-intro-variant={hud.levelIntro.variant}
-                  data-notice-key={hud.levelIntro.noticeKey}
-                  data-notice-level={hud.levelIntro.level}
-                  aria-live="polite"
-                  className="absolute top-[2px] inset-x-0 flex items-start justify-center pointer-events-none"
-                >
-                  {/* Variant 1: Short Normal Level Start Notice */}
-                  {hud.levelIntro.variant === 'level_start' && (
-                    <SwampNoticeCard
-                      animationClassName="swamp-unlock-banner-short"
-                      badge={hud.levelIntro.badge}
-                      badgeTestId="level-transition-completed"
-                      title={hud.levelIntro.title}
-                      titleTestId="level-transition-next"
-                      message={hud.levelIntro.message}
-                      messageTestId="level-transition-target"
-                      onDismiss={onDismissNewGhostUnlock}
-                      dismissTestId="dismiss-ghost-intro-btn"
-                    />
-                  )}
-
-                  {/* Variant 2: Single Ghost Welcome / Unlock Intro (Levels 1–5 & 11–15) */}
-                  {hud.levelIntro.variant === 'ghost_unlock' && hud.levelIntro.ghostKind && (
-                    <SwampNoticeCard
-                      animationClassName={
-                        (hud.levelIntro.durationSec ?? 3.0) > 3.05
-                          ? 'swamp-unlock-banner-medium'
-                          : 'swamp-unlock-banner'
-                      }
-                      badge={hud.levelIntro.badge}
-                      ghostKind={hud.levelIntro.ghostKind}
-                      title={hud.levelIntro.title}
-                      titleTestId="unlock-ghost-name"
-                      pills={
-                        hud.levelIntro.requiredHits !== undefined
-                          ? [
-                              {
-                                label: `${hud.levelIntro.requiredHits} Dokunuş`,
-                                testId: 'unlock-ghost-hits',
-                                variant: 'cream',
-                              },
-                            ]
-                          : undefined
-                      }
-                      message={hud.levelIntro.message}
-                      messageTestId="unlock-ghost-message"
-                      tipText={hud.levelIntro.tipText}
-                      tipTestId="unlock-ghost-tip"
-                      footnote={hud.levelIntro.poolNote}
-                      onDismiss={() => onDismissNewGhostUnlock?.()}
-                      dismissTestId="dismiss-ghost-intro-btn"
-                    />
-                  )}
-
-                  {/* Variant 3: Level 6 All Ghosts & Group Intro Card */}
-                  {hud.levelIntro.variant === 'group_unlock' && hud.levelIntro.groupGhosts && (
-                    <SwampNoticeCard
-                      animationClassName={
-                        (hud.levelIntro.durationSec ?? 3.2) >= 3.8
-                          ? 'swamp-unlock-banner-boss'
-                          : 'swamp-unlock-banner-medium'
-                      }
-                      badge={hud.levelIntro.badge}
-                      ghostKind={hud.levelIntro.groupGhosts[0]?.kind ?? 'normal'}
-                      title={hud.levelIntro.title}
-                      titleTestId="group-intro-title"
-                      pills={[
-                        {
-                          label: `${hud.levelIntro.groupGhosts.length} Tür`,
-                          variant: 'cream',
-                        },
-                      ]}
-                      message={hud.levelIntro.message}
-                      messageTestId="group-intro-message"
-                      tipText={hud.levelIntro.tipText}
-                      tipTestId="group-intro-tip"
-                      onDismiss={() => onDismissNewGhostUnlock?.()}
-                      dismissTestId="dismiss-ghost-intro-btn"
-                    />
-                  )}
-
-                  {/* Variant 4: Special Boss Encounter Intro (Levels 10, 20, 30, 40, 50) */}
-                  {hud.levelIntro.variant === 'boss_intro' && hud.levelIntro.ghostKind && (
-                    <SwampNoticeCard
-                      animationClassName="swamp-unlock-banner-boss"
-                      tone="boss"
-                      badge={hud.levelIntro.badge}
-                      ghostKind={hud.levelIntro.ghostKind}
-                      title={hud.levelIntro.title}
-                      titleTestId="boss-intro-name"
-                      pillsGroupTestId="boss-intro-hp"
-                      pills={
-                        hud.levelIntro.bossHp !== undefined
-                          ? [
-                              { label: `${hud.levelIntro.bossHp} HP`, variant: 'cream' },
-                              {
-                                label: `${hud.levelIntro.requiredHits} Dokunuş`,
-                                variant: 'outline',
-                              },
-                            ]
-                          : undefined
-                      }
-                      message={hud.levelIntro.message}
-                      messageTestId="boss-intro-message"
-                      warningText={hud.levelIntro.bossAttackWarning}
-                      warningTestId="boss-intro-attack-warning"
-                      tipText={hud.levelIntro.tipText}
-                      tipTestId="boss-intro-tip"
-                      onDismiss={() => onDismissNewGhostUnlock?.()}
-                      dismissTestId="dismiss-ghost-intro-btn"
-                    />
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* STAGE 10C: UNIFIED COMPACT NON-BLOCKING SMART TUTORIAL CARD (Suppressed on L1-6, L11-16, Boss) */}
-            {activeSmartTutorial &&
-              !isSeparateTipSuppressedForLevel(hud.level) &&
-              !hud.levelIntro &&
-              !hud.bossDefeat &&
-              !levelCompleteCelebrating &&
-              !levelCompleteOpen &&
-              !levelGiftModalOpen && (
-              <div className="relative w-full h-0 overflow-visible pointer-events-none z-25">
-                <div
-                  key={`smart-tip-${activeSmartTutorial.id}`}
-                  data-testid="smart-tutorial-pill"
-                  data-tutorial-id={activeSmartTutorial.id}
-                  aria-live="polite"
-                  className="absolute top-[2px] inset-x-0 flex justify-center pointer-events-none"
-                >
-                  <SwampNoticeCard
-                    tone="tip"
-                    badge="İPUCU"
-                    ghostKind={activeSmartTutorial.kind}
-                    title={activeSmartTutorial.title}
-                    pills={[
-                      {
-                        label: `${activeSmartTutorial.requiredHits} Dokunuş`,
-                        testId: 'smart-tutorial-hits',
-                        variant: 'cream',
-                      },
-                    ]}
-                    message={activeSmartTutorial.shortTip}
-                    onDismiss={onDismissSmartTutorial}
-                    dismissTestId="dismiss-smart-tutorial-btn"
-                    dismissAriaLabel="İpucunu Kapat"
-                  />
-                </div>
-              </div>
-            )}
           </div>
 
-          {/* BOTTOM HUD BAR: Compact Horizontal Combo above Bottom-Left Helper Dock + Ability Bar */}
-          <div className="w-full max-w-[440px] sm:max-w-[560px] mx-auto px-2 sm:px-4 pb-[max(0.45rem,env(safe-area-inset-bottom))] flex flex-col gap-1">
-            {/* Row 1: Compact Horizontal Combo Pill (Left, above Helper Dock) & Mobile Restart (Right) */}
-            <div
-              className={`relative w-full flex items-end justify-between gap-2 ${
-                showHelperCompanion && hud.helperCompanion?.helperId === PHOENIX_HELPER_ID
-                  ? 'mb-2.5'
-                  : ''
-              }`}
-            >
-              <div className="flex flex-col items-start">
-                {/* Non-blocking Helper Control Popover (ON/OFF + Single-Active Helper Switcher) */}
+          {/* BOTTOM HUD BAR — Reference-Matched Bottom-Left Peeking Ghost Combo + Bottom-Center 5 Ornate Ability Slots */}
+          <div className="w-full max-w-[540px] mx-auto px-2 sm:px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex flex-col gap-1">
+            {/* Optional Non-Blocking Ability Targeting / Guided Prompt Centered Above Bottom Bar */}
+            {(abilityNotice ||
+              hud.abilities?.netTargetingActive ||
+              (guidedAbilityId && guidedAbilityPrompt)) && (
+              <div className="w-full flex justify-center pointer-events-none">
+                <div
+                  role="status"
+                  data-testid={
+                    abilityNotice
+                      ? 'hud-ability-notice'
+                      : hud.abilities?.netTargetingActive
+                      ? 'hud-net-targeting-prompt'
+                      : 'hud-guided-ability-prompt'
+                  }
+                  className={`max-w-[min(84vw,330px)] rounded-lg border px-2.5 py-0.5 text-center text-[11px] sm:text-[12px] font-bold leading-snug break-words shadow-lg ${
+                    hud.abilities?.netTargetingActive && !abilityNotice
+                      ? 'bg-[#123326]/95 border-[#4ADE80] text-[#BBF7D0]'
+                      : abilityNotice
+                      ? 'bg-[#1F1733]/95 border-[#FFE8B3]/80 text-[#FFE8B3]'
+                      : 'bg-[#1D2F27]/95 border-[#FDE047] text-[#FEF08A]'
+                  }`}
+                >
+                  {abilityNotice ??
+                    (hud.abilities?.netTargetingActive
+                      ? 'Sihirli Ağ hazır: Sabitlemek istediğin hayalete dokun!'
+                      : guidedAbilityPrompt)}
+                </div>
+              </div>
+            )}
+
+            {/* Main Bottom Row: Left Lockstep Peeking-Ghost Combo, Center-Left Shifted 5 Ability Slots, Bottom-Right Distinct Helper Companion Frame */}
+            <div className="relative w-full flex items-end justify-between gap-1 sm:gap-2">
+              {/* BOTTOM LEFT: Peeking Swamp Ghost & Combo Card Moving in Exact Lockstep */}
+              <div className="relative flex flex-col items-start shrink-0">
+                {comboX2ActiveNoticeKey !== null &&
+                  hud.phase === 'playing' &&
+                  hud.comboMultiplier >= 2 &&
+                  !hud.comboBreakActive && (
+                    <div
+                      key={`combo-x2-active-${comboX2ActiveNoticeKey}`}
+                      data-testid="hud-combo-x2-active-notice"
+                      role="status"
+                      aria-live="polite"
+                      className="swamp-modal-enter pointer-events-none absolute bottom-full left-0 mb-1.5 z-20 max-w-[164px] rounded-xl border border-[#FDE68A]/85 bg-gradient-to-b from-[#2A1748]/95 via-[#1C1235]/95 to-[#102527]/95 px-2.5 py-1 shadow-[0_6px_18px_rgba(4,10,14,0.75),0_0_14px_rgba(45,212,191,0.35)]"
+                    >
+                      <div className="flex items-center gap-1 whitespace-nowrap">
+                        <Sparkles
+                          className="w-3 h-3 shrink-0 text-[#FDE047]"
+                          aria-hidden="true"
+                        />
+                        <span className="font-display text-[9.5px] sm:text-[10.5px] font-black tracking-[0.04em] uppercase text-[#FEF08A] leading-none">
+                          COMBO X2 AKTİF!
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[8.5px] sm:text-[9px] font-bold text-[#99F6E4] leading-[1.15] whitespace-nowrap">
+                        Kombo sistemi aktif · 2x puan
+                      </p>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -bottom-1.5 left-5 h-2.5 w-2.5 rotate-45 border-r border-b border-[#FDE68A]/80 bg-[#102527]"
+                      />
+                    </div>
+                  )}
+
+                {hud.comboBreakActive && hud.streak === 0 && (
+                  <div
+                    key={`combo-break-${hud.missedCount}`}
+                    data-testid="hud-combo-break"
+                    aria-live="polite"
+                    className="mb-1 px-1.5 py-0.5 rounded-md bg-[#2A1424]/95 border border-[#FCA5A5]/70 font-mono-num text-[8.5px] font-bold text-[#FCA5A5] whitespace-nowrap"
+                  >
+                    COMBO KIRILDI · x1
+                  </div>
+                )}
+
+                {/* Unified Animated Wrapper: Peeking Ghost & Combo Card Share Identical Motion */}
+                <div
+                  key={`combo-wrap-${hud.comboMultiplier}-${hud.comboLevelUpActive ? 1 : 0}-${comboMilestoneShakeKey}`}
+                  data-testid="hud-combo-synced-wrapper"
+                  className={`relative pt-[20px] sm:pt-[26px] ${comboMotionClass} ${
+                    comboMilestoneShakeKey > 0 && activeComboMilestone && COMBO_MILESTONE_META[activeComboMilestone.milestone].shakesComboBadge
+                      ? 'swamp-combo-badge-milestone-shake'
+                      : ''
+                  }`}
+                >
+                  <HudCuteSwampGhost
+                    variant="peeking"
+                    className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 z-10 w-[40px] h-[27px] sm:w-[52px] sm:h-[34px]"
+                  />
+                  <div
+                    data-testid="hud-combo"
+                    data-combo-tier={comboTier}
+                    data-combo-mult={hud.comboMultiplier}
+                    aria-live="polite"
+                    className={`swamp-ref-combo-card ${comboTierClass} relative rounded-lg px-1.5 py-1.5 sm:px-2.5 sm:py-1.5 flex items-center gap-1 sm:gap-2`}
+                  >
+                    {/* Tiny glowing corner fireflies */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-1 -left-0.5 h-1.5 w-1.5 rounded-full bg-[#9FFFB2] shadow-[0_0_5px_#9FFFB2]"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-1 -right-0.5 h-1.5 w-1.5 rounded-full bg-[#9FFFB2] shadow-[0_0_5px_#9FFFB2]"
+                    />
+                    <div className="flex items-baseline gap-0.5 whitespace-nowrap">
+                      <span
+                        data-testid="hud-combo-label"
+                        className={`text-[8px] sm:text-[9.5px] font-black tracking-[0.03em] uppercase leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
+                          hud.comboMultiplier >= 4 ? 'text-[#FEF08A]' : 'text-[#F4EEFF]'
+                        }`}
+                      >
+                        COMBO
+                      </span>
+                      <span
+                        data-testid="hud-combo-value"
+                        className={`font-mono-num text-[10px] sm:text-[12px] font-black leading-none tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] ${
+                          hud.comboMultiplier >= 4
+                            ? 'text-[#FFF7B2]'
+                            : hud.comboMultiplier >= 2
+                            ? 'text-[#FFE699]'
+                            : 'text-[#FFFFFF]'
+                        }`}
+                      >
+                        X{formatComboMultiplier(hud.streak)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-0.5 min-w-[26px] sm:min-w-[36px]">
+                      <span
+                        data-testid="hud-combo-progress"
+                        className={`font-mono-num text-[7.5px] sm:text-[9px] font-extrabold leading-none whitespace-nowrap tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
+                          hud.comboMultiplier >= 4 ? 'text-[#FFF8D6]' : 'text-[#E7E0FA]'
+                        }`}
+                      >
+                        {hud.comboNextThreshold !== null
+                          ? `${hud.streak}/${hud.comboNextThreshold}`
+                          : 'MAX'}
+                      </span>
+
+                      <div className="flex items-center gap-[2px] sm:gap-[2.5px]" aria-hidden="true">
+                        {Array.from({ length: hud.comboStepSize }).map((_, idx) => {
+                          const active = hud.comboMultiplier >= 5 || idx < hud.comboProgressInTier;
+                          return (
+                            <span
+                              key={idx}
+                              className={`h-[3.5px] w-[3.5px] sm:h-[4.5px] sm:w-[4.5px] rounded-full transition-colors duration-150 ${
+                                active
+                                  ? hud.comboMultiplier >= 4
+                                    ? 'bg-[#FDE047] shadow-[0_0_5px_#FACC15]'
+                                    : 'bg-[#68F7E8] shadow-[0_0_4px_#68F7E8]'
+                                  : 'bg-[#6C618E]'
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* BOTTOM CENTER-LEFT: 5 Evenly-Spaced Ornate Square Ability Slots (Always Shifted Left of Helper Slot) */}
+              {(hud.phase === 'playing' ||
+                (hud.phase === 'paused' && (levelGiftModalOpen || ghostIntroNoticeOpen))) &&
+                onActivateAbility && (
+                  <div
+                    data-testid="hud-ability-bar"
+                    role="toolbar"
+                    aria-label="Aktif yetenek çubuğu"
+                    className="pointer-events-auto flex-1 flex items-end justify-start pl-0.5 sm:pl-2 gap-1 min-[410px]:gap-1.5 sm:gap-2 pb-0.5"
+                  >
+                    {ABILITY_IDS.map((abilityId) => {
+                      const def = ABILITY_DEFINITIONS[abilityId];
+                      const charges = abilityCharges?.[abilityId] ?? 0;
+                      const slot = hud.abilities?.slots?.[abilityId];
+                      const activeSec = slot?.activeRemaining ?? 0;
+                      const cooldownSec = slot?.cooldownRemaining ?? 0;
+                      const used = slot?.usesThisLevel ?? 0;
+                      const maxUses = slot?.maxUsesPerLevel ?? 1;
+                      const capReached = used >= maxUses;
+                      const isActive = activeSec > 0.05;
+                      const isTargeting =
+                        abilityId === 'ability_magic_net' &&
+                        Boolean(hud.abilities?.netTargetingActive);
+                      const onCooldown = cooldownSec > 0.05;
+                      const hasStock = hud.isAdminTest || charges > 0;
+                      const canTrigger = hasStock && !isActive && !onCooldown && !capReached;
+                      const isGuided = guidedAbilityId === abilityId && canTrigger && !isTargeting;
+
+                      return (
+                        <button
+                          key={abilityId}
+                          type="button"
+                          tabIndex={-1}
+                          data-testid={`ability-btn-${abilityId}`}
+                          data-charges={charges}
+                          data-active={isActive ? 'true' : 'false'}
+                          data-targeting={isTargeting ? 'true' : 'false'}
+                          data-cooldown={Math.ceil(cooldownSec)}
+                          data-used={used}
+                          data-max-uses={maxUses}
+                          data-guided-highlight={isGuided ? 'true' : 'false'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            e.currentTarget.blur();
+                            onActivateAbility(abilityId);
+                          }}
+                          title={`${def.name} (${def.durationSec} sn) · Stok: ${charges}`}
+                          aria-label={`${def.name}, stok ${charges}`}
+                          className={`swamp-ref-ability-slot relative flex h-[38px] w-[38px] min-[400px]:h-[42px] min-[400px]:w-[42px] sm:h-[50px] sm:w-[50px] shrink-0 items-center justify-center rounded-xl p-[2.5px] sm:p-[3px] transition-transform cursor-pointer select-none ${
+                            isTargeting
+                              ? 'swamp-ability-guided-pulse !border-[#4ADE80] ring-2 ring-[#86EFAC]/85 scale-105'
+                              : isActive
+                              ? '!border-[#FDE047] ring-2 ring-[#FDE047]/70 scale-105'
+                              : isGuided
+                              ? 'swamp-ability-guided-pulse !border-[#FDE047]'
+                              : canTrigger
+                              ? 'hover:brightness-110 active:scale-95'
+                              : 'opacity-80'
+                          }`}
+                        >
+                          {/* Purple crystal glint on top-right corner */}
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute -top-1 -right-1 h-2 w-2 sm:h-2.5 sm:w-2.5 rotate-45 rounded-[2px] border border-[#240F38] bg-gradient-to-br from-[#E2B5FF] to-[#8C3CE8] shadow-[0_0_5px_rgba(176,92,255,0.65)]"
+                          />
+
+                          {/* Recessed Dark Inner Icon Well */}
+                          <div className="swamp-ref-ability-slot-well flex h-full w-full items-center justify-center rounded-lg overflow-hidden">
+                            <ShopItemArt
+                              itemId={abilityId}
+                              dimmed={!hasStock || capReached}
+                              className="h-6 w-6 min-[400px]:h-7 min-[400px]:w-7 sm:h-8 sm:w-8 drop-shadow-[0_1.5px_2px_rgba(0,0,0,0.75)]"
+                            />
+                          </div>
+
+                          {/* Circular Stock Badge (Bottom-Right, Matching Reference) */}
+                          <span
+                            className={`pointer-events-none absolute -bottom-1.5 -right-1.5 flex h-[17px] min-w-[17px] sm:h-[20px] sm:min-w-[20px] items-center justify-center rounded-full border-[1.6px] border-[#1A100A] px-1 font-mono-num text-[9px] sm:text-[10.5px] font-black leading-none shadow-[0_2px_3px_rgba(0,0,0,0.7)] ${
+                              hasStock
+                                ? 'bg-gradient-to-b from-[#FFCE4B] to-[#E68A1E] text-[#221004]'
+                                : 'bg-gradient-to-b from-[#454D61] to-[#282D3B] text-[#E5E7EB]'
+                            }`}
+                          >
+                            {hud.isAdminTest ? '∞' : charges}
+                          </span>
+
+                          {/* Active duration, manual targeting tag, guided use cue, or cooldown countdown pill */}
+                          {isTargeting ? (
+                            <span
+                              data-testid="net-targeting-tag"
+                              className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-[#4ADE80] border border-[#143324] px-1 py-0.5 font-mono-num text-[8px] font-black uppercase leading-none text-[#0F291D] whitespace-nowrap shadow"
+                            >
+                              HEDEF
+                            </span>
+                          ) : isActive ? (
+                            <span className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 rounded bg-[#FDE047] border border-[#26180E] px-1 font-mono-num text-[9px] font-black leading-tight text-[#26180E] whitespace-nowrap shadow">
+                              {activeSec.toFixed(1)}s
+                            </span>
+                          ) : isGuided ? (
+                            <span
+                              data-testid="guided-ability-tag"
+                              className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-[#FDE047] border border-[#26180E] px-1 py-0.5 font-mono-num text-[8px] font-black uppercase leading-none text-[#26180E] whitespace-nowrap shadow"
+                            >
+                              KULLAN
+                            </span>
+                          ) : onCooldown ? (
+                            <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[10px] bg-[#0B1612]/76 font-mono-num text-xs font-black text-[#FDE68A]">
+                              {Math.ceil(cooldownSec)}s
+                            </span>
+                          ) : capReached ? (
+                            <span className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 rounded bg-[#374151] border border-[#111827] px-1 font-mono-num text-[8px] font-extrabold leading-tight text-[#D1D5DB] whitespace-nowrap">
+                              LİMİT
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+              {/* BOTTOM RIGHT: Reserved Distinct Companion Pedestal Slot (Empty when no helper equipped) */}
+              <div
+                data-testid="hud-helper-right-slot"
+                className="relative flex w-[48px] min-[400px]:w-[52px] sm:w-[60px] shrink-0 flex-col items-end justify-end pb-0.5"
+              >
+                {/* Non-blocking Helper Control Popover Anchored Above Bottom-Right Frame */}
                 {helperMenuOpen && showHelperCompanion && hud.helperCompanion && (
                   <div
                     data-testid="hud-helper-popover"
                     onClick={(e) => e.stopPropagation()}
-                    className="pointer-events-auto mb-1.5 w-60 rounded-xl border border-[#E6B856]/70 bg-[#0F1B26]/95 p-2 shadow-2xl backdrop-blur-sm"
+                    className="pointer-events-auto absolute bottom-full right-0 mb-2 z-40 w-60 rounded-xl border-2 border-[#E6B856]/80 bg-[#140F28]/96 p-2.5 shadow-2xl backdrop-blur-sm"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
@@ -973,8 +1383,8 @@ export function GameHud({
                     )}
 
                     {ownedHelperIds.length > 1 && onSelectActiveHelper && (
-                      <div className="mt-2 pt-1.5 border-t border-[#26414D]">
-                        <div className="text-[9px] font-bold uppercase tracking-wider text-[#8FB1A6] mb-1">
+                      <div className="mt-2 pt-1.5 border-t border-[#3B2A5A]">
+                        <div className="text-[9px] font-bold uppercase tracking-wider text-[#C4B5FD] mb-1">
                           Yardımcı Değiştir (Tek Aktif)
                         </div>
                         <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
@@ -993,7 +1403,7 @@ export function GameHud({
                                 className={`shrink-0 flex flex-col items-center gap-0.5 rounded-lg border px-1.5 py-1 transition cursor-pointer ${
                                   selected
                                     ? 'border-[#FACC15] bg-[#2D2212]'
-                                    : 'border-[#274650] bg-[#10232B] hover:border-[#5D958B]'
+                                    : 'border-[#4A3670] bg-[#191230] hover:border-[#5EEAD4]'
                                 }`}
                               >
                                 <div className="w-7 h-7 flex items-center justify-center">
@@ -1023,135 +1433,7 @@ export function GameHud({
                   </div>
                 )}
 
-                {hud.comboBreakActive && hud.streak === 0 && (
-                  <div
-                    key={`combo-break-${hud.missedCount}`}
-                    data-testid="hud-combo-break"
-                    aria-live="polite"
-                    className="mb-0.5 px-1.5 py-0.5 rounded-md bg-[var(--color-dark)] border border-[#FCA5A5]/70 font-mono-num text-[9px] font-bold text-[#FCA5A5] whitespace-nowrap"
-                  >
-                    COMBO KIRILDI · x1
-                  </div>
-                )}
-
-                {/* Compact Horizontal Combo Pill matching Gameplay Reference */}
-                <div
-                  key={`combo-${hud.comboMultiplier}-${hud.comboLevelUpActive ? 1 : 0}`}
-                  data-testid="hud-combo"
-                  data-combo-tier={comboTier}
-                  data-combo-mult={hud.comboMultiplier}
-                  aria-live="polite"
-                  className={`swamp-hud-box ${comboTierClass} ${comboMotionClass} !border-[1.5px] !border-[var(--color-light)]/85 rounded-lg px-2 py-1 flex items-center gap-2 shadow-[0_3px_10px_rgba(12,16,26,0.55)]`}
-                >
-                  <div className="flex items-baseline gap-1 whitespace-nowrap">
-                    <span
-                      className={`text-[8.5px] sm:text-[9.5px] font-extrabold tracking-[0.08em] uppercase leading-none ${
-                        hud.comboMultiplier >= 4 ? 'text-[var(--color-dark)]/85' : 'text-[var(--color-muted)]'
-                      }`}
-                    >
-                      COMBO
-                    </span>
-                    <span
-                      className={`font-mono-num text-[12px] sm:text-[13px] font-black leading-none tabular-nums ${
-                        hud.comboMultiplier >= 4
-                          ? 'text-[var(--color-dark)]'
-                          : hud.comboMultiplier >= 2
-                          ? 'text-[var(--color-cream)]'
-                          : 'text-[var(--color-light)]'
-                      }`}
-                    >
-                      x{formatComboMultiplier(hud.streak)}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-col items-end min-w-[46px] sm:min-w-[54px] gap-0.5">
-                    <span
-                      data-testid="hud-combo-progress"
-                      className={`font-mono-num text-[8.5px] sm:text-[9.5px] font-extrabold leading-none whitespace-nowrap tabular-nums ${
-                        hud.comboMultiplier >= 4 ? 'text-[var(--color-dark)]' : 'text-[var(--color-light)]'
-                      }`}
-                    >
-                      {hud.comboNextThreshold !== null
-                        ? `${hud.streak} / ${hud.comboNextThreshold}`
-                        : `${hud.streak} · MAX`}
-                    </span>
-
-                    <div className="h-1 w-full grid grid-cols-5 gap-0.5" aria-hidden="true">
-                      {Array.from({ length: hud.comboStepSize }).map((_, idx) => {
-                        const active = hud.comboMultiplier >= 5 || idx < hud.comboProgressInTier;
-                        return (
-                          <span
-                            key={idx}
-                            className={`h-full rounded-full transition-colors duration-150 ${
-                              active
-                                ? hud.comboMultiplier >= 4
-                                  ? 'bg-[var(--color-dark)]'
-                                  : 'bg-[var(--color-cream)]'
-                                : 'bg-[var(--color-background)]'
-                            }`}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Mobile-only compact restart button on bottom-right */}
-              <div className="sm:hidden pointer-events-auto">
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onRestart();
-                  }}
-                  aria-label="Yeniden Başlat"
-                  title="Yeniden Başlat (R)"
-                  className="swamp-icon-btn w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--color-cream)]"
-                >
-                  <RestartIcon />
-                </button>
-              </div>
-            </div>
-
-            {/* Row 2: Unified Bottom-Left Helper Ghost Dock + Existing 5-Slot Ability Bar */}
-            <div className="w-full flex flex-col items-center gap-1 pointer-events-none">
-              {(abilityNotice ||
-                hud.abilities?.netTargetingActive ||
-                (guidedAbilityId && guidedAbilityPrompt)) && (
-                <div
-                  role="status"
-                  data-testid={
-                    abilityNotice
-                      ? 'hud-ability-notice'
-                      : hud.abilities?.netTargetingActive
-                      ? 'hud-net-targeting-prompt'
-                      : 'hud-guided-ability-prompt'
-                  }
-                  className={`max-w-[min(78vw,320px)] rounded-lg border px-2.5 py-0.5 text-center text-[11px] sm:text-[12px] font-bold leading-snug break-words shadow ${
-                    hud.abilities?.netTargetingActive && !abilityNotice
-                      ? 'bg-[#123326]/95 border-[#4ADE80] text-[#BBF7D0]'
-                      : abilityNotice
-                      ? 'bg-[var(--color-dark)]/92 border-[var(--color-cream)]/80 text-[var(--color-cream)]'
-                      : 'bg-[#1D2F27]/95 border-[#FDE047] text-[#FEF08A]'
-                  }`}
-                >
-                  {abilityNotice ??
-                    (hud.abilities?.netTargetingActive
-                      ? 'Sihirli Ağ hazır: Sabitlemek istediğin hayalete dokun!'
-                      : guidedAbilityPrompt)}
-                </div>
-              )}
-
-              <div
-                className={`w-full flex flex-nowrap items-end gap-2 sm:gap-3 ${
-                  showHelperCompanion && hud.helperCompanion
-                    ? 'justify-start sm:justify-center'
-                    : 'justify-center'
-                }`}
-              >
-                {/* Bottom-Left Unified Active Helper Ghost Dock (All helpers share this exact slot) */}
+                {/* Active Helper Companion inside its own prominent ornate frame (distinct from the 5 item slots) */}
                 {showHelperCompanion && hud.helperCompanion && (
                   <button
                     type="button"
@@ -1171,16 +1453,15 @@ export function GameHud({
                       e.currentTarget.blur();
                       setHelperMenuOpen((prev) => !prev);
                     }}
-                    className={`pointer-events-auto relative shrink-0 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center rounded-2xl transition-transform duration-150 cursor-pointer select-none ${
+                    className={`pointer-events-auto relative shrink-0 h-[48px] w-[48px] min-[400px]:h-[52px] min-[400px]:w-[52px] sm:h-[58px] sm:w-[58px] flex items-center justify-center rounded-full border-[2.5px] border-[#FACC15] bg-[radial-gradient(circle_at_50%_36%,#4B247C_0%,#241242_62%,#120B24_100%)] shadow-[0_0_16px_rgba(192,132,252,0.5),0_4px_10px_rgba(0,0,0,0.7),inset_0_2px_4px_rgba(254,240,138,0.4)] transition-transform duration-150 cursor-pointer select-none ${
                       hud.helperCompanion.flashActive
-                        ? 'scale-110'
+                        ? 'scale-110 ring-2 ring-[#5EEAD4]'
                         : 'hover:scale-105 active:scale-95'
                     }`}
                   >
-                    {/* Active Character Artwork floating seamlessly over the swamp corner */}
                     {hud.helperCompanion.helperId === PHOENIX_HELPER_ID ? (
                       <PhoenixGhostArt
-                        className="w-14 h-14 sm:w-16 sm:h-16 drop-shadow-lg"
+                        className="w-10 h-10 sm:w-12 sm:h-12 drop-shadow-lg"
                         dimmed={
                           !hud.helperCompanion.enabled ||
                           hud.helperCompanion.phoenixQuotaExhausted
@@ -1192,13 +1473,12 @@ export function GameHud({
                         src={hud.helperCompanion.spritePath}
                         alt={hud.helperCompanion.name}
                         draggable={false}
-                        className={`w-12 h-12 sm:w-14 sm:h-14 object-contain rounded-xl select-none drop-shadow-md transition-all ${
+                        className={`w-9 h-9 sm:w-11 sm:h-11 object-contain select-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-all ${
                           !hud.helperCompanion.enabled ? 'opacity-40 grayscale' : ''
                         }`}
                       />
                     )}
 
-                    {/* Compact daily 2-hour remaining quota micro-badge strictly for Efsanevi Anka */}
                     {hud.helperCompanion.helperId === PHOENIX_HELPER_ID && (
                       <span
                         data-testid="hud-phoenix-quota"
@@ -1206,7 +1486,7 @@ export function GameHud({
                         data-quota-exhausted={
                           hud.helperCompanion.phoenixQuotaExhausted ? 'true' : 'false'
                         }
-                        className={`pointer-events-none absolute -top-1.5 left-1/2 -translate-x-1/2 rounded-full border px-1.5 py-[1px] font-mono-num text-[7.5px] font-black leading-none whitespace-nowrap shadow ${
+                        className={`pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 rounded-full border px-1.5 py-[1px] font-mono-num text-[7.5px] font-black leading-none whitespace-nowrap shadow ${
                           hud.helperCompanion.phoenixQuotaExhausted
                             ? 'bg-[#450A0A] border-[#F87171] text-[#FECACA]'
                             : 'bg-[#2E1405]/95 border-[#FBBF24] text-[#FEF08A]'
@@ -1218,10 +1498,9 @@ export function GameHud({
                       </span>
                     )}
 
-                    {/* Compact bottom status pill (timed attack countdown / tap progress / KAPALI / SÜRE DOLDU) */}
                     <span
                       data-testid="hud-helper-progress-text"
-                      className={`pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full border px-1.5 py-[1px] font-mono-num text-[8px] font-black leading-none whitespace-nowrap shadow ${
+                      className={`pointer-events-none absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-full border px-1.5 py-[1px] font-mono-num text-[7.5px] font-black leading-none whitespace-nowrap shadow ${
                         !hud.helperCompanion.enabled
                           ? 'bg-[#1E293B] border-[#64748B] text-[#CBD5E1]'
                           : hud.helperCompanion.helperId === PHOENIX_HELPER_ID &&
@@ -1239,6 +1518,8 @@ export function GameHud({
                         : hud.helperCompanion.helperId === PHOENIX_HELPER_ID &&
                           hud.helperCompanion.phoenixQuotaExhausted
                         ? 'SÜRE DOLDU'
+                        : hud.helperCompanion.isContinuousAttack
+                        ? 'SÜREKLİ'
                         : hud.helperCompanion.attackMode === 'timed_real_attack'
                         ? `${Math.max(
                             0.1,
@@ -1248,127 +1529,16 @@ export function GameHud({
                         : `${hud.helperCompanion.validTapCount}/${hud.helperCompanion.effectiveTapInterval}`}
                     </span>
 
-                    {/* Catch counter micro-badge top-right */}
                     {hud.helperCompanion.autoCatchCount > 0 && (
                       <span
                         data-testid="hud-helper-catch-count"
-                        className="pointer-events-none absolute -top-0.5 -right-0.5 rounded-full bg-[#F59E0B] border border-[#26180E] px-1 py-[1px] font-mono-num text-[8px] font-black leading-none text-[#1C1005] shadow"
+                        className="pointer-events-none absolute -top-0.5 -right-0.5 rounded-full bg-[#F59E0B] border border-[#26180E] px-1 py-[1px] font-mono-num text-[7.5px] font-black leading-none text-[#1C1005] shadow"
                       >
                         +{hud.helperCompanion.autoCatchCount}
                       </span>
                     )}
                   </button>
                 )}
-
-                {/* Existing 5-Slot In-Game Ability Bar directly beside the Helper Ghost */}
-                {(hud.phase === 'playing' || (hud.phase === 'paused' && levelGiftModalOpen)) &&
-                  onActivateAbility && (
-                    <div
-                      data-testid="hud-ability-bar"
-                      role="toolbar"
-                      aria-label="Aktif yetenek çubuğu"
-                      className="pointer-events-auto inline-flex items-center justify-center gap-1 sm:gap-2 rounded-2xl border-2 border-[#26180E] bg-[#162722]/92 px-1.5 sm:px-2 py-1 shadow-[0_3px_0_rgba(12,20,17,0.75)]"
-                    >
-                      {ABILITY_IDS.map((abilityId) => {
-                        const def = ABILITY_DEFINITIONS[abilityId];
-                        const charges = abilityCharges?.[abilityId] ?? 0;
-                        const slot = hud.abilities?.slots?.[abilityId];
-                        const activeSec = slot?.activeRemaining ?? 0;
-                        const cooldownSec = slot?.cooldownRemaining ?? 0;
-                        const used = slot?.usesThisLevel ?? 0;
-                        const maxUses = slot?.maxUsesPerLevel ?? 1;
-                        const capReached = used >= maxUses;
-                        const isActive = activeSec > 0.05;
-                        const isTargeting =
-                          abilityId === 'ability_magic_net' &&
-                          Boolean(hud.abilities?.netTargetingActive);
-                        const onCooldown = cooldownSec > 0.05;
-                        const hasStock = hud.isAdminTest || charges > 0;
-                        const canTrigger = hasStock && !isActive && !onCooldown && !capReached;
-                        const isGuided = guidedAbilityId === abilityId && canTrigger && !isTargeting;
-
-                        return (
-                          <button
-                            key={abilityId}
-                            type="button"
-                            tabIndex={-1}
-                            data-testid={`ability-btn-${abilityId}`}
-                            data-charges={charges}
-                            data-active={isActive ? 'true' : 'false'}
-                            data-targeting={isTargeting ? 'true' : 'false'}
-                            data-cooldown={Math.ceil(cooldownSec)}
-                            data-used={used}
-                            data-max-uses={maxUses}
-                            data-guided-highlight={isGuided ? 'true' : 'false'}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              e.currentTarget.blur();
-                              onActivateAbility(abilityId);
-                            }}
-                            title={`${def.name} (${def.durationSec} sn) · Stok: ${charges}`}
-                            aria-label={`${def.name}, stok ${charges}`}
-                            className={`relative flex h-10 w-10 sm:h-12 sm:w-12 shrink-0 flex-col items-center justify-center rounded-xl border-2 transition-transform cursor-pointer select-none ${
-                              isTargeting
-                                ? 'swamp-ability-guided-pulse border-[#4ADE80] bg-gradient-to-b from-[#2A6F4E] to-[#17422E] ring-2 ring-[#86EFAC]/80 scale-105'
-                                : isActive
-                                ? 'border-[#FDE047] bg-gradient-to-b from-[#356354] to-[#1E4036] ring-2 ring-[#FDE047]/65 scale-105'
-                                : isGuided
-                                ? 'swamp-ability-guided-pulse border-[#FDE047] bg-gradient-to-b from-[#FEF08A] to-[#E5B84B]'
-                                : canTrigger
-                                ? 'border-[#26180E] bg-gradient-to-b from-[#EBD5AB] to-[#CCA974] hover:brightness-105 active:scale-95 shadow-[0_2px_0_#26180E]'
-                                : 'border-[#26180E]/75 bg-[#2A3D36]/80 opacity-65'
-                            }`}
-                          >
-                            <ShopItemArt
-                              itemId={abilityId}
-                              dimmed={!hasStock || capReached}
-                              className="h-7 w-7 sm:h-9 sm:w-9"
-                            />
-
-                            {/* Stock count badge (bottom-right) */}
-                            <span
-                              className={`pointer-events-none absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-md border border-[#26180E] px-1 font-mono-num text-[9px] font-black leading-none ${
-                                hasStock
-                                  ? 'bg-[#F6C844] text-[#26180E]'
-                                  : 'bg-[#4B5563] text-[#E5E7EB]'
-                              }`}
-                            >
-                              {hud.isAdminTest ? '∞' : charges}
-                            </span>
-
-                            {/* Active duration, manual targeting tag, guided use cue, or cooldown countdown pill */}
-                            {isTargeting ? (
-                              <span
-                                data-testid="net-targeting-tag"
-                                className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-[#4ADE80] border border-[#143324] px-1 py-0.5 font-mono-num text-[8px] font-black uppercase leading-none text-[#0F291D] whitespace-nowrap shadow"
-                              >
-                                HEDEF
-                              </span>
-                            ) : isActive ? (
-                              <span className="pointer-events-none absolute -top-1.5 left-1/2 -translate-x-1/2 rounded bg-[#FDE047] border border-[#26180E] px-1 font-mono-num text-[9px] font-black leading-tight text-[#26180E] whitespace-nowrap">
-                                {activeSec.toFixed(1)}s
-                              </span>
-                            ) : isGuided ? (
-                              <span
-                                data-testid="guided-ability-tag"
-                                className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-[#FDE047] border border-[#26180E] px-1 py-0.5 font-mono-num text-[8px] font-black uppercase leading-none text-[#26180E] whitespace-nowrap shadow"
-                              >
-                                KULLAN
-                              </span>
-                            ) : onCooldown ? (
-                              <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[10px] bg-[#0B1612]/72 font-mono-num text-xs font-black text-[#FDE68A]">
-                                {Math.ceil(cooldownSec)}s
-                              </span>
-                            ) : capReached ? (
-                              <span className="pointer-events-none absolute -top-1.5 left-1/2 -translate-x-1/2 rounded bg-[#374151] border border-[#111827] px-1 font-mono-num text-[8px] font-extrabold leading-tight text-[#D1D5DB] whitespace-nowrap">
-                                LİMİT
-                              </span>
-                            ) : null}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
               </div>
             </div>
           </div>
@@ -1486,12 +1656,14 @@ export function GameHud({
         !levelCompleteOpen &&
         !levelCompleteCelebrating &&
         !levelGiftModalOpen &&
+        !ghostIntroNoticeOpen &&
         !shopOpen &&
         !progressionOpen &&
         !dailyLoginOpen &&
         !settingsOpen &&
         !tutorialGuideOpen &&
-        !parentalGateOpen && (
+        !parentalGateOpen &&
+        !startConfirmOpen && (
         <div className="pointer-events-auto">
           <SwampOrnateModalShell
             ariaLabelledBy="pause-title"
@@ -1738,16 +1910,10 @@ export function GameHud({
               {isCompletedSummary ? 'Oyun Tamamlandı!' : 'Oyun Bitti'}
             </h2>
 
-            {/* Selected Difficulty & Multiplier Pill */}
+            {/* Selected Difficulty Pill */}
             <div className="mt-2 inline-flex items-center gap-2 rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] px-3 py-1 font-mono-num text-xs font-bold">
               <span data-testid="summary-difficulty" className="text-[var(--color-light)]">
                 {DIFFICULTY_PROFILES[hud.summary.difficulty].label}
-              </span>
-              <span className="text-[var(--color-swamp)]" aria-hidden="true">
-                ·
-              </span>
-              <span data-testid="summary-multiplier" className="text-[var(--color-cream)]">
-                {formatDifficultyMultiplier(hud.summary.difficulty)} Çarpan
               </span>
             </div>
 

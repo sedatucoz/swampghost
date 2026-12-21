@@ -48,217 +48,317 @@ function renderHelperArt(itemId: string) {
   );
 }
 
-/** 5 hand-drawn cartoon Swamp Ghost ability icons (matching #26180E ink & wood/swamp palette) */
+/** 5 standardized glossy cartoon Swamp Ghost ability icons (matching Victory shelf & Deals reference artwork) */
 function renderAbilityArt(itemId: string) {
   switch (itemId) {
-    // 1. Sihirli Fener — glowing frost-cyan swamp lantern on wooden handle
+    // 1. Sihirli Fener — ornate dark-bronze & wood swamp lantern with bright glowing cyan crystal chamber
     case 'ability_magic_lantern':
       return (
         <svg viewBox="0 0 96 96" className="w-full h-full overflow-visible" fill="none" aria-hidden="true">
-          <ellipse cx="48" cy="84" rx="26" ry="5.5" fill={INK} opacity="0.22" />
-          {/* Soft frost aura */}
-          <circle cx="48" cy="52" r="28" fill="#67E8F9" opacity="0.24" />
+          <defs>
+            <radialGradient id="art-lantern-aura" cx="50%" cy="54%" r="42%">
+              <stop offset="0%" stopColor="#67E8F9" stopOpacity="0.65" />
+              <stop offset="65%" stopColor="#22D3EE" stopOpacity="0.18" />
+              <stop offset="100%" stopColor="#0891B2" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id="art-lantern-glass" x1="48" y1="36" x2="48" y2="73" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#ECFEFF" />
+              <stop offset="48%" stopColor="#67E8F9" />
+              <stop offset="100%" stopColor="#06B6D4" />
+            </linearGradient>
+            <linearGradient id="art-lantern-metal" x1="28" y1="18" x2="68" y2="82" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#947458" />
+              <stop offset="50%" stopColor="#5C4432" />
+              <stop offset="100%" stopColor="#35251B" />
+            </linearGradient>
+          </defs>
+          <ellipse cx="48" cy="84" rx="25" ry="5" fill="#0B0F1A" opacity="0.34" />
+          <circle cx="48" cy="54" r="34" fill="url(#art-lantern-aura)" />
           {/* Top carrying ring */}
-          <path d="M38 20 C38 11, 58 11, 58 20" stroke="#7A5635" strokeWidth="4.2" strokeLinecap="round" />
-          <path d="M38 20 C38 11, 58 11, 58 20" stroke={INK} strokeWidth="2.2" strokeLinecap="round" />
-          {/* Lantern peaked roof */}
+          <circle cx="48" cy="17" r="7.5" stroke={INK} strokeWidth="6.2" />
+          <circle cx="48" cy="17" r="7.5" stroke="#B68B5A" strokeWidth="2.8" />
+          {/* Peaked pagoda bronze cap */}
           <path
-            d="M27 33 L48 18 L69 33 Z"
-            fill="#6E4B2B"
+            d="M25 34 Q48 19 71 34 L66 39 H30 Z"
+            fill="url(#art-lantern-metal)"
             stroke={INK}
             strokeWidth="3"
             strokeLinejoin="round"
           />
-          <rect x="29" y="32" width="38" height="6" rx="3" fill="#9B6E43" stroke={INK} strokeWidth="2.6" />
-          {/* Glowing frost glass chamber */}
+          <rect x="28" y="34" width="40" height="5.5" rx="2.75" fill="#B88E5E" stroke={INK} strokeWidth="2.4" />
+          {/* Glowing turquoise-cyan glass chamber */}
           <path
-            d="M33 38 L63 38 L60 72 L36 72 Z"
-            fill="#A5F3FC"
+            d="M32 39.5 L64 39.5 L61 73 L35 73 Z"
+            fill="url(#art-lantern-glass)"
             stroke={INK}
             strokeWidth="3"
             strokeLinejoin="round"
           />
-          <path d="M38 42 L58 42 L56 67 L40 67 Z" fill="#ECFEFF" opacity="0.72" />
-          {/* Inner crystal flame / snowflake core */}
+          {/* Inner blazing frost-star light */}
+          <path d="M38 43 L58 43 L56 68 L40 68 Z" fill="#FFFFFF" opacity="0.58" />
           <path
-            d="M48 44 L51 51 L58 54 L51 57 L48 64 L45 57 L38 54 L45 51 Z"
-            fill="#38BDF8"
-            stroke="#0369A1"
-            strokeWidth="1.8"
+            d="M48 44 L51.2 52.2 L59 55.5 L51.2 58.8 L48 67 L44.8 58.8 L37 55.5 L44.8 52.2 Z"
+            fill="#FFFFFF"
+            stroke="#22D3EE"
+            strokeWidth="1.5"
             strokeLinejoin="round"
           />
-          {/* Metal side ribs */}
-          <path d="M40 38 L41 72 M56 38 L55 72" stroke={INK} strokeWidth="2" opacity="0.55" />
-          {/* Wooden base */}
-          <rect x="28" y="71" width="40" height="9" rx="4" fill="#8B5E36" stroke={INK} strokeWidth="3" />
-          {/* Tiny frost sparkles */}
-          <circle cx="22" cy="46" r="2.8" fill="#BAE6FD" stroke={INK} strokeWidth="1.2" />
-          <circle cx="75" cy="42" r="2.4" fill="#E0F2FE" stroke={INK} strokeWidth="1.2" />
+          {/* Metal cage mullions */}
+          <path d="M40.5 39.5 L41.5 73 M55.5 39.5 L54.5 73" stroke="#3D2B1F" strokeWidth="2.6" />
+          {/* Heavy carved base */}
+          <path
+            d="M27 72 H69 L72 79.5 Q48 83 24 79.5 Z"
+            fill="url(#art-lantern-metal)"
+            stroke={INK}
+            strokeWidth="3"
+            strokeLinejoin="round"
+          />
+          <path d="M33 75.5 H63" stroke="#D6A96E" strokeWidth="1.8" strokeLinecap="round" opacity="0.65" />
+          {/* Floating magic wisps */}
+          <path d="M19 46 L20.8 49.2 L24 51 L20.8 52.8 L19 56 L17.2 52.8 L14 51 L17.2 49.2 Z" fill="#A5F3FC" />
+          <circle cx="75" cy="43" r="2.6" fill="#67E8F9" />
+          <circle cx="72" cy="61" r="1.8" fill="#CFFAFE" />
         </svg>
       );
 
-    // 2. Zaman Kum Saati — carved wood & brass hourglass with glowing turquoise sand
+    // 2. Zaman Kum Saati — carved bronze-wood hourglass with shimmering cyan-turquoise & golden sand
     case 'ability_hourglass':
       return (
         <svg viewBox="0 0 96 96" className="w-full h-full overflow-visible" fill="none" aria-hidden="true">
-          <ellipse cx="48" cy="84" rx="26" ry="5.5" fill={INK} opacity="0.22" />
-          <circle cx="48" cy="48" r="28" fill="#5EEAD4" opacity="0.2" />
-          {/* Glass bulbs */}
+          <defs>
+            <linearGradient id="art-hg-wood" x1="20" y1="14" x2="76" y2="82" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#E3AF66" />
+              <stop offset="50%" stopColor="#A86E34" />
+              <stop offset="100%" stopColor="#6B3F1B" />
+            </linearGradient>
+            <linearGradient id="art-hg-glass" x1="30" y1="22" x2="66" y2="74" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#E0F7FA" stopOpacity="0.92" />
+              <stop offset="55%" stopColor="#A5F3FC" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="#67E8F9" stopOpacity="0.72" />
+            </linearGradient>
+            <linearGradient id="art-hg-sand" x1="48" y1="28" x2="48" y2="72" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#5EEAD4" />
+              <stop offset="55%" stopColor="#22D3EE" />
+              <stop offset="100%" stopColor="#F5C445" />
+            </linearGradient>
+          </defs>
+          <ellipse cx="48" cy="84" rx="26" ry="5" fill="#0B0F1A" opacity="0.34" />
+          <circle cx="48" cy="49" r="30" fill="#2DD4BF" opacity="0.2" />
+          {/* Side decorative brass rods */}
+          <rect x="26" y="21" width="5.5" height="54" rx="2.5" fill="url(#art-hg-wood)" stroke={INK} strokeWidth="2.4" />
+          <rect x="64.5" y="21" width="5.5" height="54" rx="2.5" fill="url(#art-hg-wood)" stroke={INK} strokeWidth="2.4" />
+          {/* Hourglass glass body */}
           <path
-            d="M30 22 C30 39, 43 44, 45 48 C43 52, 30 57, 30 74 L66 74 C66 57, 53 52, 51 48 C53 44, 66 39, 66 22 Z"
-            fill="#E0F7F4"
+            d="M31 22 C31 39, 43.5 44, 45.2 48 C43.5 52, 31 57, 31 74 L65 74 C65 57, 52.5 52, 50.8 48 C52.5 44, 65 39, 65 22 Z"
+            fill="url(#art-hg-glass)"
             stroke={INK}
             strokeWidth="3"
             strokeLinejoin="round"
           />
-          {/* Top sand pool */}
-          <path d="M35 30 C37 38, 44 42, 48 45 C52 42, 59 38, 61 30 Z" fill="#2DD4BF" />
+          {/* Upper glowing cyan sand */}
+          <path d="M35.5 29 C37.5 38, 44 42.5, 48 45.5 C52 42.5, 58.5 38, 60.5 29 Z" fill="#22D3EE" />
+          <path d="M38 30.5 C42 33, 54 33, 58 30.5" stroke="#CFFAFE" strokeWidth="1.8" strokeLinecap="round" opacity="0.8" />
           {/* Falling sand stream */}
-          <path d="M48 46 L48 64" stroke="#14B8A6" strokeWidth="3.2" strokeLinecap="round" strokeDasharray="3 3" />
-          {/* Bottom sand mound */}
-          <path d="M34 72 C37 64, 43 61, 48 61 C53 61, 59 64, 62 72 Z" fill="#F6C844" stroke="#B47A14" strokeWidth="1.5" />
-          {/* Glass highlight */}
-          <path d="M35 27 C36 33, 39 38, 43 41" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" opacity="0.9" />
-          {/* Side brass pillars */}
-          <rect x="25" y="21" width="5" height="54" rx="2" fill="#C99A4E" stroke={INK} strokeWidth="2.2" />
-          <rect x="66" y="21" width="5" height="54" rx="2" fill="#C99A4E" stroke={INK} strokeWidth="2.2" />
-          {/* Top & bottom carved wooden caps */}
-          <rect x="21" y="14" width="54" height="9" rx="4" fill="#8B5E36" stroke={INK} strokeWidth="3" />
-          <rect x="21" y="73" width="54" height="9" rx="4" fill="#8B5E36" stroke={INK} strokeWidth="3" />
+          <path d="M48 46 L48 63" stroke="#67E8F9" strokeWidth="3.2" strokeLinecap="round" strokeDasharray="3.2 2.6" />
+          {/* Lower glowing gold/turquoise sand mound */}
+          <path
+            d="M34 72.5 C37 64, 43 60.5, 48 60.5 C53 60.5, 59 64, 62 72.5 Z"
+            fill="url(#art-hg-sand)"
+            stroke="#9A6118"
+            strokeWidth="1.5"
+          />
+          {/* Specular glass highlights */}
+          <path d="M35.5 26 C36.5 33, 39.5 38, 43 41" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" opacity="0.92" />
+          <path d="M36 69 C36.5 64, 38.5 60, 41 58" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" opacity="0.7" />
+          {/* Top & bottom ornate carved caps */}
+          <rect x="21" y="14" width="54" height="9.5" rx="4.5" fill="url(#art-hg-wood)" stroke={INK} strokeWidth="3" />
+          <path d="M27 17.5 H69" stroke="#FDE68A" strokeWidth="1.6" strokeLinecap="round" opacity="0.65" />
+          <rect x="21" y="72.5" width="54" height="9.5" rx="4.5" fill="url(#art-hg-wood)" stroke={INK} strokeWidth="3" />
+          <path d="M27 76 H69" stroke="#FDE68A" strokeWidth="1.6" strokeLinecap="round" opacity="0.55" />
         </svg>
       );
 
-    // 3. Sihirli Ağ — charming wooden handle ghost-catching net with lavender-blue shimmer mesh
+    // 3. Sihirli Ağ — golden-brown wooden handle ghost-catching net with luminous violet-lavender mesh & sparkles
     case 'ability_magic_net':
       return (
         <svg viewBox="0 0 96 96" className="w-full h-full overflow-visible" fill="none" aria-hidden="true">
-          <ellipse cx="48" cy="84" rx="26" ry="5.5" fill={INK} opacity="0.22" />
-          {/* Wooden handle */}
+          <defs>
+            <radialGradient id="art-net-glow" cx="62%" cy="40%" r="38%">
+              <stop offset="0%" stopColor="#D8B4FE" stopOpacity="0.62" />
+              <stop offset="65%" stopColor="#9333EA" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#581C87" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id="art-net-mesh" x1="42" y1="20" x2="80" y2="62" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#DDD6FE" stopOpacity="0.88" />
+              <stop offset="55%" stopColor="#A855F7" stopOpacity="0.78" />
+              <stop offset="100%" stopColor="#6D28D9" stopOpacity="0.88" />
+            </linearGradient>
+          </defs>
+          <ellipse cx="48" cy="84" rx="25" ry="5" fill="#0B0F1A" opacity="0.34" />
+          <circle cx="58" cy="40" r="32" fill="url(#art-net-glow)" />
+          {/* Wooden handle with brass grip ring */}
+          <path d="M20 79 L46 53" stroke={INK} strokeWidth="12.5" strokeLinecap="round" />
+          <path d="M20 79 L46 53" stroke="#9C6432" strokeWidth="7.2" strokeLinecap="round" />
+          <path d="M22 77 L44 55" stroke="#D89F5C" strokeWidth="2.4" strokeLinecap="round" opacity="0.8" />
+          <circle cx="20" cy="79" r="4.5" fill="#F5C445" stroke={INK} strokeWidth="2.2" />
+          {/* Flowing glowing violet mesh pouch */}
           <path
-            d="M22 77 L46 53"
-            stroke="#8B5E36"
-            strokeWidth="8.5"
-            strokeLinecap="round"
-          />
-          <path
-            d="M22 77 L46 53"
-            stroke={INK}
-            strokeWidth="12"
-            strokeLinecap="round"
-            opacity="0.95"
-          />
-          <path
-            d="M22 77 L46 53"
-            stroke="#A57343"
-            strokeWidth="6.5"
-            strokeLinecap="round"
-          />
-          {/* Flowing mesh sack */}
-          <path
-            d="M42 35 C46 21, 66 15, 76 26 C84 35, 81 55, 67 61 C56 66, 44 60, 44 51 Z"
-            fill="#C4B5FD"
-            fillOpacity="0.65"
+            d="M42 35 C46 19, 68 15, 78 27 C86 37, 82 57, 67 63 C55 68, 43 61, 43 51 Z"
+            fill="url(#art-net-mesh)"
             stroke={INK}
             strokeWidth="3"
             strokeLinejoin="round"
           />
-          {/* Mesh crosshatch lines */}
+          {/* Crisp luminous mesh lattice */}
           <path
-            d="M48 31 L74 49 M55 24 L78 39 M46 43 L68 58 M69 22 L48 53 M78 31 L56 60"
-            stroke="#6D28D9"
+            d="M47 30 L75 49 M55 23 L79 39 M45 43 L68 59 M70 21 L48 54 M79 31 L56 61"
+            stroke="#F5D0FE"
             strokeWidth="1.9"
             strokeLinecap="round"
-            opacity="0.72"
+            opacity="0.85"
           />
-          {/* Wooden net hoop */}
+          {/* Golden hoop frame */}
           <ellipse
             cx="50"
             cy="42"
-            rx="11"
-            ry="18"
+            rx="12"
+            ry="19"
             transform="rotate(-38 50 42)"
             fill="none"
             stroke={INK}
-            strokeWidth="7.5"
+            strokeWidth="8"
           />
           <ellipse
             cx="50"
             cy="42"
-            rx="11"
-            ry="18"
+            rx="12"
+            ry="19"
             transform="rotate(-38 50 42)"
             fill="none"
-            stroke="#D4A359"
-            strokeWidth="3.8"
+            stroke="#F5C445"
+            strokeWidth="4.2"
           />
-          {/* Magic sparkle */}
-          <path d="M74 16 L76 20 L80 22 L76 24 L74 28 L72 24 L68 22 L72 20 Z" fill="#EDE9FE" stroke={INK} strokeWidth="1.2" />
+          <ellipse
+            cx="50"
+            cy="42"
+            rx="12"
+            ry="19"
+            transform="rotate(-38 50 42)"
+            fill="none"
+            stroke="#FEF3C7"
+            strokeWidth="1.4"
+            strokeDasharray="12 22"
+          />
+          {/* Magic four-point sparkles */}
+          <path d="M75 14 L77 18.5 L81.5 20.5 L77 22.5 L75 27 L73 22.5 L68.5 20.5 L73 18.5 Z" fill="#F5D0FE" stroke="#6B21A8" strokeWidth="1" />
+          <path d="M35 20 L36.5 23.2 L39.7 24.7 L36.5 26.2 L35 29.4 L33.5 26.2 L30.3 24.7 L33.5 23.2 Z" fill="#E9D5FF" />
         </svg>
       );
 
-    // 4. Bataklık Kalkanı — emerald-moss wooden swamp buckler with vine crest
+    // 4. Bataklık Kalkanı — golden-rimmed emerald swamp buckler with luminous mystic eye emblem
     case 'ability_swamp_shield':
       return (
         <svg viewBox="0 0 96 96" className="w-full h-full overflow-visible" fill="none" aria-hidden="true">
-          <ellipse cx="48" cy="84" rx="26" ry="5.5" fill={INK} opacity="0.22" />
-          <circle cx="48" cy="48" r="30" fill="#4ADE80" opacity="0.22" />
-          {/* Outer wooden shield rim */}
+          <defs>
+            <linearGradient id="art-shield-gold" x1="20" y1="14" x2="76" y2="82" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FEF08A" />
+              <stop offset="45%" stopColor="#EAB308" />
+              <stop offset="100%" stopColor="#9A5C12" />
+            </linearGradient>
+            <linearGradient id="art-shield-emerald" x1="48" y1="20" x2="48" y2="75" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#4ADE80" />
+              <stop offset="50%" stopColor="#16A34A" />
+              <stop offset="100%" stopColor="#14532D" />
+            </linearGradient>
+          </defs>
+          <ellipse cx="48" cy="84" rx="25" ry="5" fill="#0B0F1A" opacity="0.34" />
+          <circle cx="48" cy="48" r="32" fill="#22C55E" opacity="0.24" />
+          {/* Ornate golden shield outer frame */}
           <path
-            d="M48 14 L76 24 C76 52, 66 70, 48 82 C30 70, 20 52, 20 24 Z"
-            fill="#8B5E36"
+            d="M48 13 L77 23 C77 52, 66 71, 48 83 C30 71, 19 52, 19 23 Z"
+            fill="url(#art-shield-gold)"
             stroke={INK}
             strokeWidth="3.2"
             strokeLinejoin="round"
           />
-          {/* Inner glowing swamp emerald plate */}
+          {/* Inner glossy emerald plate */}
           <path
-            d="M48 21 L69 29 C69 50, 61 65, 48 74 C35 65, 27 50, 27 29 Z"
-            fill="#34A867"
+            d="M48 20.5 L69.5 28.5 C69.5 50, 61 65, 48 74.5 C35 65, 26.5 50, 26.5 28.5 Z"
+            fill="url(#art-shield-emerald)"
+            stroke={INK}
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+          />
+          {/* Left specular sheen */}
+          <path d="M32 32 C33 45, 38 56, 45 64" stroke="#BBF7D0" strokeWidth="3.2" strokeLinecap="round" opacity="0.72" />
+          {/* Central golden mystic eye / gem crest */}
+          <path
+            d="M32 47 Q48 34 64 47 Q48 60 32 47 Z"
+            fill="url(#art-shield-gold)"
             stroke={INK}
             strokeWidth="2.4"
             strokeLinejoin="round"
           />
-          {/* Gloss highlight */}
-          <path d="M33 32 C34 45, 39 56, 46 64" stroke="#A7F3D0" strokeWidth="3.2" strokeLinecap="round" opacity="0.7" />
-          {/* Center swamp leaf/shield emblem */}
-          <circle cx="48" cy="46" r="10.5" fill="#F6C844" stroke={INK} strokeWidth="2.4" />
-          <path
-            d="M48 39 C53 42, 54 48, 48 53 C42 48, 43 42, 48 39 Z"
-            fill="#166534"
-            stroke={INK}
-            strokeWidth="1.6"
-          />
-          {/* Cute vine leaves on top rim */}
-          <ellipse cx="32" cy="20" rx="6" ry="3.2" transform="rotate(-24 32 20)" fill="#629452" stroke={INK} strokeWidth="1.8" />
-          <ellipse cx="64" cy="20" rx="6" ry="3.2" transform="rotate(24 64 20)" fill="#76AA61" stroke={INK} strokeWidth="1.8" />
+          <circle cx="48" cy="47" r="6.5" fill="#15803D" stroke={INK} strokeWidth="2" />
+          <path d="M48 42.5 L51 47 L48 51.5 L45 47 Z" fill="#A7F3D0" />
+          {/* Corner rivets */}
+          <circle cx="25" cy="27" r="2.2" fill="#FEF9C3" stroke={INK} strokeWidth="1.2" />
+          <circle cx="71" cy="27" r="2.2" fill="#FEF9C3" stroke={INK} strokeWidth="1.2" />
+          <circle cx="48" cy="78" r="2.2" fill="#FEF9C3" stroke={INK} strokeWidth="1.2" />
         </svg>
       );
 
-    // 5. Altın Mıknatısı — classic cartoon horseshoe magnet pulling tiny gold coins
+    // 5. Altın Mıknatısı — glossy crimson horseshoe magnet with brushed silver/gold tips & electric cyan arcs
     case 'ability_gold_magnet':
       return (
         <svg viewBox="0 0 96 96" className="w-full h-full overflow-visible" fill="none" aria-hidden="true">
-          <ellipse cx="48" cy="84" rx="26" ry="5.5" fill={INK} opacity="0.22" />
-          <circle cx="48" cy="48" r="28" fill="#FACC15" opacity="0.22" />
-          {/* Horseshoe U-body */}
-          <path
-            d="M27 32 L27 52 C27 65, 36.5 74, 48 74 C59.5 74, 69 65, 69 52 L69 32 L57 32 L57 52 C57 58.2, 53 62, 48 62 C43 62, 39 58.2, 39 52 L39 32 Z"
-            fill="#D94E48"
-            stroke={INK}
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
-          {/* Metallic tips */}
-          <rect x="27" y="23" width="12" height="11" rx="2.5" fill="#E5D5B5" stroke={INK} strokeWidth="2.8" />
-          <rect x="57" y="23" width="12" height="11" rx="2.5" fill="#E5D5B5" stroke={INK} strokeWidth="2.8" />
-          {/* Magnetic wave arcs */}
-          <path d="M40 16 C44 12, 52 12, 56 16" stroke="#F6C844" strokeWidth="2.6" strokeLinecap="round" />
-          <path d="M43 22 C46 19, 50 19, 53 22" stroke="#FEF08A" strokeWidth="2.2" strokeLinecap="round" />
-          {/* Floating attracted mini gold coins */}
-          <circle cx="48" cy="34" r="6.5" fill="#F6C844" stroke={INK} strokeWidth="2.2" />
-          <circle cx="48" cy="34" r="3" fill="#FFF7D0" />
-          <circle cx="21" cy="20" r="4.5" fill="#FDE047" stroke={INK} strokeWidth="1.8" />
-          <circle cx="75" cy="19" r="4.2" fill="#FDE047" stroke={INK} strokeWidth="1.8" />
+          <defs>
+            <linearGradient id="art-mag-red" x1="24" y1="30" x2="72" y2="78" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FB7185" />
+              <stop offset="40%" stopColor="#EF4444" />
+              <stop offset="100%" stopColor="#991B1B" />
+            </linearGradient>
+            <linearGradient id="art-mag-tip" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FFFBEB" />
+              <stop offset="50%" stopColor="#FDE68A" />
+              <stop offset="100%" stopColor="#B45309" />
+            </linearGradient>
+          </defs>
+          <ellipse cx="48" cy="84" rx="25" ry="5" fill="#0B0F1A" opacity="0.34" />
+          <circle cx="48" cy="48" r="30" fill="#38BDF8" opacity="0.2" />
+          <g transform="rotate(14 48 52)">
+            {/* Horseshoe U-body */}
+            <path
+              d="M25 32 L25 53 C25 66.5, 35.5 76, 48 76 C60.5 76, 71 66.5, 71 53 L71 32 L58 32 L58 53 C58 59, 53.5 63.5, 48 63.5 C42.5 63.5, 38 59, 38 53 L38 32 Z"
+              fill="url(#art-mag-red)"
+              stroke={INK}
+              strokeWidth="3.2"
+              strokeLinejoin="round"
+            />
+            {/* Glossy highlight on left red arm */}
+            <path d="M30 37 V53 C30 62, 36 69, 44 71" stroke="#FCA5A5" strokeWidth="2.8" strokeLinecap="round" opacity="0.72" />
+            {/* Metallic gold-silver pole tips */}
+            <rect x="25" y="21" width="13" height="12.5" rx="2.8" fill="url(#art-mag-tip)" stroke={INK} strokeWidth="2.8" />
+            <rect x="58" y="21" width="13" height="12.5" rx="2.8" fill="url(#art-mag-tip)" stroke={INK} strokeWidth="2.8" />
+            {/* Electric cyan lightning sparks crackling between poles */}
+            <path
+              d="M36 16 L43 12 L41 18 L48 13 L47 19 L55 13 L53 19 L60 15"
+              stroke="#67E8F9"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M39 16 L43 13.5 L42 17.5 L48 14.5 L47.5 18 L54 14.5"
+              stroke="#ECFEFF"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+          {/* Floating attracted tiny gold sparkles */}
+          <circle cx="24" cy="21" r="3" fill="#FDE047" stroke={INK} strokeWidth="1.2" />
+          <circle cx="76" cy="25" r="2.6" fill="#67E8F9" />
         </svg>
       );
 
