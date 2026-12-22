@@ -327,19 +327,19 @@ export function LevelCompleteModal({
               className="relative z-30 -mb-5 flex items-end justify-center gap-1.5"
             >
               <div
-                className="-rotate-12 translate-y-2"
+                className="swamp-vc-star swamp-vc-star-left -rotate-12 translate-y-2"
                 data-star-filled={data.starsEarned >= 1 ? 'true' : 'false'}
               >
                 <BoardTopStar filled={data.starsEarned >= 1} slot="left" />
               </div>
               <div
-                className="-translate-y-1"
+                className="swamp-vc-star swamp-vc-star-center -translate-y-1"
                 data-star-filled={data.starsEarned >= 2 ? 'true' : 'false'}
               >
                 <BoardTopStar filled={data.starsEarned >= 2} slot="center" />
               </div>
               <div
-                className="rotate-12 translate-y-2"
+                className="swamp-vc-star swamp-vc-star-right rotate-12 translate-y-2"
                 data-star-filled={data.starsEarned >= 3 ? 'true' : 'false'}
               >
                 <BoardTopStar filled={data.starsEarned >= 3} slot="right" />
@@ -349,7 +349,7 @@ export function LevelCompleteModal({
           {/* Carved Warm-Wood Board (completely fixed — never shakes) */}
           <div
             data-testid="level-complete-score-board"
-            className="relative w-full rounded-[22px] border-[4px] border-[#4A250A] bg-gradient-to-b from-[#D27B29] via-[#B45E1A] to-[#8C4311] px-4 pt-6 pb-4 shadow-[0_18px_40px_rgba(0,0,0,0.72),inset_0_3px_0_rgba(255,222,148,0.52),inset_0_-6px_12px_rgba(58,22,4,0.7)]"
+            className="swamp-vc-board relative w-full rounded-[22px] border-[4px] border-[#4A250A] bg-gradient-to-b from-[#D27B29] via-[#B45E1A] to-[#8C4311] px-4 pt-6 pb-4 shadow-[0_18px_40px_rgba(0,0,0,0.72),inset_0_3px_0_rgba(255,222,148,0.52),inset_0_-6px_12px_rgba(58,22,4,0.7)]"
           >
             {/* Subtle horizontal wood-plank grain seams */}
             <div
@@ -365,7 +365,7 @@ export function LevelCompleteModal({
             <span aria-hidden="true" className="pointer-events-none absolute bottom-2 right-2.5 h-2.5 w-2.5 rounded-full bg-[#4A250A] shadow-[inset_0_1px_1px_rgba(255,220,160,0.45)]" />
 
             {/* Curved Purple Banner Ribbon: BÖLÜM TAMAMLANDI! */}
-            <div className="relative z-20 -mx-6 -mt-2 flex items-center justify-center">
+            <div className="swamp-vc-ribbon relative z-20 -mx-6 -mt-2 flex items-center justify-center">
               <div className="relative w-full rounded-[16px] border-[2.5px] border-[#3B0D4F] bg-gradient-to-b from-[#A832A6] via-[#7E1F82] to-[#56115B] px-3 py-1.5 text-center shadow-[0_6px_14px_rgba(0,0,0,0.58),inset_0_2px_0_rgba(248,200,255,0.48),inset_0_-3px_6px_rgba(40,6,48,0.72)]">
                 <h2
                   id="level-complete-heading"
@@ -426,7 +426,7 @@ export function LevelCompleteModal({
           <div
             data-testid="level-complete-ghost-lineup"
             aria-label="Bataklık hayaletleri"
-            className="relative z-20 flex w-full items-end justify-center pt-4 pb-2"
+            className="swamp-vc-lineup relative z-20 flex w-full items-end justify-center pt-4 pb-2"
           >
             <div className="relative flex w-full max-w-[390px] items-end justify-between px-0.5">
               {ghostLineup.map((ghost) => {
@@ -455,7 +455,7 @@ export function LevelCompleteModal({
                       />
                     )}
 
-                    <div className={`relative z-10 flex items-end justify-center ${motionClass}`}>
+                    <div className={`swamp-vc-ghost-entry relative z-10 flex items-end justify-center ${motionClass}`}>
                       <img
                         src={ghost.spriteSrc}
                         alt={isLocked ? 'Kilitli hayalet silueti' : ghost.name}
@@ -482,7 +482,7 @@ export function LevelCompleteModal({
             type="button"
             data-testid="level-complete-continue-btn"
             onClick={onContinue}
-            className="flex min-h-[56px] sm:min-h-[60px] w-full items-center justify-center gap-3 rounded-full border-[3.5px] border-[#FACC15] bg-gradient-to-b from-[#AE33B5] via-[#7A1E8A] to-[#4A0F5C] px-6 py-2.5 font-display text-[22px] sm:text-[25px] font-black uppercase tracking-[0.04em] text-white shadow-[0_8px_22px_rgba(0,0,0,0.72),0_0_0_2.5px_#4B2407,inset_0_3px_1px_rgba(255,220,255,0.5),inset_0_-4px_8px_rgba(32,4,46,0.82)] transition-[filter,transform] duration-100 hover:brightness-110 active:scale-[0.985] cursor-pointer"
+            className="swamp-vc-cta flex min-h-[56px] sm:min-h-[60px] w-full items-center justify-center gap-3 rounded-full border-[3.5px] border-[#FACC15] bg-gradient-to-b from-[#AE33B5] via-[#7A1E8A] to-[#4A0F5C] px-6 py-2.5 font-display text-[22px] sm:text-[25px] font-black uppercase tracking-[0.04em] text-white shadow-[0_8px_22px_rgba(0,0,0,0.72),0_0_0_2.5px_#4B2407,inset_0_3px_1px_rgba(255,220,255,0.5),inset_0_-4px_8px_rgba(32,4,46,0.82)] transition-[filter,transform] duration-100 hover:brightness-110 active:scale-[0.985] cursor-pointer"
           >
             <span className="drop-shadow-[0_2px_2px_rgba(32,4,46,0.95)]">DEVAM ET</span>
             <svg
