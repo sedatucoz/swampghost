@@ -1372,4 +1372,41 @@
 }
 
 
-
+/* LEVEL COMPLETE — staged entrance choreography; layout and gameplay remain unchanged */
+@keyframes swampVcBoardEnter {
+  0% { opacity: 0; transform: translateY(34px) scale(.88); filter: blur(3px); }
+  68% { opacity: 1; transform: translateY(-5px) scale(1.025); filter: blur(0); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes swampVcStarLand {
+  0% { opacity: 0; transform: translateY(-42px) scale(.45) rotate(-18deg); }
+  62% { opacity: 1; transform: translateY(5px) scale(1.16) rotate(5deg); }
+  82% { transform: translateY(-3px) scale(.96) rotate(-2deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0); }
+}
+@keyframes swampVcRibbonDrop {
+  0% { opacity: 0; transform: translateY(-26px) scaleX(.78); }
+  72% { opacity: 1; transform: translateY(3px) scaleX(1.025); }
+  100% { opacity: 1; transform: translateY(0) scaleX(1); }
+}
+@keyframes swampVcGhostRise {
+  0% { opacity: 0; transform: translateY(26px) scale(.72); }
+  70% { opacity: 1; transform: translateY(-5px) scale(1.04); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes swampVcCtaPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.13) drop-shadow(0 0 12px rgba(250,204,21,.48)); }
+}
+.swamp-vc-board { animation: swampVcBoardEnter 680ms cubic-bezier(.2,.85,.25,1) both; }
+.swamp-vc-star { opacity: 0; animation: swampVcStarLand 560ms cubic-bezier(.2,.8,.2,1) both; }
+.swamp-vc-star-left { animation-delay: 180ms; }
+.swamp-vc-star-center { animation-delay: 280ms; }
+.swamp-vc-star-right { animation-delay: 380ms; }
+.swamp-vc-ribbon { opacity: 0; animation: swampVcRibbonDrop 480ms 520ms cubic-bezier(.2,.8,.2,1) both; }
+.swamp-vc-lineup { animation: swampVcGhostRise 650ms 720ms cubic-bezier(.2,.8,.2,1) both; }
+.swamp-vc-ghost-entry { animation: swampVcGhostRise 520ms 820ms cubic-bezier(.2,.8,.2,1) both; }
+.swamp-vc-cta { animation: swampVcCtaPulse 2.2s 1.25s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .swamp-vc-board, .swamp-vc-star, .swamp-vc-ribbon, .swamp-vc-lineup, .swamp-vc-ghost-entry, .swamp-vc-cta { animation: none !important; opacity: 1; }
+}
