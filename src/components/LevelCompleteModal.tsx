@@ -117,7 +117,7 @@ function BoardTopStar({
 /** Moonlit Swamp Backdrop with hanging warm lantern top-left, full moon top-right, and reflective swamp water */
 function MoonlitSwampBackdrop() {
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+    <div aria-hidden="true" className="swamp-vc-video-backdrop pointer-events-none absolute inset-0 overflow-hidden">
       {/* Twilight sky to dark teal swamp water gradient */}
       <div
         className="absolute inset-0"
