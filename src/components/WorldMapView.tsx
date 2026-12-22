@@ -803,7 +803,6 @@ export function WorldMapView({
                       </span>
                     )}
                   </div>
-                  </div>
                 </button>
               </div>
             );
