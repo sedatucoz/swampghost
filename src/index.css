@@ -1415,3 +1415,48 @@
 @media (prefers-reduced-motion: reduce) {
   .swamp-vc-board, .swamp-vc-star, .swamp-vc-ribbon, .swamp-vc-lineup, .swamp-vc-ghost-entry, .swamp-vc-cta { animation: none !important; opacity: 1; }
 }
+
+
+/* Video-reference victory stage: purple radial burst, star glints and celebratory confetti. */
+.swamp-vc-video-backdrop {
+  background:
+    radial-gradient(ellipse at 50% 43%, rgba(91, 43, 139, .72) 0%, rgba(37, 20, 67, .92) 44%, #100D28 100%);
+}
+.swamp-vc-video-backdrop > * { display: none !important; }
+.swamp-vc-video-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: -35%;
+  background: repeating-conic-gradient(from -8deg at 50% 42%,
+    rgba(171, 111, 232, .16) 0deg 7deg,
+    rgba(20, 12, 42, 0) 7deg 18deg);
+  opacity: .9;
+  animation: swampVcVictoryRays 18s linear infinite;
+}
+.swamp-vc-video-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle at 7% 18%, #FFE47A 0 2px, transparent 3px),
+    radial-gradient(circle at 18% 34%, #F9D66B 0 1.5px, transparent 3px),
+    radial-gradient(circle at 84% 17%, #FFF0A6 0 2px, transparent 3px),
+    radial-gradient(circle at 92% 39%, #E8C8FF 0 2px, transparent 3px),
+    radial-gradient(circle at 12% 67%, #F7D66E 0 2px, transparent 3px),
+    radial-gradient(circle at 88% 74%, #FFE47A 0 1.5px, transparent 3px),
+    radial-gradient(circle at 53% 12%, #FFF4C2 0 1.5px, transparent 3px);
+  opacity: .82;
+  animation: swampVcVictoryTwinkle 2.8s ease-in-out infinite alternate;
+}
+@keyframes swampVcVictoryRays {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes swampVcVictoryTwinkle {
+  from { opacity: .42; }
+  to { opacity: .95; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .swamp-vc-video-backdrop::before,
+  .swamp-vc-video-backdrop::after { animation: none; }
+}
