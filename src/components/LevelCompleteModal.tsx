@@ -455,7 +455,7 @@ export function LevelCompleteModal({
                       />
                     )}
 
-                    <div className={`swamp-vc-ghost-entry relative z-10 flex items-end justify-center ${motionClass}`}>
+                    <div className={`relative z-10 flex items-end justify-center ${motionClass}`}>
                       <img
                         src={ghost.spriteSrc}
                         alt={isLocked ? 'Kilitli hayalet silueti' : ghost.name}
