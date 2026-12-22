@@ -750,56 +750,59 @@ export function WorldMapView({
                     />
                   )}
 
-                  {/* Level lantern marker — visual-only replacement; click and progression logic remain unchanged */}
+                  {/* Reference-style hanging metal lantern level marker; progression and click logic remain unchanged */}
                   <div
-                    className={`relative flex flex-col items-center justify-center ${isBossNode ? 'w-[76px]' : 'w-[62px]'}`}
+                    className={`relative flex flex-col items-center justify-center ${isBossNode ? 'w-[82px]' : 'w-[68px]'}`}
                     aria-hidden="true"
                   >
-                    <span
-                      className={`pointer-events-none absolute -top-3 h-16 w-16 rounded-full blur-xl ${unlocked ? (isBossNode ? 'bg-amber-300/45' : isNodeSwamp ? 'bg-emerald-300/35' : 'bg-amber-300/35') : 'bg-slate-300/10'}`}
-                    />
+                    <span className={`pointer-events-none absolute -top-4 h-20 w-20 rounded-full blur-xl ${unlocked ? (isBossNode ? 'bg-amber-300/55' : isNodeSwamp ? 'bg-emerald-300/38' : 'bg-amber-300/42') : 'bg-slate-300/10'}`} />
                     <svg
-                      viewBox="0 0 88 104"
-                      className={`relative z-10 overflow-visible ${isBossNode ? 'h-[76px] w-[76px]' : 'h-[62px] w-[62px]'} drop-shadow-[0_5px_7px_rgba(0,0,0,0.62)]`}
+                      viewBox="0 0 100 116"
+                      className={`relative z-10 overflow-visible ${isBossNode ? 'h-[82px] w-[82px]' : 'h-[68px] w-[68px]'} drop-shadow-[0_6px_8px_rgba(0,0,0,0.72)]`}
                     >
                       <defs>
-                        <linearGradient id={`map-lantern-metal-${node.level}`} x1="0" y1="0" x2="1" y2="1">
-                          <stop offset="0%" stopColor={unlocked ? (isNodeSwamp ? '#B7E7C5' : '#FFE0A0') : '#87909B'} />
-                          <stop offset="48%" stopColor={unlocked ? (isNodeSwamp ? '#477A59' : '#98602D') : '#424B59'} />
-                          <stop offset="100%" stopColor={unlocked ? '#24170F' : '#202936'} />
+                        <linearGradient id={`lantern-frame-${node.level}`} x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor={unlocked ? '#F8D99A' : '#89919A'} />
+                          <stop offset="38%" stopColor={unlocked ? '#80502B' : '#46505D'} />
+                          <stop offset="72%" stopColor={unlocked ? '#3B2418' : '#252E3B'} />
+                          <stop offset="100%" stopColor={unlocked ? '#17100C' : '#151D28'} />
                         </linearGradient>
-                        <linearGradient id={`map-lantern-glass-${node.level}`} x1="0" y1="0" x2="1" y2="1">
-                          <stop offset="0%" stopColor={unlocked ? (isNodeSwamp ? '#D1FAE5' : '#FFF7C2') : '#64748B'} />
-                          <stop offset="55%" stopColor={unlocked ? (isNodeSwamp ? '#34D399' : '#FBBF24') : '#475569'} />
-                          <stop offset="100%" stopColor={unlocked ? (isNodeSwamp ? '#047857' : '#B45309') : '#263342'} />
+                        <linearGradient id={`lantern-glass-${node.level}`} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor={unlocked ? (isNodeSwamp ? '#C9FFE0' : '#FFF2B5') : '#64748B'} />
+                          <stop offset="45%" stopColor={unlocked ? (isNodeSwamp ? '#57D99A' : '#F8A84B') : '#475569'} />
+                          <stop offset="100%" stopColor={unlocked ? (isNodeSwamp ? '#176B4A' : '#9B4C1D') : '#263342'} />
+                        </linearGradient>
+                        <linearGradient id={`lantern-boss-${node.level}`} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#FFF5A6" />
+                          <stop offset="55%" stopColor="#F5B82E" />
+                          <stop offset="100%" stopColor="#A95A12" />
                         </linearGradient>
                       </defs>
-                      <path d="M44 3 C35 3 30 9 30 16 L30 21 L58 21 L58 16 C58 9 53 3 44 3Z" fill="#21150D" stroke="#0B0907" strokeWidth="2.5" />
-                      <path d="M37 5 Q44 -1 51 5" fill="none" stroke="#E9C47B" strokeWidth="3" strokeLinecap="round" />
-                      <path d="M44 20 L44 25" stroke="#D6B477" strokeWidth="3" />
-                      <path d="M25 27 L33 20 H55 L63 27 L60 34 H28 Z" fill={`url(#map-lantern-metal-${node.level})`} stroke="#1A1009" strokeWidth="2.5" />
-                      <rect x="27" y="31" width="34" height="47" rx="7" fill={`url(#map-lantern-glass-${node.level})`} stroke="#21150D" strokeWidth="3" />
-                      <rect x="32" y="36" width="24" height="37" rx="4" fill={unlocked ? '#FFF7D6' : '#64748B'} fillOpacity={unlocked ? '0.22' : '0.12'} />
-                      <path d="M44 33 V77 M29 53 H59" stroke="#25170D" strokeWidth="2" opacity="0.75" />
-                      <path d="M23 78 H65 L59 87 H29 Z" fill={`url(#map-lantern-metal-${node.level})`} stroke="#1A1009" strokeWidth="2.5" />
-                      <rect x="34" y="43" width="20" height="27" rx="3" fill={unlocked ? '#FFF4B8' : '#94A3B8'} fillOpacity={unlocked ? '0.28' : '0.12'} />
-                      <text x="44" y="62" textAnchor="middle" fontSize={isBossNode ? "17" : "19"} fontWeight="900" fontFamily="Fredoka, sans-serif" fill={unlocked ? (isNodeSwamp ? '#073B2B' : '#512A08') : '#E2E8F0'} stroke={unlocked ? '#FDE68A' : '#1E293B'} strokeWidth="0.65" paintOrder="stroke">{node.level}</text>
-                      {isBossNode && <path d="M33 16 L38 8 L44 14 L50 8 L55 16" fill="#FACC15" stroke="#713F12" strokeWidth="1.8" />}
-                      {!unlocked && <g transform="translate(58 68)"><rect x="0" y="0" width="18" height="15" rx="3" fill="#263241" stroke="#CBD5E1" strokeWidth="1.4"/><path d="M4 6 V4 A5 5 0 0 1 14 4 V6" fill="none" stroke="#E2E8F0" strokeWidth="2"/></g>}
+                      <path d="M50 3 C42 3 37 9 37 17 L37 22 H63 V17 C63 9 58 3 50 3Z" fill="none" stroke="#21170F" strokeWidth="4" />
+                      <path d="M50 20 V28" stroke="#D6B47B" strokeWidth="3" />
+                      <path d="M34 27 Q50 18 66 27 L72 36 H28 Z" fill={`url(#lantern-frame-${node.level})`} stroke="#17100B" strokeWidth="2.6" />
+                      <rect x="27" y="34" width="46" height="58" rx="7" fill={`url(#lantern-frame-${node.level})`} stroke="#17100B" strokeWidth="3" />
+                      <rect x="33" y="39" width="34" height="47" rx="4" fill={`url(#lantern-glass-${node.level})`} stroke="#1D1712" strokeWidth="2.5" />
+                      <rect x="37" y="43" width="26" height="39" rx="3" fill="#FFF8D7" fillOpacity={unlocked ? "0.16" : "0.05"} />
+                      <path d="M33 41 L38 45 V81 L33 85 M67 41 L62 45 V81 L67 85" fill="none" stroke="#F0C98B" strokeWidth="2" opacity="0.72" />
+                      <path d="M24 91 H76 L68 101 H32 Z" fill={`url(#lantern-frame-${node.level})`} stroke="#17100B" strokeWidth="2.6" />
+                      <path d="M39 35 V91 M61 35 V91" stroke="#21170F" strokeWidth="2.4" opacity="0.8" />
+                      {isBossNode && <path d="M32 25 L38 13 L50 19 L62 13 L68 25 L62 31 H38 Z" fill={`url(#lantern-boss-${node.level})`} stroke="#713F12" strokeWidth="2" />}
+                      <text x="50" y="72" textAnchor="middle" fontSize={isBossNode ? "22" : "24"} fontWeight="900" fontFamily="Fredoka, sans-serif" fill="#FFF1B7" stroke="#6B3514" strokeWidth="2.2" paintOrder="stroke">{node.level}</text>
+                      <text x="50" y="72" textAnchor="middle" fontSize={isBossNode ? "22" : "24"} fontWeight="900" fontFamily="Fredoka, sans-serif" fill="#FFF1B7">{node.level}</text>
+                      {!unlocked && <g transform="translate(68 79)"><rect x="0" y="0" width="17" height="14" rx="3" fill="#263241" stroke="#CBD5E1" strokeWidth="1.4"/><path d="M4 6 V4 A4.5 4.5 0 0 1 13 4 V6" fill="none" stroke="#E2E8F0" strokeWidth="1.8"/></g>}
                     </svg>
-                    <div className="relative z-10 -mt-0.5 flex items-center justify-center gap-0.5 rounded-full border border-[#6D4A20]/80 bg-[#17130F]/90 px-1.5 py-0.5 shadow-[0_2px_5px_rgba(0,0,0,0.6)]">
+                    <div className="relative z-10 -mt-0.5 flex items-center justify-center gap-0.5 rounded-full border border-[#6D4A20]/90 bg-[#17130F]/95 px-1.5 py-0.5 shadow-[0_2px_6px_rgba(0,0,0,0.7)]">
                       {[1, 2, 3].map((starIdx) => (
-                        <Star
-                          key={starIdx}
-                          className={`h-3.5 w-3.5 ${(rec?.stars ?? 0) >= starIdx ? 'fill-[#FFD34E] text-[#FFF0A6] drop-shadow-[0_0_4px_rgba(250,204,21,0.65)]' : 'fill-[#4A4034] text-[#8B7355] opacity-80'}`}
-                        />
+                        <Star key={starIdx} className={`h-3.5 w-3.5 ${(rec?.stars ?? 0) >= starIdx ? 'fill-[#FFD34E] text-[#FFF0A6] drop-shadow-[0_0_5px_rgba(250,204,21,0.8)]' : 'fill-[#514638] text-[#9A8060] opacity-90'}`} />
                       ))}
                     </div>
                     {isBossNode && (
-                      <span className="relative z-10 mt-0.5 rounded-md border border-amber-300/70 bg-[#321B0A]/95 px-1.5 py-0.5 text-[8px] font-black tracking-wider text-amber-200 shadow">
-                        {node.bossLabel || 'BOSS'}
+                      <span className="relative z-10 mt-0.5 rounded-md border border-amber-300/80 bg-gradient-to-b from-[#5B3512] to-[#251407] px-1.5 py-0.5 text-[8px] font-black tracking-wider text-amber-200 shadow-[0_2px_5px_rgba(0,0,0,.65)]">
+                        BOSS
                       </span>
                     )}
+                  </div>
                   </div>
                 </button>
               </div>
