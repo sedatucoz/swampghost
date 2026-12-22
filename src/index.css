@@ -78,52 +78,34 @@
 }
 
 .swamp-btn-primary {
-  background-color: var(--color-cream);
-  color: var(--color-dark);
-  border: 2px solid var(--color-dark);
-  box-shadow: 0 4px 0 rgba(25, 28, 42, 0.85);
-  transition: filter 90ms ease-out;
+  background: linear-gradient(180deg, #B84CC2 0%, #842B98 48%, #4B145E 100%);
+  color: #FFF9E8;
+  border: 2px solid #F8D66D;
+  box-shadow: 0 4px 0 #24102E, 0 0 0 1px rgba(255,220,120,.45), inset 0 2px 1px rgba(255,255,255,.35), inset 0 -3px 7px rgba(25,4,35,.5);
+  transition: filter 100ms ease-out, transform 100ms ease-out;
 }
-
-.swamp-btn-primary:hover {
-  filter: brightness(1.04);
-}
-
-.swamp-btn-primary:active {
-  filter: brightness(1.1);
-}
+.swamp-btn-primary:hover { filter: brightness(1.1); }
+.swamp-btn-primary:active { filter: brightness(1.05); transform: translateY(2px); }
 
 .swamp-btn-secondary {
-  background-color: var(--color-background);
-  color: var(--color-light);
-  border: 2px solid var(--color-swamp);
-  box-shadow: 0 3px 0 rgba(25, 28, 42, 0.7);
-  transition: filter 90ms ease-out;
+  background: linear-gradient(180deg, #594078 0%, #38234F 55%, #21162F 100%);
+  color: #FFF3D1;
+  border: 2px solid #C99B48;
+  box-shadow: 0 3px 0 #120D1D, inset 0 1px 1px rgba(255,255,255,.18);
+  transition: filter 100ms ease-out, transform 100ms ease-out;
 }
-
-.swamp-btn-secondary:hover {
-  filter: brightness(1.05);
-}
-
-.swamp-btn-secondary:active {
-  filter: brightness(1.1);
-}
+.swamp-btn-secondary:hover { filter: brightness(1.12); }
+.swamp-btn-secondary:active { filter: brightness(1.05); transform: translateY(2px); }
 
 .swamp-icon-btn {
-  background-color: var(--color-dark);
-  color: var(--color-cream);
-  border: 2px solid var(--color-swamp);
-  box-shadow: 0 3px 0 rgba(25, 28, 42, 0.65);
-  transition: filter 90ms ease-out;
+  background: linear-gradient(180deg, #6B3A82 0%, #321B48 100%);
+  color: #FFE9A6;
+  border: 2px solid #E5BD63;
+  box-shadow: 0 3px 0 #170D20, inset 0 1px 1px rgba(255,255,255,.2);
+  transition: filter 100ms ease-out, transform 100ms ease-out;
 }
-
-.swamp-icon-btn:hover {
-  filter: brightness(1.05);
-}
-
-.swamp-icon-btn:active {
-  filter: brightness(1.1);
-}
+.swamp-icon-btn:hover { filter: brightness(1.12); }
+.swamp-icon-btn:active { filter: brightness(1.05); transform: translateY(2px); }
 
 @keyframes swamp-level-banner-anim {
   0% {
