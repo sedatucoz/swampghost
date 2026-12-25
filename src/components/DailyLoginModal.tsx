@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarCheck, Check, Clock, Gift, Lock, Sparkles, X } from 'lucide-react';
+import { CalendarCheck, Check, Clock, Gift, Lock, Sparkles } from 'lucide-react';
 import type { GoldWalletState } from '../game/goldEconomy';
 import {
   type ClaimEnhancedDailyLoginResult,
   getDailyLoginOverview,
 } from '../game/playerSystems';
 import { ShopGoldCoinIcon, ShopItemArt } from './ShopItemArt';
+import { SwampButton, SwampIconButton } from './SwampButton';
 
 export interface DailyLoginModalProps {
   open: boolean;
@@ -208,15 +209,13 @@ export function DailyLoginModal({
               </div>
             </div>
 
-            <button
-              type="button"
+            <SwampIconButton
+              variant="close"
+              sizePx={36}
               data-testid="daily-login-close-btn"
               onClick={onClose}
               aria-label="Günlük giriş ekranını kapat"
-              className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full border-[1.5px] border-[#CBA353]/85 bg-[#12252B] text-[#EED081] hover:bg-[#1A353C] active:scale-95 transition cursor-pointer"
-            >
-              <X className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
-            </button>
+            />
           </div>
         </header>
 
@@ -405,19 +404,19 @@ export function DailyLoginModal({
           {/* Bottom Claim CTA or Already-Claimed Status Strip */}
           <div className="pt-0.5 pb-1">
             {overview.canClaimToday ? (
-              <button
-                type="button"
+              <SwampButton
+                variant="reward"
                 disabled={isAdminTest}
                 data-testid="daily-login-claim-btn"
                 onClick={handleClaim}
-                className="w-full min-h-[46px] rounded-xl border-[1.5px] border-[#F6DF8C] bg-gradient-to-b from-[#DFB654] via-[#C89A36] to-[#A97D24] px-4 py-2.5 font-display text-sm sm:text-[15px] font-black text-[#121914] shadow-[0_4px_14px_rgba(203,163,83,0.32)] transition hover:brightness-110 active:translate-y-[1px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full !h-[52px]"
+                textClassName="!text-[12.5px] sm:!text-[13.5px] !normal-case"
               >
-                <Gift className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
                 <span>
                   Gün {overview.nextStreakDay} Ödülünü Al (+{overview.nextRewardGold} Altın
                   {overview.nextCosmeticReward ? ` + ${overview.nextCosmeticReward.name}` : ''})
                 </span>
-              </button>
+              </SwampButton>
             ) : (
               <div
                 data-testid="daily-login-already-claimed"

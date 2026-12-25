@@ -149,7 +149,7 @@ export function InteractiveTutorialOverlay({
           data-testid="tutorial-resume-prompt"
           className="pointer-events-none fixed inset-x-0 top-[116px] sm:top-[122px] z-30 flex flex-col items-center px-3"
         >
-          <div className="pointer-events-auto relative w-full max-w-[374px] rounded-2xl border-[2px] border-[#E5B55C]/90 bg-gradient-to-b from-[#2B174A]/95 via-[#1C1133]/96 to-[#121D2D]/95 px-3.5 py-3 text-[#F6EEFF] shadow-[0_12px_30px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,232,174,0.3)] backdrop-blur-[2px]">
+          <div className="pointer-events-auto relative w-full max-w-[374px] rounded-2xl border-[2px] border-[#E5B55C]/90 bg-gradient-to-b from-[#2B174A]/95 via-[#1C1133]/96 to-[#121D2D]/95 px-3.5 py-3 text-[#F6EEFF] shadow-[0_12px_30px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,232,174,0.3)]">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1 rounded-lg border border-[#5EEAD4]/50 bg-[#0F2F2E]/90 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-[0.08em] text-[#99F6E4]">
                 <Sparkles className="h-3 w-3 text-[#FDE047]" aria-hidden="true" />
@@ -196,7 +196,7 @@ export function InteractiveTutorialOverlay({
         data-tutorial-level={step.level}
         className="pointer-events-none fixed inset-x-0 top-[116px] sm:top-[122px] z-30 flex flex-col items-center px-3"
       >
-        <div className="pointer-events-auto relative w-full max-w-[374px] rounded-2xl border-[2px] border-[#E5B55C]/85 bg-gradient-to-b from-[#2B174A]/94 via-[#1C1133]/96 to-[#121D2D]/95 px-3.5 py-2.5 text-[#F6EEFF] shadow-[0_10px_28px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,232,174,0.28)] backdrop-blur-[2px]">
+        <div className="pointer-events-auto relative w-full max-w-[374px] rounded-2xl border-[2px] border-[#E5B55C]/85 bg-gradient-to-b from-[#2B174A]/94 via-[#1C1133]/96 to-[#121D2D]/95 px-3.5 py-2.5 text-[#F6EEFF] shadow-[0_10px_28px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,232,174,0.28)]">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1 rounded-lg border border-[#5EEAD4]/45 bg-[#0F2F2E]/90 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-[0.08em] text-[#99F6E4]">
               <Sparkles className="h-3 w-3 text-[#FDE047]" aria-hidden="true" />

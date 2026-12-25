@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Home, Map as MapIcon, Play, Sparkles, X } from 'lucide-react';
+import { Crown, Map as MapIcon, Play, ShieldAlert, Sparkles } from 'lucide-react';
 import { getDifficultyProfile, type DifficultyId } from '../game/difficulty';
 import type { LevelGhostIntroEntry } from '../game/levelGhostIntros';
 import { formatLevelContinuePrompt } from '../game/startConfirm';
+import { SwampButton, SwampIconButton } from './SwampButton';
 
 export interface StartConfirmModalProps {
   open: boolean;
   level: number;
   difficulty: DifficultyId;
-  /** Optional single newly unlocked ghost/Boss for Levels 1–20; null leaves the intro area completely empty */
+  /** Optional single newly unlocked ghost/Boss for first encounter; null keeps the clean wooden signpost */
   ghostIntro?: LevelGhostIntroEntry | null;
   onContinue: () => void;
   onReturnHome?: () => void;
@@ -22,7 +23,7 @@ function CrownedPeekingGhost() {
   return (
     <svg
       viewBox="0 0 160 92"
-      className="w-[136px] h-[78px] sm:w-[148px] sm:h-[86px] drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+      className="w-[126px] h-[72px] sm:w-[144px] sm:h-[82px] drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
       fill="none"
       aria-hidden="true"
     >
@@ -92,17 +93,13 @@ function CrownedPeekingGhost() {
 }
 
 /** Wooden Swamp Signpost with glowing turquoise lantern & marsh reeds displaying SEVİYE X */
-function SwampLevelSignpost({ level, compact = false }: { level: number; compact?: boolean }) {
+function SwampLevelSignpost({ level }: { level: number }) {
   return (
-    <div
-      className={`relative mx-auto w-full max-w-[300px] flex items-center justify-center ${
-        compact ? 'pt-1 pb-1' : 'pt-2.5 pb-1.5'
-      }`}
-    >
+    <div className="relative mx-auto w-full max-w-[300px] flex items-center justify-center pt-2.5 pb-1.5">
       {/* Background magic turquoise swirl & reeds SVG */}
       <svg
         viewBox="0 0 320 116"
-        className={`w-full overflow-visible ${compact ? 'h-[82px] sm:h-[90px]' : 'h-[102px] sm:h-[110px]'}`}
+        className="w-full overflow-visible h-[102px] sm:h-[110px]"
         fill="none"
         aria-hidden="true"
       >
@@ -152,7 +149,6 @@ function SwampLevelSignpost({ level, compact = false }: { level: number; compact
         <path d="M258 94 Q264 74 268 58" stroke="#4D8D4D" strokeWidth="2.6" strokeLinecap="round" />
         <ellipse cx="268" cy="58" rx="3.6" ry="8" transform="rotate(12 268 58)" fill="#7A4822" stroke="#261308" strokeWidth="1.5" />
         <path d="M276 94 Q290 80 298 76 M258 95 Q272 80 280 76" stroke="#5EA652" strokeWidth="2.4" strokeLinecap="round" />
-        {/* Tiny glowing aqua mushroom on right */}
         <rect x="234" y="83" width="5" height="9" rx="2" fill="#A7F3D0" stroke="#134E4A" strokeWidth="1.4" />
         <path d="M225 84 C226 74, 247 74, 248 84 Z" fill="#2DD4BF" stroke="#134E4A" strokeWidth="1.6" />
 
@@ -168,7 +164,6 @@ function SwampLevelSignpost({ level, compact = false }: { level: number; compact
           strokeWidth="3"
           strokeLinejoin="round"
         />
-        {/* Wood grain grooves & moss tuft */}
         <path d="M100 50 H226 M106 74 H220" stroke="#3B1E0C" strokeWidth="1.6" strokeLinecap="round" opacity="0.55" />
         <circle cx="101" cy="52" r="2.2" fill="#C49257" stroke="#241308" strokeWidth="1.2" />
         <circle cx="225" cy="50" r="2.2" fill="#C49257" stroke="#241308" strokeWidth="1.2" />
@@ -188,15 +183,169 @@ function SwampLevelSignpost({ level, compact = false }: { level: number; compact
         data-testid="start-confirm-level-sign"
         className="pointer-events-none absolute inset-x-0 top-[51%] -translate-y-1/2 pl-6 flex items-center justify-center"
       >
-        <span
-          className={`font-display font-black tracking-[0.04em] bg-gradient-to-b from-[#FFF9C4] via-[#FACC15] to-[#E08A13] bg-clip-text text-transparent drop-shadow-[0_2.5px_2px_rgba(32,12,4,0.95)] ${
-            compact ? 'text-[19px] sm:text-[21px]' : 'text-[22px] sm:text-[25px]'
-          }`}
-        >
+        <span className="font-display font-black tracking-[0.04em] bg-gradient-to-b from-[#FFF9C4] via-[#FACC15] to-[#E08A13] bg-clip-text text-transparent drop-shadow-[0_2.5px_2px_rgba(32,12,4,0.95)] text-[22px] sm:text-[25px]">
           SEVİYE {level}
         </span>
       </div>
     </div>
+  );
+}
+
+/**
+ * Integrated Ghost & Boss showcase card rendered directly inside the OYUNA BAŞLA? panel.
+ * Strictly separates Normal Ghost (`category === 'ghost'`) and Boss (`category === 'boss'`)
+ * presentations while staying harmonized with the carved wood, royal purple & gold frame.
+ */
+function GhostOrBossShowcaseCard({
+  entry,
+  level,
+  onSkip,
+}: {
+  entry: LevelGhostIntroEntry;
+  level: number;
+  onSkip: () => void;
+}) {
+  const isBoss = entry.category === 'boss';
+
+  return (
+    <section
+      data-testid="start-confirm-ghost-intro"
+      data-ghost-intro-id={entry.introId}
+      data-ghost-kind={entry.kind}
+      data-ghost-category={entry.category}
+      className={`relative z-10 mt-2 mb-2.5 overflow-hidden rounded-[20px] border-2 p-2.5 sm:p-3 text-center ${
+        isBoss
+          ? 'border-[#F59E0B]/95 bg-gradient-to-b from-[#4B123A]/96 via-[#2E0B2B]/97 to-[#1B0920]/98 shadow-[0_10px_26px_rgba(127,29,29,0.52),inset_0_1px_0_rgba(254,240,138,0.45),inset_0_0_24px_rgba(220,38,38,0.22)]'
+          : 'border-[#E5B55C]/85 bg-gradient-to-b from-[#341A5B]/95 via-[#221142]/96 to-[#141731]/97 shadow-[0_10px_22px_rgba(8,6,22,0.52),inset_0_1px_0_rgba(255,232,168,0.3)]'
+      }`}
+    >
+      {/* Subtle inner golden corner hairlines */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-[3px] rounded-[16px] border ${
+          isBoss ? 'border-[#FDE68A]/35' : 'border-[#E5B55C]/25'
+        }`}
+      />
+
+      {/* Top Strip: Carved Level Chip · Category Badge · Skip Button */}
+      <div className="relative z-10 flex items-center justify-between gap-1.5">
+        <span
+          data-testid="start-confirm-level-sign"
+          className={`inline-flex items-center rounded-lg border px-2 py-0.5 font-display text-[10.5px] font-black tracking-[0.04em] shadow-sm ${
+            isBoss
+              ? 'border-[#F59E0B]/80 bg-gradient-to-b from-[#78350F] to-[#451A03] text-[#FEF08A]'
+              : 'border-[#C49257]/80 bg-gradient-to-b from-[#6B3E1D] to-[#41210C] text-[#FDE68A]'
+          }`}
+        >
+          SEVİYE {level}
+        </span>
+
+        <span
+          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.07em] shadow-sm ${
+            isBoss
+              ? 'border-[#FDE047]/90 bg-gradient-to-b from-[#B91C1C] via-[#991B1B] to-[#6B1016] text-[#FEF3C7] shadow-[0_0_12px_rgba(245,158,11,0.45)]'
+              : 'border-[#5EEAD4]/75 bg-gradient-to-b from-[#115E59] to-[#0D3D3B] text-[#CCFBF1]'
+          }`}
+        >
+          {isBoss ? (
+            <Crown className="h-3 w-3 shrink-0 text-[#FDE047]" aria-hidden="true" />
+          ) : (
+            <Sparkles className="h-3 w-3 shrink-0 text-[#67E8F9]" aria-hidden="true" />
+          )}
+          <span>{entry.badgeLabel}</span>
+        </span>
+
+        <button
+          type="button"
+          data-testid="start-confirm-ghost-intro-skip"
+          aria-label="Tanıtımı Atla"
+          onClick={onSkip}
+          className="rounded-lg border border-[#D8B4FE]/45 bg-[#2E1652]/90 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-[0.06em] text-[#EDE9FE] hover:border-[#FDE68A]/80 hover:text-[#FEF08A] cursor-pointer transition-colors"
+        >
+          ATLA
+        </button>
+      </div>
+
+      {/* Prominent Character Portrait Stage (Boss stage is visibly larger & crowned) */}
+      <div className="relative z-10 mt-2 flex justify-center">
+        <div
+          data-testid="start-confirm-ghost-intro-stage"
+          className={`relative flex items-center justify-center rounded-2xl border-2 p-2 ${
+            isBoss
+              ? 'h-[136px] w-[136px] sm:h-[146px] sm:w-[146px] border-[#FBBF24]/90 bg-[radial-gradient(circle_at_50%_46%,rgba(251,191,36,0.34),rgba(185,28,28,0.32)_52%,rgba(26,7,28,0.94)_88%)] shadow-[0_0_26px_rgba(245,158,11,0.42),inset_0_0_18px_rgba(253,224,71,0.28)]'
+              : 'h-[108px] w-[108px] sm:h-[116px] sm:w-[116px] border-[#5EEAD4]/60 bg-[radial-gradient(circle_at_50%_46%,rgba(45,212,191,0.34),rgba(59,20,104,0.45)_58%,rgba(14,17,38,0.92)_90%)] shadow-[0_0_20px_rgba(45,212,191,0.28),inset_0_0_14px_rgba(94,234,212,0.22)]'
+          }`}
+        >
+          {isBoss && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 inline-flex items-center justify-center rounded-full border border-[#FEF08A] bg-gradient-to-b from-[#F59E0B] to-[#B45309] p-1 shadow-[0_3px_10px_rgba(0,0,0,0.65)]"
+            >
+              <Crown className="h-3.5 w-3.5 text-[#FFFBEB]" />
+            </span>
+          )}
+          <img
+            src={entry.spriteUrl}
+            alt={entry.name}
+            data-testid="start-confirm-ghost-intro-img"
+            className="h-full w-full object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.72)]"
+          />
+        </div>
+      </div>
+
+      {/* Character Name & Concise Description */}
+      <h3
+        data-testid="start-confirm-ghost-intro-name"
+        className={`relative z-10 mt-2 font-display font-black leading-tight tracking-[0.02em] ${
+          isBoss
+            ? 'text-[17.5px] sm:text-[19px] bg-gradient-to-b from-[#FFF9C4] via-[#FDE047] to-[#F59E0B] bg-clip-text text-transparent drop-shadow-[0_2px_2px_rgba(32,6,14,0.95)]'
+            : 'text-[16px] sm:text-[17.5px] text-[#FEF08A] drop-shadow-[0_2px_3px_rgba(12,6,28,0.9)]'
+        }`}
+      >
+        {entry.name}
+      </h3>
+
+      <p
+        data-testid="start-confirm-ghost-intro-desc"
+        className="relative z-10 mx-auto mt-1 max-w-[310px] text-[11.5px] sm:text-[12px] font-semibold text-[#F2EAFF] leading-snug"
+      >
+        {entry.description}
+      </p>
+
+      {/* Dedicated Special Behavior / Boss Mechanic Highlight */}
+      <div
+        data-testid="start-confirm-ghost-intro-ability"
+        className={`relative z-10 mt-2 flex items-start gap-1.5 rounded-xl border px-2.5 py-1.5 text-left ${
+          isBoss
+            ? 'border-[#F59E0B]/65 bg-[#3B0D1D]/85 text-[#FEF3C7]'
+            : 'border-[#5EEAD4]/40 bg-[#14253A]/85 text-[#CCFBF1]'
+        }`}
+      >
+        {isBoss ? (
+          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FBBF24]" aria-hidden="true" />
+        ) : (
+          <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5EEAD4]" aria-hidden="true" />
+        )}
+        <p className="text-[11px] font-bold leading-snug">
+          <span className={isBoss ? 'text-[#FDE047]' : 'text-[#67E8F9]'}>
+            {isBoss ? 'Boss Özelliği: ' : 'Özel Özellik: '}
+          </span>
+          {entry.specialAbility}
+        </p>
+      </div>
+
+      {/* Real Stat Line (Boss HP + Points or Ghost Points + Hits) */}
+      <div
+        data-testid="start-confirm-ghost-intro-stats"
+        className={`relative z-10 mt-2 inline-flex items-center rounded-lg border px-2.5 py-0.5 font-mono-num text-[10px] font-black tracking-[0.04em] ${
+          isBoss
+            ? 'border-[#FBBF24]/80 bg-[#4A1221] text-[#FEF08A]'
+            : 'border-[#D4A14E]/70 bg-[#2C1B47] text-[#FEF08A]'
+        }`}
+      >
+        {entry.statLine}
+      </div>
+    </section>
   );
 }
 
@@ -234,13 +383,15 @@ export function StartConfirmModal({
   const diffProfile = getDifficultyProfile(difficulty);
   const promptText = formatLevelContinuePrompt(level);
   const activeGhostIntro = ghostIntro && !introSkippedLocally ? ghostIntro : null;
-  const handleHomeExit = onReturnHome ?? onClose;
+  const handleCloseExit = onReturnHome ?? onClose;
 
   return (
     <div
       data-testid="start-confirm-modal"
       data-confirm-level={level}
       data-confirm-difficulty={difficulty}
+      data-has-ghost-intro={activeGhostIntro ? 'true' : 'false'}
+      data-intro-category={activeGhostIntro ? activeGhostIntro.category : 'none'}
       role="dialog"
       aria-modal="true"
       aria-labelledby="start-confirm-title"
@@ -250,16 +401,16 @@ export function StartConfirmModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#061116]/76 backdrop-blur-[3px] px-3.5 py-4 select-none swamp-modal-backdrop pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#061116]/76 backdrop-blur-[3px] px-3 py-3 select-none swamp-modal-backdrop pointer-events-auto overflow-y-auto"
     >
-      <div className="relative w-full max-w-[min(94vw,392px)] max-h-[calc(100dvh-1.5rem)] pt-[66px] swamp-modal-enter">
+      <div className="relative my-auto w-full max-w-[min(94vw,402px)] pt-[68px] sm:pt-[72px] swamp-modal-enter">
         {/* Peeking crowned swamp ghost sitting prominently above the top banner */}
-        <div className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 z-10 flex justify-center">
+        <div className="pointer-events-none absolute -top-1 left-1/2 -translate-x-1/2 z-10 flex justify-center">
           <CrownedPeekingGhost />
         </div>
 
         {/* Main Carved Wood-Vine + Royal Purple Frame */}
-        <div className="swamp-theme-wood-frame relative z-20 rounded-[26px] px-4 sm:px-5 pt-8 pb-4 text-center">
+        <div className="swamp-theme-wood-frame relative z-20 rounded-[26px] px-3.5 sm:px-5 pt-7 sm:pt-8 pb-4 text-center">
           {/* Decorative bronze inner rim */}
           <div
             aria-hidden="true"
@@ -306,141 +457,77 @@ export function StartConfirmModal({
             </div>
           </div>
 
-          {/* Red-Orange Circular X Close Button (Top-Right Overlapping Rim -> returns to Ana Menü) */}
-          <button
-            type="button"
-            data-testid="start-confirm-close-btn"
-            onClick={onClose}
-            aria-label="Ana Menüye Dön"
-            title="Ana Menüye Dön"
-            className="swamp-theme-close-orange absolute -top-4 -right-3 z-40 flex h-10 w-10 items-center justify-center rounded-full cursor-pointer"
-          >
-            <X className="h-5 w-5 stroke-[3.2]" aria-hidden="true" />
-          </button>
+          {/* Purple-Gold Circular X Close Button (Top-Right Overlapping Rim -> returns to Ana Menü) */}
+          <div className="absolute -top-4 -right-3 z-40">
+            <SwampIconButton
+              variant="close"
+              sizePx={42}
+              data-testid="start-confirm-close-btn"
+              onClick={handleCloseExit}
+              aria-label="Ana Menüye Dön"
+              title="Ana Menüye Dön"
+            />
+          </div>
 
           {/* Clear Readable Question Prompt */}
           <p
             id="start-confirm-prompt"
             data-testid="start-confirm-prompt"
-            className="relative z-10 mx-auto max-w-[280px] font-sans text-[16px] sm:text-[17.5px] font-extrabold text-[#FFFDF7] leading-snug drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]"
+            className="relative z-10 mx-auto max-w-[290px] font-sans text-[15px] sm:text-[17px] font-extrabold text-[#FFFDF7] leading-snug drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]"
           >
             {promptText}
           </p>
           <p
             data-testid="start-confirm-difficulty-label"
-            className="relative z-10 mt-0.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#D7C4F4]"
+            className="relative z-10 mt-0.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#D7C4F4]"
           >
             Zorluk: {diffProfile.label}
           </p>
 
-          {/* Wooden Swamp Signpost with Lantern & Reeds */}
-          <div className="relative z-10">
-            <SwampLevelSignpost level={level} compact={Boolean(activeGhostIntro)} />
-          </div>
-
-          {/* Newly Unlocked Ghost / Boss Introduction INSIDE OYUNA BAŞLA? (Levels 1–20 ONLY, max 1) */}
-          {activeGhostIntro && (
-            <section
-              data-testid="start-confirm-ghost-intro"
-              data-ghost-intro-id={activeGhostIntro.introId}
-              data-ghost-kind={activeGhostIntro.kind}
-              className="relative z-10 mt-1 mb-2.5 rounded-2xl border-[1.5px] border-[#E5B55C]/80 bg-gradient-to-b from-[#2A1947]/95 via-[#1C1233]/96 to-[#131B2E]/96 p-2.5 text-left shadow-[0_8px_18px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,232,168,0.22)]"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="relative flex h-[64px] w-[64px] shrink-0 items-center justify-center rounded-xl border border-[#5EEAD4]/45 bg-[radial-gradient(circle_at_50%_45%,rgba(45,212,191,0.28),rgba(13,20,38,0.92))] p-1 shadow-[inset_0_0_12px_rgba(45,212,191,0.25)]">
-                  <img
-                    src={activeGhostIntro.spriteUrl}
-                    alt={activeGhostIntro.name}
-                    data-testid="start-confirm-ghost-intro-img"
-                    className="h-full w-full object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.65)]"
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-[0.08em] ${
-                        activeGhostIntro.isBoss
-                          ? 'bg-[#7F1D1D]/90 text-[#FDE68A] border border-[#F59E0B]/70'
-                          : 'bg-[#134E4A]/90 text-[#99F6E4] border border-[#2DD4BF]/60'
-                      }`}
-                    >
-                      <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                      <span>{activeGhostIntro.badgeLabel}</span>
-                    </span>
-                    <button
-                      type="button"
-                      data-testid="start-confirm-ghost-intro-skip"
-                      aria-label="Tanıtımı Atla"
-                      onClick={() => {
-                        setIntroSkippedLocally(true);
-                        onSkipGhostIntro?.(activeGhostIntro.introId);
-                      }}
-                      className="rounded-md border border-[#C4B5FD]/40 bg-[#321B57]/85 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-[0.06em] text-[#EDE9FE] hover:text-[#FDE68A] hover:border-[#FDE68A]/70 cursor-pointer transition-colors"
-                    >
-                      ATLA
-                    </button>
-                  </div>
-                  <h3
-                    data-testid="start-confirm-ghost-intro-name"
-                    className="mt-1 font-display text-[14px] sm:text-[15px] font-black text-[#FDE68A] leading-tight truncate"
-                  >
-                    {activeGhostIntro.name}
-                  </h3>
-                  <p
-                    data-testid="start-confirm-ghost-intro-desc"
-                    className="mt-0.5 text-[11px] font-semibold text-[#E8DEFA] leading-snug"
-                  >
-                    {activeGhostIntro.description}
-                  </p>
-                  <div
-                    data-testid="start-confirm-ghost-intro-stats"
-                    className="mt-1 inline-flex items-center rounded-lg border border-[#D4A14E]/60 bg-[#2C1B47] px-2 py-0.5 font-mono-num text-[9.5px] font-black tracking-[0.04em] text-[#FEF08A]"
-                  >
-                    {activeGhostIntro.statLine}
-                  </div>
-                </div>
-              </div>
-            </section>
+          {/* Centerpiece: Either Integrated New Ghost/Boss Showcase OR Original Wooden Swamp Signpost */}
+          {activeGhostIntro ? (
+            <GhostOrBossShowcaseCard
+              entry={activeGhostIntro}
+              level={level}
+              onSkip={() => {
+                setIntroSkippedLocally(true);
+                onSkipGhostIntro?.(activeGhostIntro.introId);
+              }}
+            />
+          ) : (
+            <div className="relative z-10">
+              <SwampLevelSignpost level={level} />
+            </div>
           )}
 
-          {/* Bottom Action Buttons: ANA MENÜ (Purple, left) & DEVAM ET (Gold, right) */}
-          <div className="relative z-10 mt-1.5 grid grid-cols-2 gap-2.5 sm:gap-3">
-            <button
-              type="button"
-              data-testid="start-confirm-home-btn"
-              onClick={handleHomeExit}
-              className="swamp-theme-btn-purple inline-flex min-h-[50px] items-center justify-center gap-1.5 rounded-[16px] px-2.5 py-2 font-display text-[13px] sm:text-[14px] font-black uppercase tracking-[0.03em] leading-none cursor-pointer whitespace-nowrap"
-            >
-              <Home className="h-4 w-4 shrink-0 text-[#FDE68A]" aria-hidden="true" />
-              <span>ANA MENÜ</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="start-confirm-continue-btn"
-              onClick={onContinue}
-              className="swamp-theme-btn-gold inline-flex min-h-[50px] items-center justify-center gap-1.5 rounded-[16px] px-3 py-2 font-display text-[15px] sm:text-[16.5px] font-black uppercase tracking-[0.04em] leading-none cursor-pointer whitespace-nowrap"
-            >
-              <Play className="h-5 w-5 shrink-0 fill-white text-[#6C3408] drop-shadow-[0_1.5px_1.5px_rgba(68,26,4,0.75)]" aria-hidden="true" />
-              <span>DEVAM ET</span>
-            </button>
-          </div>
-
-          {/* Subtle manual World Map access preserved separately without interfering with primary actions */}
-          <div className="relative z-10 mt-2 flex justify-center">
-            <button
-              type="button"
+          {/* Twin Reference Bottom Action Buttons: HARİTAYA DÖN (left) & DEVAM ET (right) */}
+          <div className="relative z-10 mt-2 grid grid-cols-2 gap-2.5 sm:gap-3">
+            <SwampButton
+              variant="small"
               data-testid="start-confirm-map-btn"
               onClick={onOpenMap}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8964C]/45 bg-[#24133D]/85 px-3 py-1 text-[11px] font-extrabold text-[#E4D4FF] hover:text-[#FDE68A] hover:border-[#E5B55C]/75 cursor-pointer transition-colors"
+              className="w-full !min-w-0 !h-[50px]"
+              textClassName="!px-2 !text-[12px] sm:!text-[13px]"
             >
-              <MapIcon className="h-3.5 w-3.5 text-[#5EEAD4]" aria-hidden="true" />
-              <span>Haritadan Seviye Seç</span>
-            </button>
+              <MapIcon className="h-4 w-4 shrink-0 text-[#FDE68A]" aria-hidden="true" />
+              <span>HARİTAYA DÖN</span>
+            </SwampButton>
+
+            <SwampButton
+              variant="medium"
+              data-testid="start-confirm-continue-btn"
+              onClick={onContinue}
+              className="w-full !min-w-0 !h-[50px]"
+              textClassName="!px-2 !text-[13.5px] sm:!text-[15px]"
+            >
+              <Play className="h-4 w-4 shrink-0 fill-[#FEF08A] text-[#FEF08A]" aria-hidden="true" />
+              <span>DEVAM ET</span>
+            </SwampButton>
           </div>
         </div>
       </div>
     </div>
   );
 }
+
 

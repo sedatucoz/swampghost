@@ -34,10 +34,15 @@ export const ITEM_INTRO_MODAL_OPEN_SEC = Number(
 export const ITEM_INTRO_MODAL_OPEN_MS = Math.round(ITEM_INTRO_MODAL_OPEN_SEC * 1000);
 
 /**
- * Mandatory input-lock duration (2 seconds) after LevelItemGiftModal appears
- * so KULLAN and ATLA cannot be accidentally tapped right as the modal opens.
+ * Mandatory input-lock duration (2 seconds) preserved for backward compatibility.
  */
 export const ITEM_INTRO_BUTTON_LOCK_MS = 2000;
+
+/**
+ * Automatic display duration (2.8 seconds, within 2-3s) for the Level 2-6
+ * "YENİ EŞYA KEŞFEDİLDİ!" overlay before seamlessly resuming gameplay in place.
+ */
+export const ITEM_INTRO_AUTO_DISMISS_MS = 2800;
 
 export type LevelItemIntroTimingPhase =
   | 'inactive'

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Crown, RefreshCw, WifiOff, X } from 'lucide-react';
+import { Crown, RefreshCw, WifiOff } from 'lucide-react';
 import {
   ACTIVE_DIFFICULTY_ORDER,
   type ActiveDifficultyId,
@@ -13,6 +13,7 @@ import {
   type LeaderboardResult,
   type PlayerProfileData,
 } from '../services/leaderboardService';
+import { SwampIconButton, SwampTabButton } from './SwampButton';
 import { SwampOrnateCard, SwampOrnateModalShell } from './SwampOrnateModalShell';
 
 interface LeaderboardModalProps {
@@ -101,206 +102,157 @@ function GoldenTrophyEmblem({ className = 'w-11 h-11' }: { className?: string })
   );
 }
 
-/** Multi-ghost Swamp Ghost champion trophy celebration illustration matching reference (100% local SVG, zero external images) */
+/** High-detail Swamp Ghost Champion & Golden Trophy celebration illustration using original Swamp Ghost artwork */
 function EmptyLeaderboardGhostTrophy() {
   return (
-    <div className="relative flex flex-col items-center justify-center" aria-hidden="true">
+    <div
+      data-testid="leaderboard-hero-illustration"
+      className="relative flex flex-col items-center justify-center w-[288px] h-[196px] sm:w-[320px] sm:h-[214px] select-none pointer-events-none"
+      aria-hidden="true"
+    >
+      {/* Mystic purple-gold championship aura */}
+      <div
+        className="absolute inset-x-4 top-2 bottom-4 rounded-full"
+        style={{
+          background:
+            'radial-gradient(ellipse at 50% 48%, rgba(250, 204, 21, 0.24) 0%, rgba(168, 85, 247, 0.26) 44%, rgba(27, 18, 40, 0) 76%)',
+        }}
+      />
+
+      {/* Golden sparkle accents */}
       <svg
-        viewBox="0 0 280 185"
-        className="w-[232px] h-[154px] sm:w-[258px] sm:h-[172px] drop-shadow-[0_10px_20px_rgba(0,0,0,0.65)]"
+        viewBox="0 0 320 214"
+        className="absolute inset-0 w-full h-full overflow-visible"
       >
         <defs>
-          <radialGradient id="lb-empty-aura" cx="50%" cy="46%" r="48%">
-            <stop offset="0%" stopColor="#A855F7" stopOpacity="0.34" />
-            <stop offset="55%" stopColor="#6D28D9" stopOpacity="0.14" />
-            <stop offset="100%" stopColor="#1B1228" stopOpacity="0" />
-          </radialGradient>
-          <linearGradient id="lb-green-ghost" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#8DE2A8" />
-            <stop offset="58%" stopColor="#58AE7E" />
-            <stop offset="100%" stopColor="#3B7D5A" />
+          <linearGradient id="lb-pedestal-top" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#B8A9D9" />
+            <stop offset="100%" stopColor="#58477B" />
           </linearGradient>
-          <linearGradient id="lb-champ-skin" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#FFE1B8" />
-            <stop offset="100%" stopColor="#DFA472" />
+          <linearGradient id="lb-pedestal-body" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#6B5992" />
+            <stop offset="100%" stopColor="#2C2144" />
           </linearGradient>
-          <linearGradient id="lb-cup-gold" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#FFF7BE" />
-            <stop offset="46%" stopColor="#FACC15" />
-            <stop offset="100%" stopColor="#B45309" />
-          </linearGradient>
-          <linearGradient id="lb-stone-top" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#9A9AB2" />
-            <stop offset="100%" stopColor="#4A4A60" />
+          <linearGradient id="lb-trophy-gold-hi" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#FFFBEB" />
+            <stop offset="35%" stopColor="#FDE047" />
+            <stop offset="72%" stopColor="#EAB308" />
+            <stop offset="100%" stopColor="#A16207" />
           </linearGradient>
         </defs>
 
-        {/* Ambient mystic halo */}
-        <ellipse cx="140" cy="92" rx="108" ry="74" fill="url(#lb-empty-aura)" />
-
-        {/* Sparkle stars around the trophy & ghosts */}
-        <path d="M126 16L129 24L137 27L129 30L126 38L123 30L115 27L123 24Z" fill="#FEF08A" />
-        <path d="M168 24L170.5 30.5L177 33L170.5 35.5L168 42L165.5 35.5L159 33L165.5 30.5Z" fill="#FDE047" />
-        <path d="M62 48L64.5 54L70.5 56.5L64.5 59L62 65L59.5 59L53.5 56.5L59.5 54Z" fill="#FEF08A" />
-        <path d="M222 54L224.8 61L232 63.8L224.8 66.5L222 73.5L219.2 66.5L212 63.8L219.2 61Z" fill="#FDE047" />
-        <circle cx="88" cy="34" r="2.2" fill="#FEF08A" />
-        <circle cx="242" cy="86" r="2.2" fill="#FDE047" />
-        <circle cx="38" cy="96" r="2.4" fill="#FEF08A" />
-
         {/* Ground shadow */}
-        <ellipse cx="140" cy="166" rx="104" ry="13" fill="#0F091B" opacity="0.65" />
+        <ellipse cx="160" cy="190" rx="126" ry="15" fill="#0B0715" opacity="0.72" />
 
-        {/* Tall Cheering Swamp Ghost (Back-Right) */}
-        <g transform="translate(174, 38)">
-          <path
-            d="M22 10C14 14 10 26 10 42L4 30C1 26 -3 29 -1 34L10 56L10 92C16 97 26 97 36 92L38 56L48 36C51 31 46 27 42 32L36 42C36 25 32 13 24 6C23 2 21 6 22 10Z"
-            fill="url(#lb-green-ghost)"
-            stroke="#162922"
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-          />
-          <path d="M18 32Q20 28 22 32M27 32Q29 28 31 32" stroke="#15241E" strokeWidth="2.2" strokeLinecap="round" fill="none" />
-          <path d="M19 39Q24.5 46 30 39Z" fill="#15241E" />
-          <ellipse cx="14" cy="37" rx="2.6" ry="1.6" fill="#FDA4AF" opacity="0.7" />
-          <ellipse cx="34" cy="37" rx="2.6" ry="1.6" fill="#FDA4AF" opacity="0.7" />
+        {/* Carved Champion Pedestal */}
+        <g transform="translate(108, 152)">
+          <rect x="8" y="0" width="88" height="11" rx="3" fill="url(#lb-pedestal-top)" stroke="#1E1433" strokeWidth="2.2" />
+          <rect x="14" y="11" width="76" height="17" fill="url(#lb-pedestal-body)" stroke="#1E1433" strokeWidth="2.2" />
+          <rect x="0" y="28" width="104" height="12" rx="3" fill="url(#lb-pedestal-top)" stroke="#1E1433" strokeWidth="2.2" />
+          <path d="M52 14L54.2 18.8L59.5 19.5L55.6 23.1L56.6 28.2L52 25.6L47.4 28.2L48.4 23.1L44.5 19.5L49.8 18.8Z" fill="#FDE047" stroke="#713F12" strokeWidth="1" />
         </g>
 
-        {/* Left Cheering Swamp Ghost */}
-        <g transform="translate(44, 68)">
-          <path
-            d="M28 8C16 10 10 22 10 38L1 27C-2 24 -6 28 -3 33L9 50C8 64 5 76 12 81C19 85 26 80 34 83C41 85 48 80 46 66L45 48L55 34C58 30 54 26 50 30L43 38C43 22 38 7 28 8Z"
-            fill="url(#lb-green-ghost)"
-            stroke="#162922"
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-          />
-          <circle cx="22" cy="34" r="3" fill="#15241E" />
-          <circle cx="34" cy="34" r="3" fill="#15241E" />
-          <circle cx="23" cy="32.8" r="1" fill="#FFFFFF" />
-          <circle cx="35" cy="32.8" r="1" fill="#FFFFFF" />
-          <path d="M24 41Q28 47 33 41Z" fill="#15241E" />
-        </g>
-
-        {/* Stone Champion Pedestal (Center) */}
-        <g transform="translate(106, 128)">
-          <rect x="6" y="0" width="56" height="10" rx="2" fill="url(#lb-stone-top)" stroke="#232036" strokeWidth="2.4" />
-          <rect x="10" y="10" width="48" height="14" fill="#6F7088" stroke="#232036" strokeWidth="2.4" />
-          <rect x="2" y="24" width="64" height="12" rx="2" fill="url(#lb-stone-top)" stroke="#232036" strokeWidth="2.4" />
-          <path d="M12 17H56M22 10V24M44 10V24" stroke="#36354C" strokeWidth="1.5" opacity="0.6" />
-        </g>
-
-        {/* Crowned Swamp Champion standing on pedestal holding golden trophy */}
-        <g transform="translate(104, 24)">
-          {/* Swamp leafy cloak behind */}
-          <path
-            d="M24 58L14 100L34 94L52 102L46 58Z"
-            fill="#2E6B47"
-            stroke="#14291E"
-            strokeWidth="2.4"
-            strokeLinejoin="round"
-          />
-          {/* Muscular torso */}
-          <path
-            d="M24 52H48L44 82H28Z"
-            fill="url(#lb-champ-skin)"
-            stroke="#29170D"
-            strokeWidth="2.4"
-            strokeLinejoin="round"
-          />
-          {/* Left raised arm holding golden trophy */}
-          <path
-            d="M24 56C14 54 10 46 10 38L18 36C19 42 22 46 27 48"
-            fill="url(#lb-champ-skin)"
-            stroke="#29170D"
-            strokeWidth="2.4"
-            strokeLinejoin="round"
-          />
-          {/* Right arm holding swamp staff */}
-          <path
-            d="M48 56C56 58 60 66 56 74L48 72C50 67 49 63 45 62"
-            fill="url(#lb-champ-skin)"
-            stroke="#29170D"
-            strokeWidth="2.4"
-            strokeLinejoin="round"
-          />
-          {/* Swamp Staff */}
-          <path d="M58 46L34 102" stroke="#3B2314" strokeWidth="3.5" strokeLinecap="round" />
-          <circle cx="60" cy="44" r="6" fill="#3B3A4E" stroke="#181524" strokeWidth="2" />
-          <circle cx="60" cy="44" r="2.5" fill="#5EEAD4" />
-          {/* Head & big triumphant grin */}
-          <rect x="25" y="27" width="22" height="24" rx="8" fill="url(#lb-champ-skin)" stroke="#29170D" strokeWidth="2.4" />
-          <path d="M29 36L34 38L29 39Z" fill="#FFFFFF" stroke="#29170D" strokeWidth="1.4" />
-          <path d="M43 36L38 38L43 39Z" fill="#FFFFFF" stroke="#29170D" strokeWidth="1.4" />
-          <path d="M30 43Q36 49 42 43Z" fill="#FFFFFF" stroke="#29170D" strokeWidth="1.6" />
-          {/* Swamp King Crown */}
-          <path
-            d="M23 28L20 15L29 21L36 12L43 21L52 15L49 28Z"
-            fill="#4B9A69"
-            stroke="#162922"
-            strokeWidth="2.3"
-            strokeLinejoin="round"
-          />
-          <circle cx="36" cy="22" r="2.2" fill="#FDE047" />
-          <circle cx="28" cy="24" r="1.6" fill="#67E8F9" />
-          <circle cx="44" cy="24" r="1.6" fill="#67E8F9" />
-
-          {/* gleaming Golden Trophy raised high on left */}
-          <g transform="translate(-14, -4) rotate(-10)">
-            <path d="M12 12C6 12 4 19 8 24C11 27 15 26 17 24" fill="none" stroke="url(#lb-cup-gold)" strokeWidth="3.6" strokeLinecap="round" />
-            <path d="M38 12C44 12 46 19 42 24C39 27 35 26 33 24" fill="none" stroke="url(#lb-cup-gold)" strokeWidth="3.6" strokeLinecap="round" />
-            <path d="M12 8H38V18C38 26 32 32 25 32C18 32 12 26 12 18V8Z" fill="url(#lb-cup-gold)" stroke="#451A03" strokeWidth="2.3" strokeLinejoin="round" />
-            <path d="M17 12V19C17 22 19 25 21 26.5" fill="none" stroke="#FEF9C3" strokeWidth="2.2" strokeLinecap="round" />
-            <rect x="21.5" y="31" width="7" height="8" rx="1.5" fill="url(#lb-cup-gold)" stroke="#451A03" strokeWidth="2" />
-            <path d="M14 39H36L39 46H11L14 39Z" fill="#9A5316" stroke="#451A03" strokeWidth="2.2" strokeLinejoin="round" />
-          </g>
-        </g>
-
-        {/* Cute Small Front-Left Swamp Ghost */}
-        <g transform="translate(80, 108)">
-          <path
-            d="M24 4C11 4 4 14 4 28C4 39 7 48 16 49C22 50 28 49 34 48C42 47 44 38 44 28C44 14 37 4 24 4Z"
-            fill="url(#lb-green-ghost)"
-            stroke="#162922"
-            strokeWidth="2.4"
-          />
-          <circle cx="18" cy="24" r="4.2" fill="#15241E" />
-          <circle cx="31" cy="24" r="4.2" fill="#15241E" />
-          <circle cx="19.5" cy="22.2" r="1.4" fill="#FFFFFF" />
-          <circle cx="32.5" cy="22.2" r="1.4" fill="#FFFFFF" />
-          <path d="M21 32Q24.5 36 28 32" stroke="#15241E" strokeWidth="2.1" strokeLinecap="round" fill="none" />
-          <ellipse cx="12" cy="29" rx="2.5" ry="1.5" fill="#FDA4AF" opacity="0.7" />
-          <ellipse cx="36" cy="29" rx="2.5" ry="1.5" fill="#FDA4AF" opacity="0.7" />
-        </g>
-
-        {/* Cute Chubby Front-Right Swamp Ghost */}
-        <g transform="translate(158, 114)">
-          <path
-            d="M24 4C12 4 4 16 4 30C4 43 13 51 24 51C36 51 44 43 44 30C44 16 36 4 24 4Z"
-            fill="url(#lb-green-ghost)"
-            stroke="#162922"
-            strokeWidth="2.4"
-          />
-          <path d="M16 22Q18 18 20 22M28 22Q30 18 32 22" stroke="#15241E" strokeWidth="2.2" strokeLinecap="round" fill="none" />
-          <path d="M19 28Q24 34 29 28Z" fill="#15241E" />
-        </g>
-
-        {/* Speedy Goggled Swamp Ghost (Right) */}
-        <g transform="translate(194, 88)">
-          <path
-            d="M26 10C13 10 6 20 6 35C6 48 12 56 26 56C40 56 46 48 46 35C46 20 39 10 26 10Z"
-            fill="url(#lb-green-ghost)"
-            stroke="#162922"
-            strokeWidth="2.4"
-          />
-          {/* Red headband + aviator goggles */}
-          <path d="M8 22Q26 15 44 22L54 18L50 26L44 25" fill="#DC2626" stroke="#450A0A" strokeWidth="1.8" strokeLinejoin="round" />
-          <circle cx="19" cy="21" r="6" fill="#93C5FD" stroke="#292524" strokeWidth="2.2" />
-          <circle cx="33" cy="21" r="6" fill="#93C5FD" stroke="#292524" strokeWidth="2.2" />
-          <circle cx="18" cy="33" r="2.6" fill="#15241E" />
-          <circle cx="31" cy="33" r="2.6" fill="#15241E" />
-          <path d="M21 39Q25 43 29 39" stroke="#15241E" strokeWidth="2" strokeLinecap="round" fill="none" />
-        </g>
+        {/* Sparkle stars */}
+        <path d="M114 16L117 24L125 27L117 30L114 38L111 30L103 27L111 24Z" fill="#FEF08A" />
+        <path d="M206 14L209 21L216 24L209 27L206 34L203 27L196 24L203 21Z" fill="#FDE047" />
+        <path d="M46 44L48.5 50.5L55 53L48.5 55.5L46 62L43.5 55.5L37 53L43.5 50.5Z" fill="#FEF08A" />
+        <path d="M276 48L278.5 54.5L285 57L278.5 59.5L276 66L273.5 59.5L267 57L273.5 54.5Z" fill="#FDE047" />
+        <circle cx="80" cy="30" r="2.4" fill="#FEF08A" />
+        <circle cx="246" cy="36" r="2.4" fill="#FDE047" />
+        <circle cx="28" cy="112" r="2.2" fill="#C4B5FD" />
+        <circle cx="294" cy="110" r="2.2" fill="#C4B5FD" />
       </svg>
+
+      {/* Back-Left Expressive Tall Ghost */}
+      <img
+        src="/assets/ghosts/tall.png"
+        alt=""
+        draggable={false}
+        className="absolute left-[18px] sm:left-[24px] bottom-[34px] w-[72px] h-[98px] sm:w-[80px] sm:h-[108px] object-contain -rotate-6 drop-shadow-[0_8px_14px_rgba(0,0,0,0.68)] z-[4]"
+      />
+
+      {/* Back-Right Expressive Chubby Ghost */}
+      <img
+        src="/assets/ghosts/fat.png"
+        alt=""
+        draggable={false}
+        className="absolute right-[18px] sm:right-[24px] bottom-[38px] w-[78px] h-[82px] sm:w-[86px] sm:h-[90px] object-contain rotate-6 drop-shadow-[0_8px_14px_rgba(0,0,0,0.68)] z-[4]"
+      />
+
+      {/* Center Crowned Swamp Champion (Rare Ghost Boss) standing tall on pedestal */}
+      <img
+        src="/assets/ghosts/rare.png"
+        alt=""
+        draggable={false}
+        className="absolute left-1/2 -translate-x-1/2 bottom-[36px] w-[124px] h-[136px] sm:w-[138px] sm:h-[150px] object-contain drop-shadow-[0_12px_20px_rgba(0,0,0,0.78)] z-[10]"
+      />
+
+      {/* Gleaming Golden Championship Trophy raised beside the Champion */}
+      <svg
+        viewBox="0 0 64 72"
+        className="absolute left-[80px] sm:left-[92px] top-[14px] sm:top-[16px] w-[54px] h-[60px] sm:w-[60px] sm:h-[66px] -rotate-12 drop-shadow-[0_6px_14px_rgba(250,204,21,0.55)] z-[14]"
+      >
+        <path
+          d="M15 16C7 16 5 26 11 32C14 35 18 35 21 33"
+          fill="none"
+          stroke="url(#lb-trophy-gold-hi)"
+          strokeWidth="4.6"
+          strokeLinecap="round"
+        />
+        <path
+          d="M49 16C57 16 59 26 53 32C50 35 46 35 43 33"
+          fill="none"
+          stroke="url(#lb-trophy-gold-hi)"
+          strokeWidth="4.6"
+          strokeLinecap="round"
+        />
+        <path
+          d="M15 10H49V24C49 35 41.5 43 32 43C22.5 43 15 35 15 24V10Z"
+          fill="url(#lb-trophy-gold-hi)"
+          stroke="#451A03"
+          strokeWidth="2.6"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M21 15V25C21 29.5 23.5 33.5 26.5 35.5"
+          fill="none"
+          stroke="#FFFBEB"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+        />
+        <path
+          d="M32 17L34.2 21.8L39.5 22.5L35.6 26.1L36.6 31.2L32 28.6L27.4 31.2L28.4 26.1L24.5 22.5L29.8 21.8Z"
+          fill="#FFFBEB"
+          opacity="0.92"
+        />
+        <rect x="27.5" y="42" width="9" height="11" rx="2" fill="url(#lb-trophy-gold-hi)" stroke="#451A03" strokeWidth="2.4" />
+        <path d="M18 53H46L50 63H14L18 53Z" fill="#9A5316" stroke="#451A03" strokeWidth="2.6" strokeLinejoin="round" />
+        <rect x="21" y="56.5" width="22" height="3.5" rx="1.5" fill="#FDE047" />
+      </svg>
+
+      {/* Mid-Left Classic Expressive Swamp Ghost */}
+      <img
+        src="/assets/ghosts/normal.png"
+        alt=""
+        draggable={false}
+        className="absolute left-[4px] sm:left-[8px] bottom-[12px] w-[72px] h-[76px] sm:w-[80px] sm:h-[84px] object-contain -rotate-8 drop-shadow-[0_8px_14px_rgba(0,0,0,0.72)] z-[12]"
+      />
+
+      {/* Front-Left Cute Small Swamp Ghost */}
+      <img
+        src="/assets/ghosts/small.png"
+        alt=""
+        draggable={false}
+        className="absolute left-[64px] sm:left-[76px] bottom-[8px] w-[58px] h-[60px] sm:w-[64px] sm:h-[66px] object-contain rotate-6 drop-shadow-[0_8px_14px_rgba(0,0,0,0.75)] z-[15]"
+      />
+
+      {/* Front-Right Speedy Goggled Swamp Ghost */}
+      <img
+        src="/assets/ghosts/fast.png"
+        alt=""
+        draggable={false}
+        className="absolute right-[6px] sm:right-[10px] bottom-[10px] w-[82px] h-[82px] sm:w-[90px] sm:h-[90px] object-contain rotate-6 drop-shadow-[0_8px_14px_rgba(0,0,0,0.74)] z-[15]"
+      />
     </div>
   );
 }
@@ -402,27 +354,25 @@ export function LeaderboardModal({
       topLeftControls={<GoldenTrophyEmblem className="w-10 h-10 sm:w-11 sm:h-11" />}
       topRightControls={
         <>
-          <button
-            type="button"
+          <SwampIconButton
+            variant="round"
+            sizePx={38}
             data-testid="leaderboard-refresh-btn"
             onClick={() => void loadTab(activeTab)}
             aria-label="Sıralamayı Yenile"
             title="Yenile"
             disabled={loading}
-            className="w-9 h-9 rounded-full border-2 border-[#f1c46b] bg-gradient-to-b from-[#8b3fd4] via-[#5e229a] to-[#3a1266] text-[#fef08a] shadow-[0_3px_10px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,240,180,0.48)] hover:brightness-110 active:translate-y-[1px] flex items-center justify-center cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
+            <RefreshCw className={`w-4 h-4 text-[#fef08a] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          </SwampIconButton>
+          <SwampIconButton
+            variant="close"
+            sizePx={38}
             data-testid="leaderboard-close-btn"
             onClick={onClose}
             aria-label="Sıralamayı Kapat"
             title="Kapat"
-            className="w-9 h-9 rounded-full border-2 border-[#f1c46b] bg-gradient-to-b from-[#8b3fd4] via-[#5e229a] to-[#3a1266] text-[#fff6d6] shadow-[0_3px_10px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,240,180,0.48)] hover:brightness-110 active:translate-y-[1px] flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-4 h-4 stroke-[2.8]" aria-hidden="true" />
-          </button>
+          />
         </>
       }
       ribbonTitle={activeProfile.leaderboardTitle.toLocaleUpperCase('tr-TR')}
@@ -494,18 +444,16 @@ export function LeaderboardModal({
           const prof = DIFFICULTY_PROFILES[diffId];
           const selected = activeTab === diffId;
           return (
-            <button
+            <SwampTabButton
               key={diffId}
-              type="button"
+              active={selected}
+              size="normal"
               role="tab"
               aria-selected={selected}
               data-testid={`leaderboard-tab-${diffId}`}
               onClick={() => setActiveTab(diffId)}
-              className={`relative min-h-[54px] sm:min-h-[60px] rounded-[14px] px-2 py-2 flex flex-col items-center justify-center text-center cursor-pointer border-2 transition-all ${
-                selected
-                  ? 'border-[#fff2a6] bg-gradient-to-b from-[#ffeb70] via-[#e8a315] to-[#a66008] text-[#261102] shadow-[0_0_20px_rgba(250,204,21,0.68),inset_0_2px_0_rgba(255,254,235,0.88)]'
-                  : 'border-[#c8964c]/85 bg-gradient-to-b from-[#331f52] via-[#261640] to-[#1b0f30] text-[#f8f2ff] hover:brightness-115 shadow-[inset_0_1px_0_rgba(255,228,168,0.2)]'
-              }`}
+              className="w-full !min-w-0 !h-[48px] sm:!h-[52px]"
+              textClassName="!text-[13px] sm:!text-[14.5px] tracking-[0.04em] uppercase"
             >
               {selected && (
                 <Crown
@@ -513,10 +461,8 @@ export function LeaderboardModal({
                   aria-hidden="true"
                 />
               )}
-              <span className="font-sans text-[13.5px] sm:text-[15px] font-black tracking-[0.04em] leading-none uppercase whitespace-nowrap">
-                {prof.label.toLocaleUpperCase('tr-TR')}
-              </span>
-            </button>
+              <span>{prof.label.toLocaleUpperCase('tr-TR')}</span>
+            </SwampTabButton>
           );
         })}
       </div>

@@ -300,6 +300,26 @@ export function HelperEvolutionDetailModal({
                 );
               })}
             </div>
+            {/* Real Dragon Level 5 Price Info Bar (sourced directly from economyConfig / Play catalog) */}
+            {profile.isDragon && (
+              <div
+                data-testid="helper-detail-dragon-level5-price"
+                className="mt-2 rounded-xl border border-[#F59E0B]/55 bg-gradient-to-r from-[#2A1609]/95 via-[#1F120C]/95 to-[#2A1609]/95 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px]"
+              >
+                <span className="font-extrabold text-[#FDE68A] inline-flex items-center gap-1">
+                  <Flame className="w-3 h-3 text-[#FB923C]" />
+                  Seviye 5 Fiyatı:
+                </span>
+                <span className="font-mono-num font-black text-[#FFF7D6]">
+                  Sv.4→5:{' '}
+                  {dragonCatalog?.nextSingleUpgrade?.toLevel === 5
+                    ? dragonCatalog.nextSingleUpgrade.displayPrice
+                    : '239,99 TL'}{' '}
+                  · Tam Gelişim (Sv.5):{' '}
+                  {dragonCatalog?.fullEvolutionPack?.displayPrice ?? '529,99 TL'}
+                </span>
+              </div>
+            )}
           </header>
 
           {/* SCROLLABLE 5-STAGE FULL EVOLUTION CARDS (Sprite + Stage Name + Attack Shape + Ability/Area Info) */}

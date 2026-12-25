@@ -1,7 +1,14 @@
 import { getCharacterDefinition } from './characters';
 import { renderCosmeticEffects } from './cosmeticEffects';
 import { HELPER_VISUAL_THEMES, PHOENIX_HELPER_ID } from './helperCompanion';
-import { drawSharedLevelBackgroundScenery } from './sharedLevelScenery';
+import {
+  PERFORMANCE_PROFILES,
+  type PerformanceProfileSpec,
+} from './performanceProfile';
+import {
+  drawSharedLevelBackgroundScenery,
+  resolveSharedLevelScenery,
+} from './sharedLevelScenery';
 import { readCssPalette, type PaletteColors } from './palette';
 import {
   sampleSwampMesh,
@@ -41,6 +48,9 @@ export class SwampSceneRenderer {
   private colors: PaletteColors;
   private readonly spawnById = new Map<number, SpawnPoint>();
   private readonly surfaceById = new Map<number, PoolSurfaceState>();
+  private sceneryCacheCanvas: HTMLCanvasElement | null = null;
+  private sceneryCacheCtx: CanvasRenderingContext2D | null = null;
+  private sceneryCacheKey = '';
 
   constructor() {
     this.colors = readCssPalette();
@@ -61,7 +71,8 @@ export class SwampSceneRenderer {
     state: GameState,
     nowSeconds: number,
     shakeX: number,
-    shakeY: number
+    shakeY: number,
+    perfProfile: PerformanceProfileSpec = PERFORMANCE_PROFILES.high
   ): void {
     const { width, height, swampHorizonRatio } = state;
     // Refresh CSS variables only when canvas dimensions change (zero per-frame getComputedStyle thrashing)
@@ -96,8 +107,10 @@ export class SwampSceneRenderer {
     // Compute the C1-smooth dynamic top swamp edge ONCE per frame into reusable zero-GC buffers
     const topEdgeCount = computeDeformedSwampTopEdge(mesh, horizonY, width);
 
-    // 1b. Centralized shared level scenery (Levels 1–10, 11–20, and automatic support for Levels 21+) strictly BEHIND the living swamp
-    drawSharedLevelBackgroundScenery(ctx, state.level, width, height, horizonY, nowSeconds);
+    // 1b. Centralized shared level scenery (Levels 1–10, 11–20, and Levels 21+) strictly BEHIND the living swamp.
+    // On 'eco' / 'balanced' profiles, cache procedural scenery to an offscreen canvas and refresh at sceneryCacheFps
+    // to eliminate heavy per-frame sky/forest/ruins Canvas2D redraw cost on older Android devices.
+    this.drawLevelSceneryCached(ctx, state.level, width, height, horizonY, nowSeconds, perfProfile);
 
     // 2. Reference-matched green-grey (#677F64) living swamp basin with subtle depth shading & crisp #31364C top contour
     drawLivingSwampBasin(ctx, c, topEdgeCount, width, height, horizonY);
@@ -112,10 +125,65 @@ export class SwampSceneRenderer {
       spawnById,
       surfaceById,
       mesh,
-      topEdgeCount
+      topEdgeCount,
+      perfProfile
     );
 
     ctx.restore();
+  }
+
+  private drawLevelSceneryCached(
+    ctx: CanvasRenderingContext2D,
+    level: number,
+    width: number,
+    height: number,
+    horizonY: number,
+    nowSeconds: number,
+    perfProfile: PerformanceProfileSpec
+  ): void {
+    const cacheFps = perfProfile.sceneryCacheFps;
+    if (cacheFps <= 0 || typeof document === 'undefined' || width <= 0 || height <= 0) {
+      drawSharedLevelBackgroundScenery(ctx, level, width, height, horizonY, nowSeconds);
+      return;
+    }
+
+    const cacheW = Math.max(1, Math.round(width));
+    const cacheH = Math.max(1, Math.round(height));
+    if (!this.sceneryCacheCanvas) {
+      this.sceneryCacheCanvas = document.createElement('canvas');
+      this.sceneryCacheCtx = this.sceneryCacheCanvas.getContext('2d');
+    }
+    const cacheCanvas = this.sceneryCacheCanvas;
+    const cacheCtx = this.sceneryCacheCtx;
+    if (!cacheCanvas || !cacheCtx) {
+      drawSharedLevelBackgroundScenery(ctx, level, width, height, horizonY, nowSeconds);
+      return;
+    }
+
+    if (cacheCanvas.width !== cacheW || cacheCanvas.height !== cacheH) {
+      cacheCanvas.width = cacheW;
+      cacheCanvas.height = cacheH;
+      this.sceneryCacheKey = '';
+    }
+
+    const resolvedTheme = resolveSharedLevelScenery(level).themeId;
+    const bucket = Math.floor(nowSeconds * cacheFps);
+    const nextKey = `${resolvedTheme}:${cacheW}x${cacheH}:${Math.round(horizonY)}:${bucket}`;
+    if (this.sceneryCacheKey !== nextKey) {
+      this.sceneryCacheKey = nextKey;
+      cacheCtx.setTransform(1, 0, 0, 1, 0, 0);
+      cacheCtx.clearRect(0, 0, cacheW, cacheH);
+      drawSharedLevelBackgroundScenery(
+        cacheCtx,
+        level,
+        cacheW,
+        cacheH,
+        horizonY,
+        bucket / cacheFps
+      );
+    }
+
+    ctx.drawImage(cacheCanvas, 0, 0, width, height);
   }
 
   /**
@@ -129,7 +197,8 @@ export class SwampSceneRenderer {
     nowSeconds: number,
     shakeX: number,
     shakeY: number,
-    effectIntensityAlpha = 1
+    effectIntensityAlpha = 1,
+    perfProfile: PerformanceProfileSpec = PERFORMANCE_PROFILES.high
   ): void {
     const c = this.colors;
     const { width, height } = state;
@@ -141,31 +210,51 @@ export class SwampSceneRenderer {
     }
 
     // 1. Seamless #31364C liquid splash plumes on catch/sink (zero hard waterline seam arcs)
+    const spawnById = this.spawnById;
+    const surfaceById = this.surfaceById;
+    spawnById.clear();
+    for (let i = 0; i < state.spawnPoints.length; i++) {
+      spawnById.set(state.spawnPoints[i].id, state.spawnPoints[i]);
+    }
+    surfaceById.clear();
+    for (let i = 0; i < state.poolSurfaces.length; i++) {
+      surfaceById.set(state.poolSurfaces[i].spawnId, state.poolSurfaces[i]);
+    }
     if (state.spawnPoints.length > 0 && state.poolSurfaces.length > 0) {
-      const surfaceById = this.surfaceById;
-      surfaceById.clear();
-      for (let i = 0; i < state.poolSurfaces.length; i++) {
-        surfaceById.set(state.poolSurfaces[i].spawnId, state.poolSurfaces[i]);
+      orderedSpawnsScratch.length = 0;
+      for (let i = 0; i < state.spawnPoints.length; i++) {
+        const sp = state.spawnPoints[i];
+        const surface = surfaceById.get(sp.id);
+        if (surface && surface.splashImpulse > 0.02) {
+          orderedSpawnsScratch.push(sp);
+        }
       }
-      const orderedSpawns =
-        state.spawnPoints.length > 1
-          ? [...state.spawnPoints].sort((a, b) => a.y - b.y)
-          : state.spawnPoints;
-      for (let i = 0; i < orderedSpawns.length; i++) {
-        const spawn = orderedSpawns[i];
+      if (orderedSpawnsScratch.length > 1) {
+        orderedSpawnsScratch.sort(compareSpawnByY);
+      }
+      for (let i = 0; i < orderedSpawnsScratch.length; i++) {
+        const spawn = orderedSpawnsScratch[i];
         const surface = surfaceById.get(spawn.id);
-        if (!surface) continue;
-        if (surface.splashImpulse > 0.02) {
+        if (surface) {
           drawSurfaceKillSplash(ctx, spawn, surface, c, state.swampMesh);
         }
       }
     }
 
-    // 2. Crisp flat-matte particles (strictly shrinking cleanly to 0 — zero opacity color blending)
+    // 2. Crisp flat-matte particles (adaptive visual thinning only; never alters simulation)
+    const particleStride =
+      perfProfile.particleScale >= 0.9
+        ? 1
+        : perfProfile.particleScale >= 0.55
+        ? 2
+        : 3;
     ctx.save();
     for (let i = 0; i < state.particles.length; i++) {
       const p = state.particles[i];
       if (!p.active) continue;
+      if (particleStride > 1 && p.kind !== 'coin' && i % particleStride !== 0) {
+        continue;
+      }
       const t = p.life / p.maxLife;
       const remain = Math.max(0, 1 - t);
       if (remain <= 0.06) continue;
@@ -250,36 +339,38 @@ export class SwampSceneRenderer {
     ctx.restore();
 
     // 2b. Crisp flat-vector circular shockwave rings & Korkunç Hayalet claw-swipe slashes
-    ctx.save();
-    for (let i = 0; i < state.ripples.length; i++) {
-      const r = state.ripples[i];
-      if (!r.active || r.shape !== 'pop') continue;
-      const t = r.life / Math.max(0.01, r.maxLife);
-      const remain = Math.max(0, 1 - t);
-      if (remain <= 0.05) continue;
-      ctx.globalAlpha = remain * 0.9;
-      ctx.strokeStyle = r.color;
-      ctx.lineWidth = Math.max(1.8, 5.2 * remain);
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radiusX, 0, Math.PI * 2);
-      ctx.stroke();
+    if (perfProfile.enableSecondaryRipples) {
+      ctx.save();
+      for (let i = 0; i < state.ripples.length; i++) {
+        const r = state.ripples[i];
+        if (!r.active || r.shape !== 'pop') continue;
+        const t = r.life / Math.max(0.01, r.maxLife);
+        const remain = Math.max(0, 1 - t);
+        if (remain <= 0.05) continue;
+        ctx.globalAlpha = remain * 0.9;
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = Math.max(1.8, 5.2 * remain);
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radiusX, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     drawScaryClawSwipeVfx(ctx, state, c);
     drawHelperAttackBeams(ctx, state);
     renderCosmeticEffects(
       ctx,
       state.cosmeticEffects,
-      state.effectsEnabled,
-      effectIntensityAlpha
+      state.effectsEnabled && perfProfile.enableHeavyGlow,
+      effectIntensityAlpha * perfProfile.particleScale
     );
     drawBossAttackTelegraphAndFlash(ctx, state, nowSeconds, c);
     drawActiveAbilityOverlayVfx(ctx, state, nowSeconds);
 
     // 3. In-world flat-matte Boss Health Bar, multi-hit pips & rare tap-to-collect Life/Gold drops
-    drawInWorldBossHealthBar(ctx, state, nowSeconds, c);
-    drawMultiHitGhostPips(ctx, state, nowSeconds, c);
+    drawInWorldBossHealthBar(ctx, state, nowSeconds, c, spawnById, surfaceById);
+    drawMultiHitGhostPips(ctx, state, nowSeconds, c, spawnById, surfaceById);
     drawSwampDrops(ctx, state, nowSeconds, c);
 
     // 4. Crisp flat floating score popups in cream/lavender with bold dark-navy stroke (scale out cleanly)
@@ -342,17 +433,24 @@ function drawInWorldBossHealthBar(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   nowSeconds: number,
-  c: PaletteColors
+  c: PaletteColors,
+  spawnById: ReadonlyMap<number, SpawnPoint>,
+  surfaceById: ReadonlyMap<number, PoolSurfaceState>
 ): void {
-  const bossGhost = state.ghosts.find(
-    (g) => g.isBoss && g.boss && g.lifecycle !== 'bubbling' && g.lifecycle !== 'dying'
-  );
+  let bossGhost: GhostEntity | undefined;
+  for (let i = 0; i < state.ghosts.length; i++) {
+    const g = state.ghosts[i];
+    if (g.isBoss && g.boss && g.lifecycle !== 'bubbling' && g.lifecycle !== 'dying') {
+      bossGhost = g;
+      break;
+    }
+  }
   if (!bossGhost || !bossGhost.boss) return;
 
-  const spawn = state.spawnPoints.find((sp) => sp.id === bossGhost.spawnId);
+  const spawn = spawnById.get(bossGhost.spawnId);
   if (!spawn) return;
 
-  const surface = state.poolSurfaces.find((ps) => ps.spawnId === bossGhost.spawnId);
+  const surface = surfaceById.get(bossGhost.spawnId);
   const evalData = evaluateMorphContour(bossGhost, spawn, surface, nowSeconds, state.swampMesh);
   const boss = bossGhost.boss;
   const emergeFrac = Math.max(0, Math.min(1, bossGhost.emergeProgress));
@@ -370,19 +468,39 @@ function drawInWorldBossHealthBar(
   const headerH = isMobile ? 16 : 18;
   const panelH = padY + headerH + 4 + barH + padY;
 
-  // Track live emerged head/crown apex cleanly so the health bar rides upward with the Boss
-  const liveVisibleH = evalData.fullH * Math.max(0.24, emergeFrac);
-  const topY = evalData.baseY - liveVisibleH;
+  // Track live emerged head/crown apex cleanly so the health bar sits safely ABOVE the Boss's centered tap counter
+  let contourMinY = evalData.baseY - evalData.fullH * Math.max(0.24, emergeFrac);
+  let contourMinX = evalData.baseX - evalData.halfW;
+  let contourMaxX = evalData.baseX + evalData.halfW;
+  let contourMaxY = evalData.baseY;
+  for (let k = 0; k < evalData.contour.length; k++) {
+    const pt = evalData.contour[k];
+    if (pt.x < contourMinX) contourMinX = pt.x;
+    if (pt.x > contourMaxX) contourMaxX = pt.x;
+    if (pt.y < contourMinY) contourMinY = pt.y;
+    if (pt.y > contourMaxY) contourMaxY = pt.y;
+  }
 
   const hitJoltX =
     boss.hitBarFlash > 0 ? Math.sin(boss.hitBarFlash * 72) * 3.5 * (boss.hitBarFlash / 0.22) : 0;
-  const minTopY = isMobile ? 136 : 116;
+  const bossBadge = computeMultiHitBadgePlacement({
+    minX: contourMinX,
+    maxX: contourMaxX,
+    minY: contourMinY,
+    maxY: contourMaxY,
+    hp: boss.hp,
+    viewportWidth: state.width,
+    viewportHeight: state.height,
+    recoilJoltX: hitJoltX,
+    isBoss: true,
+  });
+  const minTopY = isMobile ? 102 : 96;
   const maxTopY = Math.max(minTopY, state.height - panelH - 16);
-  const desiredY = topY - panelH - (isMobile ? 14 : 20);
+  const desiredY = bossBadge.cy - bossBadge.radius - panelH - (isMobile ? 8 : 10);
   const panelY = Math.max(minTopY, Math.min(maxTopY, desiredY));
   const panelX = Math.max(
     12,
-    Math.min(state.width - panelW - 12, evalData.baseX - panelW * 0.5 + hitJoltX)
+    Math.min(state.width - panelW - 12, (contourMinX + contourMaxX) * 0.5 - panelW * 0.5 + hitJoltX)
   );
 
   const hpRatio = Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp)));
@@ -465,14 +583,15 @@ export interface MultiHitBadgePlacement {
   readonly cy: number;
   readonly radius: number;
   readonly label: string;
-  readonly side: 'right' | 'left';
+  readonly side: 'top';
 }
 
 /**
- * Pure placement calculator for the compact gold-framed remaining-tap badge beside
- * multi-hit regular ghosts. Always positions the badge outside the ghost's horizontal
- * silhouette (right by default, flipping left near the right viewport edge) so it
- * never covers the ghost's face or body.
+ * Pure placement calculator for the compact gold-framed remaining-tap badge shared
+ * across multi-hit regular ghosts AND Bosses.
+ * ALWAYS centers horizontally on the entity's live bounding box (`(minX + maxX) / 2`)
+ * and floats cleanly directly ABOVE `minY` so it moves synchronously with horizontal/vertical
+ * motion, scaling, animations, and every screen resolution without covering the ghost or Boss.
  */
 export function computeMultiHitBadgePlacement(params: {
   readonly minX: number;
@@ -483,70 +602,85 @@ export function computeMultiHitBadgePlacement(params: {
   readonly viewportWidth: number;
   readonly viewportHeight: number;
   readonly recoilJoltX?: number;
+  readonly isBoss?: boolean;
 }): MultiHitBadgePlacement {
   const isMobile = params.viewportWidth < 560;
-  const radius = isMobile ? 12.5 : 14;
+  const safeHp = Math.max(1, Math.floor(params.hp));
+  const digits = String(safeHp).length;
+  const baseRadius = isMobile ? 12.5 : 14;
+  const radius =
+    params.isBoss || digits >= 3
+      ? baseRadius + (digits >= 3 ? 4 : 2.5)
+      : digits >= 2
+      ? baseRadius + 1.5
+      : baseRadius;
+
   const marginX = 8;
-  const minTopY = isMobile ? 96 : 112;
+  const minTopY = isMobile ? (params.isBoss ? 156 : 96) : params.isBoss ? 148 : 110;
   const maxBottomY = Math.max(minTopY + radius * 2, params.viewportHeight - 96);
-  const offsetGap = Math.max(6, radius * 0.55);
+  const verticalGap = params.isBoss ? (isMobile ? 10 : 12) : isMobile ? 7 : 9;
   const jolt = params.recoilJoltX ?? 0;
 
-  const rightCx = params.maxX + offsetGap + radius * 0.55 + jolt;
-  const fitsRight = rightCx + radius <= params.viewportWidth - marginX;
-  const leftCx = params.minX - offsetGap - radius * 0.55 + jolt;
-  const side: 'right' | 'left' = fitsRight ? 'right' : 'left';
-  const rawCx = side === 'right' ? rightCx : leftCx;
-  const cx = Math.max(marginX + radius, Math.min(params.viewportWidth - marginX - radius, rawCx));
+  const centerX = (params.minX + params.maxX) * 0.5 + jolt;
+  const cx = Math.max(
+    marginX + radius,
+    Math.min(params.viewportWidth - marginX - radius, centerX)
+  );
 
-  const bodyHeight = Math.max(24, params.maxY - params.minY);
-  const rawCy = params.minY + bodyHeight * 0.22;
+  const rawCy = params.minY - radius - verticalGap;
   const cy = Math.max(minTopY + radius, Math.min(maxBottomY - radius, rawCy));
 
   return {
     cx,
     cy,
     radius,
-    label: String(Math.max(1, Math.floor(params.hp))),
-    side,
+    label: String(safeHp),
+    side: 'top',
   };
 }
 
 /**
- * Renders a compact gold-framed numeric badge beside multi-hit regular ghosts showing
- * ONLY the remaining successful tap count (`ghost.hp`). Disappears immediately when caught.
+ * Renders the compact gold-framed numeric remaining-tap medallion centered directly
+ * ABOVE both multi-hit regular ghosts AND active Bosses (numeric count ONLY, zero extra words).
+ * Disappears immediately when caught/defeated.
  */
 function drawMultiHitGhostPips(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   nowSeconds: number,
-  _c: PaletteColors
+  _c: PaletteColors,
+  spawnById: ReadonlyMap<number, SpawnPoint>,
+  surfaceById: ReadonlyMap<number, PoolSurfaceState>
 ): void {
   if (state.phase !== 'playing') return;
 
   for (let i = 0; i < state.ghosts.length; i++) {
     const ghost = state.ghosts[i];
+    const isBossEntity = Boolean(ghost.isBoss && ghost.boss);
+    const liveHp = isBossEntity && ghost.boss ? ghost.boss.hp : ghost.hp;
+    const maxHp = isBossEntity && ghost.boss ? ghost.boss.maxHp : ghost.maxHp;
+    const minEmerge = isBossEntity ? 0.16 : 0.28;
+
     if (
-      ghost.isBoss ||
       ghost.ambient ||
       ghost.caught ||
-      ghost.maxHp <= 1 ||
-      ghost.hp <= 0 ||
+      maxHp <= 1 ||
+      liveHp <= 0 ||
       ghost.lifecycle === 'bubbling' ||
       ghost.lifecycle === 'dying' ||
-      ghost.emergeProgress < 0.28
+      ghost.emergeProgress < minEmerge
     ) {
       continue;
     }
 
-    const spawn = state.spawnPoints.find((sp) => sp.id === ghost.spawnId);
+    const spawn = spawnById.get(ghost.spawnId);
     if (!spawn) continue;
-    const surface = state.poolSurfaces.find((ps) => ps.spawnId === ghost.spawnId);
+    const surface = surfaceById.get(ghost.spawnId);
     const evalData = evaluateMorphContour(ghost, spawn, surface, nowSeconds, state.swampMesh);
 
     let minX = evalData.baseX - evalData.halfW;
     let maxX = evalData.baseX + evalData.halfW;
-    let minY = evalData.baseY - evalData.fullH;
+    let minY = evalData.baseY - evalData.fullH * Math.max(0.24, ghost.emergeProgress);
     let maxY = evalData.baseY;
     for (let k = 0; k < evalData.contour.length; k++) {
       const pt = evalData.contour[k];
@@ -556,9 +690,10 @@ function drawMultiHitGhostPips(
       if (pt.y > maxY) maxY = pt.y;
     }
 
+    const hitTimer = isBossEntity && ghost.boss ? ghost.boss.hitBarFlash : ghost.hitRecoilTimer;
     const recoilJoltX =
-      ghost.hitRecoilTimer > 0
-        ? Math.sin(ghost.hitRecoilTimer * 82) * 3.0 * (ghost.hitRecoilTimer / 0.22)
+      hitTimer > 0
+        ? Math.sin(hitTimer * 82) * 3.0 * (hitTimer / 0.22)
         : 0;
 
     const badge = computeMultiHitBadgePlacement({
@@ -566,18 +701,19 @@ function drawMultiHitGhostPips(
       maxX,
       minY,
       maxY,
-      hp: ghost.hp,
+      hp: liveHp,
       viewportWidth: state.width,
       viewportHeight: state.height,
       recoilJoltX,
+      isBoss: isBossEntity,
     });
 
-    const isFlashing = ghost.hitRecoilTimer > 0.04;
+    const isFlashing = hitTimer > 0.04;
     const pulseScale = isFlashing ? 1.14 : 1.0;
     const fadeAlpha =
       ghost.lifecycle === 'sinking'
         ? clamp01(ghost.emergeProgress * 1.45)
-        : clamp01((ghost.emergeProgress - 0.28) / 0.3);
+        : clamp01((ghost.emergeProgress - minEmerge) / 0.28);
 
     ctx.save();
     ctx.globalAlpha = fadeAlpha;
@@ -624,7 +760,8 @@ function drawMultiHitGhostPips(
     ctx.stroke();
 
     // Crisp centered remaining tap count ONLY (zero extra words)
-    const fontSize = Math.round(r * 1.18);
+    const digitScale = badge.label.length >= 3 ? 0.86 : badge.label.length === 2 ? 1.0 : 1.18;
+    const fontSize = Math.round(r * digitScale);
     ctx.font = `900 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -846,6 +983,29 @@ function traceCachedSwampFillPerimeter(
  * (#6E866B near horizon -> #677F64 main surface -> #556A53 deeper foreground) and a crisp
  * unbroken #31364C top surface contour line.
  */
+// Reusable zero-GC caches for swamp basin gradient & depth-sorting buffers
+let cachedSwampGradCtx: CanvasRenderingContext2D | null = null;
+let cachedSwampGradKey = '';
+let cachedSwampGrad: CanvasGradient | null = null;
+
+interface DepthSortedGhostItem {
+  sortY: number;
+  ghost: GhostEntity;
+  spawn: SpawnPoint;
+  surface?: PoolSurfaceState;
+}
+const orderedSpawnsScratch: SpawnPoint[] = [];
+const ghostItemsPool: DepthSortedGhostItem[] = [];
+const ghostItemsActive: DepthSortedGhostItem[] = [];
+
+function compareSpawnByY(a: SpawnPoint, b: SpawnPoint): number {
+  return a.y - b.y;
+}
+
+function compareGhostItemBySortY(a: DepthSortedGhostItem, b: DepthSortedGhostItem): number {
+  return a.sortY - b.sortY;
+}
+
 function drawLivingSwampBasin(
   ctx: CanvasRenderingContext2D,
   c: PaletteColors,
@@ -859,23 +1019,30 @@ function drawLivingSwampBasin(
 
   // Pass 1: Reference-matched green-grey (#677F64) living swamp mass with subtle natural depth shading
   traceCachedSwampFillPerimeter(ctx, topEdgeCount, width, height);
-  const gradTop = Math.max(0, horizonY - 40);
-  const gradBot = Math.max(gradTop + 120, height);
-  const swampGrad = ctx.createLinearGradient(0, gradTop, 0, gradBot);
-  swampGrad.addColorStop(0.0, c.ghostBodyHighlight || '#728B6F');
-  swampGrad.addColorStop(0.24, c.swampSurface);
-  swampGrad.addColorStop(0.72, c.swampSurface);
-  swampGrad.addColorStop(1.0, '#556A53');
-  ctx.fillStyle = swampGrad;
+  const gradTop = Math.max(0, Math.round(horizonY - 40));
+  const gradBot = Math.max(gradTop + 120, Math.round(height));
+  const highlightColor = c.ghostBodyHighlight || '#728B6F';
+  const gradKey = `${gradTop}:${gradBot}:${highlightColor}:${c.swampSurface}`;
+  if (!cachedSwampGrad || cachedSwampGradCtx !== ctx || cachedSwampGradKey !== gradKey) {
+    const g = ctx.createLinearGradient(0, gradTop, 0, gradBot);
+    g.addColorStop(0.0, highlightColor);
+    g.addColorStop(0.24, c.swampSurface);
+    g.addColorStop(0.72, c.swampSurface);
+    g.addColorStop(1.0, '#556A53');
+    cachedSwampGrad = g;
+    cachedSwampGradCtx = ctx;
+    cachedSwampGradKey = gradKey;
+  }
+  ctx.fillStyle = cachedSwampGrad;
   ctx.fill();
 
   // Pass 1b: Subtle light surface rim highlight tucked right inside the deformed top edge
+  // (y + 4.5 with 3.2px stroke sits strictly inside the filled swamp beneath the 4.6px top contour,
+  // avoiding a redundant 64-segment quadratic clip path every frame!)
   ctx.save();
-  traceCachedSwampFillPerimeter(ctx, topEdgeCount, width, height);
-  ctx.clip();
   ctx.translate(0, 4.5);
   traceCachedSwampTopLine(ctx, topEdgeCount);
-  ctx.strokeStyle = c.ghostBodyHighlight || '#728B6F';
+  ctx.strokeStyle = highlightColor;
   ctx.globalAlpha = 0.42;
   ctx.lineWidth = 3.2;
   ctx.lineCap = 'butt';
@@ -918,9 +1085,13 @@ function drawDepthSortedSwampContents(
   spawnById: ReadonlyMap<number, SpawnPoint>,
   surfaceById: ReadonlyMap<number, PoolSurfaceState>,
   mesh: SwampDeformationMesh,
-  topEdgeCount: number
+  topEdgeCount: number,
+  perfProfile: PerformanceProfileSpec = PERFORMANCE_PROFILES.high
 ): void {
   const { width, height } = state;
+  const ambientScale = perfProfile.ambientEffectScale;
+  const waveStride = ambientScale <= 0.45 ? 2 : 1;
+  const bubbleStride = ambientScale <= 0.45 ? 3 : ambientScale <= 0.75 ? 2 : 1;
 
   // Clip interior swamp wave currents, flecks & ambient bubbles strictly inside the live
   // deformed #594E4D swamp mass so nothing ever floats into the exposed #30364D background.
@@ -929,18 +1100,22 @@ function drawDepthSortedSwampContents(
   ctx.clip();
 
   // 1. 2D omnidirectional interior flat-vector tapered liquid waves converging toward active spawns
-  for (let i = 0; i < SWAMP_INTERIOR_WAVES.length; i++) {
+  for (let i = 0; i < SWAMP_INTERIOR_WAVES.length; i += waveStride) {
     drawDeflectedSwampCurrent(ctx, SWAMP_INTERIOR_WAVES[i], width, height, horizonY, time, mesh, c);
   }
 
   // 1b. Subtle perspective-converging liquid V-wakes trailing behind approaching ghosts
-  drawApproachingSwampWakes(ctx, state.ghosts, spawnById, mesh, time, c);
+  if (perfProfile.enableSecondaryRipples) {
+    drawApproachingSwampWakes(ctx, state.ghosts, spawnById, mesh, time, c);
+  }
 
   // 2. Minimalist surface flecks drifting smoothly across the entire swamp via the 2D velocity field
-  drawDriftingSurfaceFlecks(ctx, state.surfaceFlecks, mesh, time, c);
+  if (ambientScale > 0.45) {
+    drawDriftingSurfaceFlecks(ctx, state.surfaceFlecks, mesh, time, c);
+  }
 
   // 3. Ambient swamp bubbles (always behind ghost silhouettes & strictly inside the swamp mass)
-  for (let i = 0; i < state.ambientBubbles.length; i++) {
+  for (let i = 0; i < state.ambientBubbles.length; i += bubbleStride) {
     const b = state.ambientBubbles[i];
     if (!b.active || b.popped || b.radius < 1.1) continue;
     drawSingleAmbientBubble(ctx, b, c);
@@ -949,12 +1124,8 @@ function drawDepthSortedSwampContents(
   ctx.restore();
 
   // 4. Depth-sorted living-swamp morphing ghosts (strictly #768872 body + #31364C flat-vector contour)
-  const ghostItems: Array<{
-    sortY: number;
-    ghost: GhostEntity;
-    spawn: SpawnPoint;
-    surface?: PoolSurfaceState;
-  }> = [];
+  ghostItemsActive.length = 0;
+  let activeItemCount = 0;
 
   for (let i = 0; i < state.ghosts.length; i++) {
     const ghost = state.ghosts[i];
@@ -972,13 +1143,26 @@ function drawDepthSortedSwampContents(
       fullH,
       ghost.dodgeOffsetX ?? 0
     );
-    ghostItems.push({ sortY: waterlineY, ghost, spawn, surface });
+    let slot = ghostItemsPool[activeItemCount];
+    if (!slot) {
+      slot = { sortY: waterlineY, ghost, spawn, surface };
+      ghostItemsPool.push(slot);
+    } else {
+      slot.sortY = waterlineY;
+      slot.ghost = ghost;
+      slot.spawn = spawn;
+      slot.surface = surface;
+    }
+    ghostItemsActive.push(slot);
+    activeItemCount += 1;
   }
 
-  ghostItems.sort((a, b) => a.sortY - b.sortY);
+  if (ghostItemsActive.length > 1) {
+    ghostItemsActive.sort(compareGhostItemBySortY);
+  }
 
-  for (let i = 0; i < ghostItems.length; i++) {
-    const item = ghostItems[i];
+  for (let i = 0; i < ghostItemsActive.length; i++) {
+    const item = ghostItemsActive[i];
     if (
       item.ghost.encounterCategory === 'rare_special' &&
       !item.ghost.isBoss &&

@@ -104,16 +104,16 @@ export const MAP_ZONES: readonly MapZoneDefinition[] = [
     bossName: 'Nadir Hayalet Boss',
     accentColor: '#34D399',
     nodes: [
-      { level: 1, xPct: 60, yPct: 92.0 },
-      { level: 2, xPct: 40, yPct: 83.5 },
-      { level: 3, xPct: 26, yPct: 74.5 },
-      { level: 4, xPct: 41, yPct: 65.5 },
-      { level: 5, xPct: 62, yPct: 57.0 },
-      { level: 6, xPct: 72, yPct: 48.0 },
-      { level: 7, xPct: 53, yPct: 39.5 },
-      { level: 8, xPct: 33, yPct: 31.5 },
-      { level: 9, xPct: 44, yPct: 23.0 },
-      { level: 10, xPct: 54, yPct: 14.5, isBoss: true, bossLabel: 'BOSS' },
+      { level: 1, xPct: 38, yPct: 90.5 },
+      { level: 2, xPct: 32, yPct: 81.5 },
+      { level: 3, xPct: 26, yPct: 72.5 },
+      { level: 4, xPct: 45, yPct: 63.8 },
+      { level: 5, xPct: 57, yPct: 55.2 },
+      { level: 6, xPct: 65, yPct: 46.2 },
+      { level: 7, xPct: 70, yPct: 36.8 },
+      { level: 8, xPct: 56, yPct: 28.8 },
+      { level: 9, xPct: 47, yPct: 20.4 },
+      { level: 10, xPct: 52, yPct: 9.2, isBoss: true, bossLabel: 'BOSS' },
     ],
   },
   {
@@ -128,16 +128,16 @@ export const MAP_ZONES: readonly MapZoneDefinition[] = [
     bossName: 'Dev Hayalet Boss',
     accentColor: '#38BDF8',
     nodes: [
-      { level: 11, xPct: 45, yPct: 92.0 },
-      { level: 12, xPct: 66, yPct: 84.0 },
-      { level: 13, xPct: 71, yPct: 74.5 },
-      { level: 14, xPct: 45, yPct: 67.0 },
-      { level: 15, xPct: 29, yPct: 58.5 },
-      { level: 16, xPct: 53, yPct: 50.5 },
-      { level: 17, xPct: 69, yPct: 42.5 },
-      { level: 18, xPct: 46, yPct: 35.0 },
-      { level: 19, xPct: 33, yPct: 27.5 },
-      { level: 20, xPct: 50, yPct: 19.5, isBoss: true, bossLabel: 'DEV BOSS' },
+      { level: 11, xPct: 45, yPct: 92.5 },
+      { level: 12, xPct: 62, yPct: 84.0 },
+      { level: 13, xPct: 67.5, yPct: 74.5 },
+      { level: 14, xPct: 46, yPct: 66.5 },
+      { level: 15, xPct: 31.5, yPct: 58.2 },
+      { level: 16, xPct: 62, yPct: 51.8 },
+      { level: 17, xPct: 64, yPct: 40.5 },
+      { level: 18, xPct: 41, yPct: 33.8 },
+      { level: 19, xPct: 62, yPct: 26.8 },
+      { level: 20, xPct: 50, yPct: 16.5, isBoss: true, bossLabel: 'BOSS' },
     ],
   },
 ];
@@ -844,3 +844,39 @@ export function saveDefeatedBossesForDifficulty(
     return false;
   }
 }
+
+/**
+ * Returns the highest level number that has been successfully completed (`completed === true`)
+ * in a single difficulty's WorldMapProgress. Returns 0 when no level has been completed yet.
+ * Strictly ignores `highestUnlockedLevel`, entered, or unfinished levels.
+ */
+export function getHighestCompletedLevelFromProgress(progress: WorldMapProgress): number {
+  let highest = 0;
+  for (const [key, rec] of Object.entries(progress.completedLevels)) {
+    if (!rec?.completed) continue;
+    const lv = Math.floor(Number(key));
+    if (Number.isFinite(lv) && lv > highest && lv <= MAX_GAME_LEVEL) {
+      highest = lv;
+    }
+  }
+  return highest;
+}
+
+/**
+ * Returns the highest level number successfully completed across all difficulty profiles.
+ * Equals 0 before Level 1 is cleared, 1 after Level 1 is cleared, 5 after Level 5 is cleared, etc.
+ * Never counts unlocked, entered, or abandoned levels.
+ */
+export function getHighestCompletedLevelFromMapStore(store: WorldMapProgressStore): number {
+  let highest = 0;
+  for (const diff of DIFFICULTY_ORDER) {
+    const prog = store.byDifficulty[diff];
+    if (!prog) continue;
+    const diffMax = getHighestCompletedLevelFromProgress(prog);
+    if (diffMax > highest) {
+      highest = diffMax;
+    }
+  }
+  return highest;
+}
+

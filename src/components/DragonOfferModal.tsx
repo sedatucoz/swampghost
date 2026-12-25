@@ -1,10 +1,15 @@
 import React from 'react';
 import { Flame, Sparkles, Star, X } from 'lucide-react';
-import { DRAGON_INFO_PROFILE } from '../game/helperStageDetails';
+import {
+  DRAGON_EVOLUTION_STAGES,
+  DRAGON_FULL_EVOLUTION_OFFERS,
+} from '../game/economyConfig';
 
 export interface DragonOfferModalProps {
   readonly open: boolean;
   readonly displayPrice?: string;
+  readonly level5UpgradePrice?: string;
+  readonly fullEvolutionLevel5Price?: string;
   readonly mapZoneTitle?: string;
   readonly onOpenDragonDetails: () => void;
   readonly onClose: () => void;
@@ -16,9 +21,16 @@ export interface DragonOfferModalProps {
  * Visual language matches PhoenixOfferModal (ornate golden ribbon, legendary badge,
  * framed portrait, parchment tagline, golden CTA) while leaving PhoenixOfferModal untouched.
  */
+const DEFAULT_DRAGON_LEVEL5_UPGRADE_PRICE =
+  DRAGON_EVOLUTION_STAGES[5].upgradeFromPrevious?.defaultTargetPriceTry ?? '239,99 TL';
+const DEFAULT_DRAGON_FULL_LEVEL5_PRICE =
+  DRAGON_FULL_EVOLUTION_OFFERS[0]?.defaultTargetPriceTry ?? '529,99 TL';
+
 export function DragonOfferModal({
   open,
   displayPrice = '249,99 TL',
+  level5UpgradePrice = DEFAULT_DRAGON_LEVEL5_UPGRADE_PRICE,
+  fullEvolutionLevel5Price = DEFAULT_DRAGON_FULL_LEVEL5_PRICE,
   mapZoneTitle,
   onOpenDragonDetails,
   onClose,
@@ -139,8 +151,21 @@ export function DragonOfferModal({
                 <div className="text-[11px] font-black text-[#86EFAC] font-mono-num">
                   {displayPrice}
                 </div>
-                <div className="text-[9px] font-bold text-[#BBF7D0]">Başlangıç</div>
+                <div className="text-[9px] font-bold text-[#BBF7D0]">Başlangıç (Sv.1)</div>
               </div>
+            </div>
+
+            {/* Real Level 5 Economy Price Info (sourced directly from economyConfig / Play Store catalog) */}
+            <div
+              data-testid="dragon-offer-level5-price-info"
+              className="relative z-10 mt-1.5 rounded-lg border border-[#F5C95B]/55 bg-[#26120B]/95 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px]"
+            >
+              <span className="font-extrabold text-[#FDE68A] tracking-tight">
+                Seviye 5 Fiyatı:
+              </span>
+              <span className="font-mono-num font-black text-[#FFF7D6] text-right leading-tight">
+                Sv.4→5: {level5UpgradePrice} · Tam Sv.5: {fullEvolutionLevel5Price}
+              </span>
             </div>
 
             {/* Primary CTA -> Opens Existing Dragon Detail & Purchase Screen */}

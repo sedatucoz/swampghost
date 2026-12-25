@@ -3379,28 +3379,46 @@ export function drawMorphingSwampGhost(
       ctx.restore();
     }
 
+    const atlasCanvas = loaded.atlasCanvas;
+    const atlasRect = loaded.atlasRect;
     if (isMirrored && !isPreMirrored) {
       // Fallback horizontal mirror when offscreen canvas caching is unavailable
       ctx.scale(-1, 1);
       const drawX = -(rect.x - baseX) - rect.width;
       const drawY = rect.y - immersionY;
-      ctx.drawImage(
-        drawSource,
-        drawX,
-        drawY,
-        rect.width,
-        rect.height
-      );
+      if (atlasCanvas && atlasRect) {
+        ctx.drawImage(
+          atlasCanvas,
+          atlasRect.sx,
+          atlasRect.sy,
+          atlasRect.sw,
+          atlasRect.sh,
+          drawX,
+          drawY,
+          rect.width,
+          rect.height
+        );
+      } else {
+        ctx.drawImage(drawSource, drawX, drawY, rect.width, rect.height);
+      }
     } else {
       const drawX = rect.x - baseX;
       const drawY = rect.y - immersionY;
-      ctx.drawImage(
-        drawSource,
-        drawX,
-        drawY,
-        rect.width,
-        rect.height
-      );
+      if (atlasCanvas && atlasRect && !isPreMirrored) {
+        ctx.drawImage(
+          atlasCanvas,
+          atlasRect.sx,
+          atlasRect.sy,
+          atlasRect.sw,
+          atlasRect.sh,
+          drawX,
+          drawY,
+          rect.width,
+          rect.height
+        );
+      } else {
+        ctx.drawImage(drawSource, drawX, drawY, rect.width, rect.height);
+      }
     }
     ctx.restore();
 
@@ -3409,20 +3427,19 @@ export function drawMorphingSwampGhost(
 
     // Subtle natural non-circular surface integration wisps hugged cleanly to the sprite's waterline width
     if (livePose.bodyMorph > 0.02 && lifeOpacity > 0.06) {
-      const spriteEvalData: EvaluatedSwampGhost = {
-        ...evalData,
-        halfW: rect.waterlineHalfW,
-      };
+      const prevHalfW = evalData.halfW;
+      evalData.halfW = rect.waterlineHalfW;
       drawSwampImmersionBase(
         ctx,
         ghost,
-        spriteEvalData,
+        evalData,
         layout,
         s,
         nowSeconds,
         c,
         isContinuousRising
       );
+      evalData.halfW = prevHalfW;
     }
 
     ctx.restore();

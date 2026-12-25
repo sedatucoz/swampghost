@@ -143,8 +143,10 @@ export interface GoldWalletState {
   readonly totalSpent: number;
   /** Permanently owned shop item IDs (helpers reflect activeDifficulty; effects shared) */
   readonly ownedItemIds: readonly string[];
-  /** Consumable charge inventory (0..9) for activeDifficulty's 5 Active Abilities */
+  /** Effective consumable charge inventory (0..9) for activeDifficulty = difficultyEarned + sharedPurchased */
   readonly abilityCharges: AbilityChargesMap;
+  /** Gold-purchased consumable ability charges (0..9) shared globally across ALL difficulties */
+  readonly sharedPurchasedAbilityCharges?: AbilityChargesMap;
   /** Upgrade level (1..5) for each owned Helper Ghost on activeDifficulty */
   readonly helperLevels: Readonly<Record<string, number>>;
   /** Currently selected Helper Ghost ID (or null) on activeDifficulty — strictly at most 1 active helper */
@@ -165,7 +167,7 @@ export interface GoldWalletState {
   readonly unlockedCatalogHelperIds?: readonly string[];
   /** Active difficulty whose isolated inventory & helper progression is projected onto top-level fields */
   readonly activeDifficulty?: DifficultyId;
-  /** Isolated per-difficulty inventories & helper progression across all 5 difficulties */
+  /** Isolated per-difficulty earned inventories & helper progression across all 5 difficulties */
   readonly difficultyInventories?: Readonly<Record<DifficultyId, DifficultyInventorySlice>>;
   /** Daily login streak & last claimed date */
   readonly dailyLogin: DailyLoginState;
@@ -431,15 +433,99 @@ function createEmptyDifficultyInventoriesMap(): Record<DifficultyId, DifficultyI
   return map;
 }
 
+export type AbilityOwnershipScope = 'difficulty_earned' | 'shared_purchased';
+
+export interface AbilityChargeBreakdown {
+  readonly total: number;
+  readonly difficultyEarned: number;
+  readonly sharedPurchased: number;
+}
+
+export function computeEffectiveAbilityCharges(
+  difficultyEarned: AbilityChargesMap,
+  sharedPurchased: AbilityChargesMap
+): AbilityChargesMap {
+  const result = createEmptyAbilityCharges() as Record<AbilityId, number>;
+  for (const id of ABILITY_IDS) {
+    const earned = Math.max(0, Math.floor(difficultyEarned[id] ?? 0));
+    const shared = Math.max(0, Math.floor(sharedPurchased[id] ?? 0));
+    result[id] = Math.min(ABILITY_MAX_CHARGES, earned + shared);
+  }
+  return result;
+}
+
+export function getAbilityChargeBreakdown(
+  wallet: GoldWalletState,
+  abilityId: AbilityId
+): AbilityChargeBreakdown {
+  const activeDiff = resolveDifficultyId(wallet.activeDifficulty ?? DEFAULT_DIFFICULTY);
+  const sharedMap = normalizeAbilityCharges(wallet.sharedPurchasedAbilityCharges);
+  const sharedPurchased = sharedMap[abilityId] ?? 0;
+  const existingSlice = wallet.difficultyInventories?.[activeDiff];
+  const rawEarned = existingSlice
+    ? normalizeAbilityCharges(existingSlice.abilityCharges)[abilityId] ?? 0
+    : Math.max(0, (wallet.abilityCharges[abilityId] ?? 0) - sharedPurchased);
+  const total = Math.min(ABILITY_MAX_CHARGES, rawEarned + sharedPurchased);
+  return {
+    total,
+    difficultyEarned: rawEarned,
+    sharedPurchased,
+  };
+}
+
 /**
- * Extracts the active difficulty's isolated inventory & helper snapshot from the wallet's
- * top-level projected fields and writes it back into `difficultyInventories[activeDifficulty]`.
+ * Extracts the active difficulty's isolated earned inventory & helper snapshot from the wallet
+ * and writes it back into `difficultyInventories[activeDifficulty]`, while keeping
+ * `sharedPurchasedAbilityCharges` globally shared and projecting `abilityCharges` = earned + shared.
  */
-export function syncActiveDifficultySlice(wallet: GoldWalletState): GoldWalletState {
+export function syncActiveDifficultySlice(
+  wallet: GoldWalletState,
+  options?: {
+    readonly earnedAbilityCharges?: AbilityChargesMap;
+  }
+): GoldWalletState {
   const activeDiff = resolveDifficultyId(wallet.activeDifficulty ?? DEFAULT_DIFFICULTY);
   const ownedHelperIds = wallet.ownedItemIds.filter((id) => isHelperOwnedItemId(id));
+  const sharedPurchased = normalizeAbilityCharges(wallet.sharedPurchasedAbilityCharges);
+  const existingSlice = wallet.difficultyInventories?.[activeDiff]
+    ? normalizeDifficultyInventorySlice(wallet.difficultyInventories[activeDiff])
+    : null;
+
+  let resolvedEarned: AbilityChargesMap;
+  if (options?.earnedAbilityCharges) {
+    resolvedEarned = normalizeAbilityCharges(options.earnedAbilityCharges);
+  } else if (existingSlice) {
+    const projectedFromExisting = computeEffectiveAbilityCharges(
+      existingSlice.abilityCharges,
+      sharedPurchased
+    );
+    const derived = createEmptyAbilityCharges() as Record<AbilityId, number>;
+    for (const id of ABILITY_IDS) {
+      const currentTop = Math.max(0, Math.floor(wallet.abilityCharges[id] ?? 0));
+      if (currentTop === projectedFromExisting[id]) {
+        derived[id] = existingSlice.abilityCharges[id] ?? 0;
+      } else {
+        derived[id] = Math.min(
+          ABILITY_MAX_CHARGES,
+          Math.max(0, currentTop - (sharedPurchased[id] ?? 0))
+        );
+      }
+    }
+    resolvedEarned = derived;
+  } else {
+    const derived = createEmptyAbilityCharges() as Record<AbilityId, number>;
+    for (const id of ABILITY_IDS) {
+      const currentTop = Math.max(0, Math.floor(wallet.abilityCharges[id] ?? 0));
+      derived[id] = Math.min(
+        ABILITY_MAX_CHARGES,
+        Math.max(0, currentTop - (sharedPurchased[id] ?? 0))
+      );
+    }
+    resolvedEarned = derived;
+  }
+
   const slice = normalizeDifficultyInventorySlice({
-    abilityCharges: wallet.abilityCharges,
+    abilityCharges: resolvedEarned,
     ownedHelperIds,
     helperLevels: wallet.helperLevels,
     equippedHelperId: wallet.equippedHelperId,
@@ -455,9 +541,15 @@ export function syncActiveDifficultySlice(wallet: GoldWalletState): GoldWalletSt
     }
   }
   baseMap[activeDiff] = slice;
+  const effectiveAbilityCharges = computeEffectiveAbilityCharges(
+    slice.abilityCharges,
+    sharedPurchased
+  );
   return {
     ...wallet,
     activeDifficulty: activeDiff,
+    abilityCharges: effectiveAbilityCharges,
+    sharedPurchasedAbilityCharges: sharedPurchased,
     difficultyInventories: baseMap,
   };
 }
@@ -473,8 +565,10 @@ export function getDifficultyInventorySlice(
 
 /**
  * Switches the active difficulty projection on the wallet:
- * 1. Snapshots the outgoing difficulty's inventory & helpers into its isolated slice.
- * 2. Loads ONLY the target difficulty's isolated items, helpers, levels, unlocks, and active helper.
+ * 1. Snapshots the outgoing difficulty's earned inventory & helpers into its isolated slice.
+ * 2. Loads ONLY the target difficulty's isolated earned items, helpers, levels, unlocks, and active helper.
+ * 3. Preserves Gold-purchased `sharedPurchasedAbilityCharges` globally across ALL difficulties
+ *    and projects `abilityCharges` = targetDifficultyEarned + sharedPurchased.
  * Shared account-level Gold balance, history, effects, and daily login state remain intact.
  */
 export function switchGoldWalletDifficulty(
@@ -492,6 +586,7 @@ export function switchGoldWalletDifficulty(
   }
   const targetSlice =
     synced.difficultyInventories?.[safeNext] ?? createEmptyDifficultyInventorySlice();
+  const sharedPurchased = normalizeAbilityCharges(synced.sharedPurchasedAbilityCharges);
   const nonHelperOwned = synced.ownedItemIds.filter((id) => !isHelperOwnedItemId(id));
   const nextOwnedItemIds = Array.from(new Set([...nonHelperOwned, ...targetSlice.ownedHelperIds]));
 
@@ -499,7 +594,8 @@ export function switchGoldWalletDifficulty(
     ...synced,
     activeDifficulty: safeNext,
     ownedItemIds: nextOwnedItemIds,
-    abilityCharges: { ...targetSlice.abilityCharges },
+    abilityCharges: computeEffectiveAbilityCharges(targetSlice.abilityCharges, sharedPurchased),
+    sharedPurchasedAbilityCharges: sharedPurchased,
     helperLevels: { ...targetSlice.helperLevels },
     equippedHelperId: targetSlice.equippedHelperId,
     helperEnabled: targetSlice.helperEnabled,
@@ -540,6 +636,7 @@ export function createInitialGoldWallet(
     totalSpent: 0,
     ownedItemIds: [],
     abilityCharges: createEmptyAbilityCharges(),
+    sharedPurchasedAbilityCharges: createEmptyAbilityCharges(),
     helperLevels: {},
     equippedHelperId: null,
     helperEnabled: true,
@@ -722,7 +819,8 @@ export function normalizeGoldWallet(
   // Legacy equippedAccessories cleared safely (wearable accessories permanently retired)
   const equippedAccessories: Readonly<Partial<Record<AccessorySubgroup, string>>> = {};
 
-  const abilityCharges = normalizeAbilityCharges(obj.abilityCharges);
+  const rawTopAbilityCharges = normalizeAbilityCharges(obj.abilityCharges);
+  const sharedPurchasedAbilityCharges = normalizeAbilityCharges(obj.sharedPurchasedAbilityCharges);
 
   const rawEquippedEffect =
     typeof obj.equippedEffectId === 'string' && ownedSet.has(obj.equippedEffectId)
@@ -738,29 +836,69 @@ export function normalizeGoldWallet(
       ? resolveDifficultyId(obj.activeDifficulty)
       : resolveDifficultyId(preferredDifficulty);
 
+  // Safe migration & per-difficulty normalization:
+  // - Existing saves with `difficultyInventories` preserve every difficulty's earned slice cleanly.
+  // - Legacy flat saves without `difficultyInventories` migrate existing abilityCharges safely
+  //   into `activeDifficulty` earned charges without wiping data.
+  const difficultyInventories = createEmptyDifficultyInventoriesMap();
+  let rawActiveSlice: DifficultyInventorySlice | null = null;
+  if (obj.difficultyInventories && typeof obj.difficultyInventories === 'object') {
+    const rawMap = obj.difficultyInventories as Record<string, unknown>;
+    for (const diff of DIFFICULTY_ORDER) {
+      if (rawMap[diff]) {
+        const normalizedSlice = normalizeDifficultyInventorySlice(rawMap[diff]);
+        if (diff === activeDifficulty) {
+          rawActiveSlice = normalizedSlice;
+        } else {
+          difficultyInventories[diff] = normalizedSlice;
+        }
+      }
+    }
+  }
+
+  let activeEarnedCharges: AbilityChargesMap;
+  if (rawActiveSlice) {
+    const projected = computeEffectiveAbilityCharges(
+      rawActiveSlice.abilityCharges,
+      sharedPurchasedAbilityCharges
+    );
+    const derived = createEmptyAbilityCharges() as Record<AbilityId, number>;
+    for (const id of ABILITY_IDS) {
+      if (rawTopAbilityCharges[id] === projected[id]) {
+        derived[id] = rawActiveSlice.abilityCharges[id] ?? 0;
+      } else {
+        derived[id] = Math.min(
+          ABILITY_MAX_CHARGES,
+          Math.max(0, (rawTopAbilityCharges[id] ?? 0) - (sharedPurchasedAbilityCharges[id] ?? 0))
+        );
+      }
+    }
+    activeEarnedCharges = derived;
+  } else {
+    const derived = createEmptyAbilityCharges() as Record<AbilityId, number>;
+    for (const id of ABILITY_IDS) {
+      derived[id] = Math.min(
+        ABILITY_MAX_CHARGES,
+        Math.max(0, (rawTopAbilityCharges[id] ?? 0) - (sharedPurchasedAbilityCharges[id] ?? 0))
+      );
+    }
+    activeEarnedCharges = derived;
+  }
+
   const activeSlice = normalizeDifficultyInventorySlice({
-    abilityCharges,
+    abilityCharges: activeEarnedCharges,
     ownedHelperIds: ownedList.filter((id) => isHelperOwnedItemId(id)),
     helperLevels,
     equippedHelperId,
     helperEnabled,
     unlockedCatalogHelperIds,
   });
-
-  // Safe migration & per-difficulty normalization:
-  // - Existing v2 saves with `difficultyInventories` preserve every other difficulty cleanly.
-  // - Legacy flat saves without `difficultyInventories` migrate existing items/helpers safely
-  //   into `activeDifficulty` and initialize the remaining 4 difficulties fresh without wiping data.
-  const difficultyInventories = createEmptyDifficultyInventoriesMap();
-  if (obj.difficultyInventories && typeof obj.difficultyInventories === 'object') {
-    const rawMap = obj.difficultyInventories as Record<string, unknown>;
-    for (const diff of DIFFICULTY_ORDER) {
-      if (diff !== activeDifficulty && rawMap[diff]) {
-        difficultyInventories[diff] = normalizeDifficultyInventorySlice(rawMap[diff]);
-      }
-    }
-  }
   difficultyInventories[activeDifficulty] = activeSlice;
+
+  const effectiveAbilityCharges = computeEffectiveAbilityCharges(
+    activeSlice.abilityCharges,
+    sharedPurchasedAbilityCharges
+  );
 
   return {
     version: 1,
@@ -768,7 +906,8 @@ export function normalizeGoldWallet(
     totalEarned,
     totalSpent,
     ownedItemIds: ownedList,
-    abilityCharges,
+    abilityCharges: effectiveAbilityCharges,
+    sharedPurchasedAbilityCharges,
     helperLevels,
     equippedHelperId,
     helperEnabled,
@@ -1521,9 +1660,16 @@ export function purchaseCatalogItem(
 
     if (isAbility) {
       const abilityId = item.id as AbilityId;
+      const syncedBase = syncActiveDifficultySlice(wallet);
+      const activeEarned = syncedBase.difficultyInventories![syncedBase.activeDifficulty!].abilityCharges;
+      const prevShared = normalizeAbilityCharges(syncedBase.sharedPurchasedAbilityCharges);
+      const nextShared: AbilityChargesMap = {
+        ...prevShared,
+        [abilityId]: Math.min(ABILITY_MAX_CHARGES, (prevShared[abilityId] ?? 0) + 1),
+      };
       const nextCharges = Math.min(
         ABILITY_MAX_CHARGES,
-        (wallet.abilityCharges[abilityId] ?? 0) + 1
+        (activeEarned[abilityId] ?? 0) + (nextShared[abilityId] ?? 0)
       );
       const entry: GoldTransactionEntry = {
         id: reqKey ? `tx_${reqKey}` : `tx_buy_${item.id}_${ts}`,
@@ -1532,25 +1678,25 @@ export function purchaseCatalogItem(
         source: 'shop_purchase',
         amount: item.price,
         balanceAfter: nextBalance,
-        label: `Yetenek Alındı: ${item.name} (Stok ${nextCharges})`,
+        label: `Yetenek Alındı (Ortak): ${item.name} (Stok ${nextCharges})`,
         itemId: item.id,
       };
       const nextKeys = [
         ...(reqKey ? [reqKey] : []),
-        ...wallet.claimedRewardKeys,
+        ...syncedBase.claimedRewardKeys,
       ].slice(0, MAX_CLAIMED_REWARD_KEYS);
 
-      const nextWallet: GoldWalletState = syncActiveDifficultySlice({
-        ...wallet,
-        balance: nextBalance,
-        totalSpent: wallet.totalSpent + item.price,
-        abilityCharges: {
-          ...wallet.abilityCharges,
-          [abilityId]: nextCharges,
+      const nextWallet: GoldWalletState = syncActiveDifficultySlice(
+        {
+          ...syncedBase,
+          balance: nextBalance,
+          totalSpent: syncedBase.totalSpent + item.price,
+          sharedPurchasedAbilityCharges: nextShared,
+          history: [entry, ...syncedBase.history].slice(0, MAX_GOLD_HISTORY_ENTRIES),
+          claimedRewardKeys: nextKeys,
         },
-        history: [entry, ...wallet.history].slice(0, MAX_GOLD_HISTORY_ENTRIES),
-        claimedRewardKeys: nextKeys,
-      });
+        { earnedAbilityCharges: activeEarned }
+      );
 
       if (options?.persist !== false) {
         const saved = saveGoldWallet(nextWallet, options?.storage);
@@ -1651,7 +1797,9 @@ export interface ConsumeAbilityChargeResult {
 }
 
 /**
- * Consumes 1 charge of an active ability from the shared wallet and persists atomically.
+ * Consumes 1 charge of an active ability from the wallet and persists atomically.
+ * Consumes difficulty-earned charges FIRST so globally shared Gold-purchased charges are preserved
+ * until earned charges for the active difficulty are depleted.
  * Strictly blocked from altering real wallet in Admin Test Mode (returns ok: true with unchanged wallet).
  */
 export function consumeAbilityCharge(
@@ -1663,21 +1811,41 @@ export function consumeAbilityCharge(
     readonly persist?: boolean;
   }
 ): ConsumeAbilityChargeResult {
-  const current = wallet.abilityCharges[abilityId] ?? 0;
+  const syncedBase = syncActiveDifficultySlice(wallet);
+  const current = syncedBase.abilityCharges[abilityId] ?? 0;
   if (options?.isAdminTest) {
     return { ok: true, remainingCharges: current, wallet };
   }
   if (current <= 0) {
-    return { ok: false, remainingCharges: 0, wallet };
+    return { ok: false, remainingCharges: 0, wallet: syncedBase };
   }
-  const remainingCharges = Math.max(0, current - 1);
-  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
-    ...wallet,
-    abilityCharges: {
-      ...wallet.abilityCharges,
-      [abilityId]: remainingCharges,
+  const activeEarned = syncedBase.difficultyInventories![syncedBase.activeDifficulty!].abilityCharges;
+  const sharedPurchased = normalizeAbilityCharges(syncedBase.sharedPurchasedAbilityCharges);
+  const earnedCount = activeEarned[abilityId] ?? 0;
+  const sharedCount = sharedPurchased[abilityId] ?? 0;
+
+  let nextEarned = activeEarned;
+  let nextShared = sharedPurchased;
+  if (earnedCount > 0) {
+    nextEarned = {
+      ...activeEarned,
+      [abilityId]: Math.max(0, earnedCount - 1),
+    };
+  } else if (sharedCount > 0) {
+    nextShared = {
+      ...sharedPurchased,
+      [abilityId]: Math.max(0, sharedCount - 1),
+    };
+  }
+
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice(
+    {
+      ...syncedBase,
+      sharedPurchasedAbilityCharges: nextShared,
     },
-  });
+    { earnedAbilityCharges: nextEarned }
+  );
+  const remainingCharges = nextWallet.abilityCharges[abilityId] ?? 0;
   if (options?.persist !== false) {
     saveGoldWallet(nextWallet, options?.storage);
   }
@@ -1693,8 +1861,11 @@ export interface GrantAbilityChargeResult {
 }
 
 /**
- * Grants 1+ consumable charges of an active ability (e.g. from Treasure Chest or Daily Login)
- * up to ABILITY_MAX_CHARGES. Strictly isolated from Admin Test Mode.
+ * Grants 1+ consumable charges of an active ability (e.g. from Level Gifts, Treasure Chest, or Daily Login)
+ * up to ABILITY_MAX_CHARGES.
+ * By default (`ownershipScope: 'difficulty_earned'`), granted gameplay items belong strictly to the active
+ * difficulty. Passing `ownershipScope: 'shared_purchased'` stores them globally across all difficulties.
+ * Strictly isolated from Admin Test Mode.
  */
 export function grantAbilityChargeToWallet(
   wallet: GoldWalletState,
@@ -1704,6 +1875,7 @@ export function grantAbilityChargeToWallet(
     readonly isAdminTest?: boolean;
     readonly sourceLabel?: string;
     readonly timestampMs?: number;
+    readonly ownershipScope?: AbilityOwnershipScope;
   }
 ): GrantAbilityChargeResult {
   if (options?.isAdminTest) {
@@ -1715,28 +1887,48 @@ export function grantAbilityChargeToWallet(
       wallet,
     };
   }
+  const syncedBase = syncActiveDifficultySlice(wallet);
   const safeCount = Math.max(1, Math.floor(count));
-  const current = wallet.abilityCharges[abilityId] ?? 0;
+  const current = syncedBase.abilityCharges[abilityId] ?? 0;
   if (current >= ABILITY_MAX_CHARGES) {
     return {
       ok: false,
       addedCount: 0,
       atMaxStack: true,
       blockedByAdmin: false,
-      wallet,
+      wallet: syncedBase,
     };
   }
   const nextCharges = Math.min(ABILITY_MAX_CHARGES, current + safeCount);
   const addedCount = nextCharges - current;
   const def = getAbilityDefinition(abilityId);
   const ts = options?.timestampMs ?? Date.now();
+  const scope: AbilityOwnershipScope = options?.ownershipScope ?? 'difficulty_earned';
+  const activeEarned = syncedBase.difficultyInventories![syncedBase.activeDifficulty!].abilityCharges;
+  const prevShared = normalizeAbilityCharges(syncedBase.sharedPurchasedAbilityCharges);
+
+  const nextEarned: AbilityChargesMap =
+    scope === 'difficulty_earned'
+      ? {
+          ...activeEarned,
+          [abilityId]: Math.min(ABILITY_MAX_CHARGES, (activeEarned[abilityId] ?? 0) + addedCount),
+        }
+      : activeEarned;
+  const nextShared: AbilityChargesMap =
+    scope === 'shared_purchased'
+      ? {
+          ...prevShared,
+          [abilityId]: Math.min(ABILITY_MAX_CHARGES, (prevShared[abilityId] ?? 0) + addedCount),
+        }
+      : prevShared;
+
   const entry: GoldTransactionEntry = {
     id: `tx_ability_grant_${abilityId}_${ts}`,
     timestampMs: ts,
     type: 'earn',
     source: 'treasure_chest',
     amount: 0,
-    balanceAfter: wallet.balance,
+    balanceAfter: syncedBase.balance,
     label: options?.sourceLabel?.trim() || `Yetenek Ödülü: +${addedCount} ${def.name}`,
     itemId: abilityId,
   };
@@ -1745,14 +1937,14 @@ export function grantAbilityChargeToWallet(
     addedCount,
     atMaxStack: false,
     blockedByAdmin: false,
-    wallet: syncActiveDifficultySlice({
-      ...wallet,
-      abilityCharges: {
-        ...wallet.abilityCharges,
-        [abilityId]: nextCharges,
+    wallet: syncActiveDifficultySlice(
+      {
+        ...syncedBase,
+        sharedPurchasedAbilityCharges: nextShared,
+        history: [entry, ...syncedBase.history].slice(0, MAX_GOLD_HISTORY_ENTRIES),
       },
-      history: [entry, ...wallet.history].slice(0, MAX_GOLD_HISTORY_ENTRIES),
-    }),
+      { earnedAbilityCharges: nextEarned }
+    ),
   };
 }
 
@@ -1977,14 +2169,34 @@ export function purchaseAbilityPack(
     workingWallet = spendRes.wallet;
   }
 
-  const nextCharges = Math.min(ABILITY_MAX_CHARGES, current + safeCount);
-  const nextWallet: GoldWalletState = syncActiveDifficultySlice({
-    ...workingWallet,
-    abilityCharges: {
-      ...workingWallet.abilityCharges,
-      [abilityId]: nextCharges,
+  const syncedWorking = syncActiveDifficultySlice(workingWallet);
+  const activeEarned = syncedWorking.difficultyInventories![syncedWorking.activeDifficulty!].abilityCharges;
+  const prevShared = normalizeAbilityCharges(syncedWorking.sharedPurchasedAbilityCharges);
+  const addedCount = Math.max(0, Math.min(ABILITY_MAX_CHARGES, current + safeCount) - current);
+
+  // Gold-purchased ability packs (safePrice > 0) are shared globally across ALL difficulties.
+  // Free (safePrice === 0) grants stay scoped to the active difficulty.
+  const isGoldPurchased = safePrice > 0;
+  const nextEarned: AbilityChargesMap = isGoldPurchased
+    ? activeEarned
+    : {
+        ...activeEarned,
+        [abilityId]: Math.min(ABILITY_MAX_CHARGES, (activeEarned[abilityId] ?? 0) + addedCount),
+      };
+  const nextShared: AbilityChargesMap = isGoldPurchased
+    ? {
+        ...prevShared,
+        [abilityId]: Math.min(ABILITY_MAX_CHARGES, (prevShared[abilityId] ?? 0) + addedCount),
+      }
+    : prevShared;
+
+  const nextWallet: GoldWalletState = syncActiveDifficultySlice(
+    {
+      ...syncedWorking,
+      sharedPurchasedAbilityCharges: nextShared,
     },
-  });
+    { earnedAbilityCharges: nextEarned }
+  );
 
   if (options?.storage !== undefined) {
     const saved = saveGoldWallet(nextWallet, options.storage);
@@ -2006,7 +2218,7 @@ export function purchaseAbilityPack(
     ok: true,
     abilityId,
     packCount: safeCount,
-    addedCount: nextCharges - current,
+    addedCount,
     spentGold: safePrice,
     wallet: nextWallet,
   };

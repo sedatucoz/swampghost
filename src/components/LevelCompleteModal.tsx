@@ -1,11 +1,9 @@
-import React, { useEffect, useMemo } from 'react';
-import { X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Map as MapIcon, RotateCcw } from 'lucide-react';
 import type { AbilityChargesMap } from '../game/abilities';
 import type { DifficultyId } from '../game/difficulty';
-import {
-  resolveVictoryGhostLineup,
-  type VictoryGhostMotionKind,
-} from '../game/levelCompleteLineup';
+import { resolvePublicAssetUrl } from '../game/cinematicMedia';
+import { SwampButton } from './SwampButton';
 
 export interface LevelCompleteModalData {
   completionId: string;
@@ -42,236 +40,212 @@ interface LevelCompleteModalProps {
   onReturnToHome?: () => void;
 }
 
-const MOTION_CLASS_BY_KIND: Readonly<Record<VictoryGhostMotionKind, string>> = {
-  normal: 'swamp-vc-ghost-normal',
-  small: 'swamp-vc-ghost-small',
-  tall: 'swamp-vc-ghost-tall',
-  fat: 'swamp-vc-ghost-fat',
-  fast: 'swamp-vc-ghost-fast',
-};
+const CONFETTI_PIECES = [
+  { left: '8%', top: '12%', color: '#FACC15', rot: -22, w: 9, h: 5 },
+  { left: '16%', top: '26%', color: '#F43F5E', rot: 35, w: 8, h: 5 },
+  { left: '24%', top: '8%', color: '#38BDF8', rot: 14, w: 7, h: 7 },
+  { left: '34%', top: '18%', color: '#4ADE80', rot: -42, w: 9, h: 5 },
+  { left: '68%', top: '10%', color: '#FB7185', rot: 26, w: 8, h: 5 },
+  { left: '78%', top: '22%', color: '#FDE047', rot: -18, w: 9, h: 5 },
+  { left: '88%', top: '14%', color: '#34D399', rot: 48, w: 7, h: 6 },
+  { left: '91%', top: '34%', color: '#38BDF8', rot: -30, w: 8, h: 5 },
+  { left: '10%', top: '48%', color: '#A78BFA', rot: 20, w: 7, h: 5 },
+  { left: '89%', top: '54%', color: '#FACC15', rot: -28, w: 8, h: 5 },
+  { left: '14%', top: '72%', color: '#FB7185', rot: 32, w: 8, h: 5 },
+  { left: '84%', top: '76%', color: '#4ADE80', rot: -16, w: 8, h: 5 },
+] as const;
 
-/**
- * Wooden-rimmed 3D star perched atop the Level Complete board matching the GIF reference:
- * earned stars glow bright golden; unearned stars appear as carved dark walnut recesses.
- */
-function BoardTopStar({
-  filled,
-  slot,
+/** Glossy 3D-beveled gold star matching the Level Complete visual reference */
+function VictoryStarSvg({
+  earned,
+  revealed,
+  sizeClass,
+  uid,
 }: {
-  filled: boolean;
-  slot: 'left' | 'center' | 'right';
+  earned: boolean;
+  revealed: boolean;
+  sizeClass: string;
+  uid: string;
 }) {
-  const center = slot === 'center';
-  const sizeClass = center
-    ? 'h-[68px] w-[68px] sm:h-[76px] sm:w-[76px]'
-    : 'h-[54px] w-[54px] sm:h-[60px] sm:w-[60px]';
-  const idKey = `${slot}-${filled ? 'on' : 'off'}`;
+  const isLit = earned && revealed;
   return (
     <svg
-      viewBox="0 0 80 80"
-      className={`${sizeClass} overflow-visible ${
-        filled
-          ? 'drop-shadow-[0_0_16px_rgba(250,204,21,0.72)]'
-          : 'drop-shadow-[0_4px_8px_rgba(0,0,0,0.72)]'
+      viewBox="0 0 100 100"
+      className={`${sizeClass} shrink-0 overflow-visible transition-all duration-300 ${
+        isLit
+          ? 'scale-100 opacity-100 drop-shadow-[0_6px_16px_rgba(250,204,21,0.68)]'
+          : 'scale-95 opacity-95 drop-shadow-[0_4px_8px_rgba(0,0,0,0.65)]'
       }`}
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id={`vc-bstar-gold-${idKey}`} x1="50%" y1="6%" x2="50%" y2="96%">
-          <stop offset="0%" stopColor="#FFFDE0" />
-          <stop offset="40%" stopColor="#FFD449" />
-          <stop offset="78%" stopColor="#F59E0B" />
+        <linearGradient id={`star-gold-${uid}`} x1="50%" y1="4%" x2="50%" y2="96%">
+          <stop offset="0%" stopColor="#FFFDE4" />
+          <stop offset="28%" stopColor="#FDE047" />
+          <stop offset="68%" stopColor="#F59E0B" />
           <stop offset="100%" stopColor="#B45309" />
         </linearGradient>
-        <linearGradient id={`vc-bstar-wood-${idKey}`} x1="50%" y1="8%" x2="50%" y2="95%">
-          <stop offset="0%" stopColor="#4F2A0F" />
-          <stop offset="55%" stopColor="#3B1D08" />
-          <stop offset="100%" stopColor="#261104" />
+        <linearGradient id={`star-hi-${uid}`} x1="20%" y1="0%" x2="80%" y2="90%">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
+          <stop offset="55%" stopColor="#FEF08A" stopOpacity="0.32" />
+          <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={`star-empty-${uid}`} x1="50%" y1="0%" x2="50%" y2="100%">
+          <stop offset="0%" stopColor="#353E5C" />
+          <stop offset="55%" stopColor="#23293F" />
+          <stop offset="100%" stopColor="#141828" />
         </linearGradient>
       </defs>
-      {/* Golden carved outer bezel */}
+
+      {/* Outer dark sculpted outline */}
       <path
-        d="M40 4 L50.4 25.4 L74 28.8 L56.8 45.4 L60.8 68.8 L40 57.6 L19.2 68.8 L23.2 45.4 L6 28.8 L29.6 25.4 Z"
-        fill={filled ? `url(#vc-bstar-gold-${idKey})` : `url(#vc-bstar-wood-${idKey})`}
-        stroke="#F5A623"
-        strokeWidth="4.2"
+        d="M50 7 L62.8 32.8 L91.4 37 L70.7 57.1 L75.6 85.6 L50 72.1 L24.4 85.6 L29.3 57.1 L8.6 37 L37.2 32.8 Z"
+        fill={isLit ? `url(#star-gold-${uid})` : `url(#star-empty-${uid})`}
+        stroke={isLit ? '#4A2506' : '#0E1220'}
+        strokeWidth="5.5"
         strokeLinejoin="round"
       />
-      <path
-        d="M40 4 L50.4 25.4 L74 28.8 L56.8 45.4 L60.8 68.8 L40 57.6 L19.2 68.8 L23.2 45.4 L6 28.8 L29.6 25.4 Z"
-        fill="none"
-        stroke="#2E1405"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-      {filled && (
+
+      {/* Inner beveled highlight facets */}
+      {isLit ? (
         <>
-          <path d="M40 8 L40 40 L29.6 25.4 Z" fill="#FFFDF0" opacity="0.72" />
-          <path d="M40 40 L70 29.8 L50.4 25.4 Z" fill="#FEF08A" opacity="0.45" />
+          <path
+            d="M50 13 L60.2 34.4 L83.8 37.8 L66.6 54.4 L70.8 78 L50 66.8 L29.2 78 L33.4 54.4 L16.2 37.8 L39.8 34.4 Z"
+            fill="none"
+            stroke="#FFF9C4"
+            strokeWidth="2.2"
+            strokeOpacity="0.82"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M50 11 L61 34 L50 51 L39 34 Z"
+            fill={`url(#star-hi-${uid})`}
+          />
+          <path
+            d="M14 38 L39 34 L50 51 L32 55 Z"
+            fill="#FFF7C2"
+            opacity="0.34"
+          />
+          <circle cx="24" cy="20" r="3.4" fill="#FFFDF0" opacity="0.95" />
+          <circle cx="80" cy="22" r="2.6" fill="#FEF08A" opacity="0.88" />
         </>
+      ) : (
+        <path
+          d="M50 15 L59.6 34.8 L81.4 38 L65.6 53.2 L69.4 75 L50 64.8 L30.6 75 L34.4 53.2 L18.6 38 L40.4 34.8 Z"
+          fill="none"
+          stroke="#47557A"
+          strokeWidth="1.8"
+          strokeOpacity="0.42"
+          strokeLinejoin="round"
+        />
       )}
     </svg>
   );
 }
 
-/** Moonlit Swamp Backdrop with hanging warm lantern top-left, full moon top-right, and reflective swamp water */
-function MoonlitSwampBackdrop() {
+/** Small hanging swamp iron lantern dangling from a curved vine bracket outside the wooden scoreboard */
+function HangingBoardLantern({ side }: { side: 'left' | 'right' }) {
+  const isLeft = side === 'left';
   return (
-    <div aria-hidden="true" className="swamp-vc-video-backdrop pointer-events-none absolute inset-0 overflow-hidden">
-      {/* Twilight sky to dark teal swamp water gradient */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            'linear-gradient(180deg, #071923 0%, #0C2C38 28%, #0E343D 52%, #0A2530 68%, #061822 100%)',
-        }}
-      />
-
-      {/* Soft moonlight glow & pale full moon in top-right (positioned clearly left of the X button) */}
-      <div
-        className="absolute -top-4 right-11 h-36 w-36 rounded-full"
-        style={{
-          background:
-            'radial-gradient(circle, rgba(215,244,255,0.32) 0%, rgba(125,211,252,0.12) 45%, transparent 72%)',
-        }}
-      />
-      <svg
-        viewBox="0 0 110 110"
-        className="absolute top-2.5 right-[62px] sm:top-3.5 sm:right-[70px] h-[64px] w-[64px] sm:h-[74px] sm:w-[74px] drop-shadow-[0_0_24px_rgba(186,230,253,0.55)]"
-      >
-        <defs>
-          <radialGradient id="vc-moon-fill" cx="38%" cy="35%" r="65%">
-            <stop offset="0%" stopColor="#ECFEFF" />
-            <stop offset="68%" stopColor="#BAE6FD" />
-            <stop offset="100%" stopColor="#7DD3FC" />
-          </radialGradient>
-        </defs>
-        <circle cx="55" cy="55" r="36" fill="url(#vc-moon-fill)" />
-        <circle cx="43" cy="44" r="7" fill="#93C5FD" opacity="0.38" />
-        <circle cx="67" cy="40" r="5" fill="#93C5FD" opacity="0.34" />
-        <circle cx="61" cy="64" r="9" fill="#7DD3FC" opacity="0.34" />
-        <circle cx="41" cy="66" r="4" fill="#93C5FD" opacity="0.32" />
-      </svg>
-
-      {/* Left swamp tree branch & glowing golden hanging lantern (matching GIF top-left) */}
-      <svg
-        viewBox="0 0 160 220"
-        className="absolute top-0 left-0 h-[180px] w-[132px] sm:h-[210px] sm:w-[154px]"
-        fill="none"
-      >
-        {/* Tree trunk & curved overhanging bough */}
-        <path
-          d="M0 0 H52 C38 22, 32 45, 28 84 V220 H0 Z"
-          fill="#1B100A"
-        />
-        <path
-          d="M18 44 C48 22, 86 14, 134 10 C112 24, 92 28, 72 34 C56 39, 44 48, 28 62 Z"
-          fill="#24150C"
-          stroke="#0E0805"
-          strokeWidth="2"
-        />
-        {/* Warm golden lantern halo */}
-        <circle cx="76" cy="94" r="46" fill="#F59E0B" opacity="0.24" />
-        <circle cx="76" cy="94" r="24" fill="#FDE047" opacity="0.32" />
-        {/* Hanging rope */}
-        <line x1="76" y1="24" x2="76" y2="66" stroke="#3D2614" strokeWidth="3.2" />
-        {/* Lantern body */}
-        <path d="M62 72 L76 62 L90 72 Z" fill="#3B2312" stroke="#140A04" strokeWidth="2.2" />
-        <rect x="64" y="72" width="24" height="34" rx="5" fill="#FDE047" stroke="#2B1608" strokeWidth="2.6" />
-        <rect x="69" y="77" width="14" height="24" rx="3" fill="#FFFBEB" opacity="0.9" />
-        <line x1="76" y1="72" x2="76" y2="106" stroke="#92400E" strokeWidth="1.6" opacity="0.65" />
-        <path d="M60 106 H92 L87 113 H65 Z" fill="#3B2312" stroke="#140A04" strokeWidth="2.2" />
-      </svg>
-
-      {/* Reflective moonlit swamp water horizon, ripples & lily pads in lower half */}
-      <div
-        className="absolute inset-x-0 bottom-0 h-[44%]"
-        style={{
-          background:
-            'linear-gradient(180deg, rgba(8,46,56,0.55) 0%, rgba(10,58,66,0.84) 36%, rgba(7,36,46,0.96) 100%)',
-        }}
-      />
-      <svg
-        viewBox="0 0 420 200"
-        preserveAspectRatio="none"
-        className="absolute inset-x-0 bottom-0 h-[44%] w-full opacity-85"
-        fill="none"
-      >
-        {/* Soft horizontal water sheen lines */}
-        <ellipse cx="210" cy="48" rx="165" ry="6" fill="#38BDF8" opacity="0.12" />
-        <ellipse cx="95" cy="92" rx="74" ry="4.5" fill="#FDE047" opacity="0.14" />
-        <ellipse cx="325" cy="86" rx="82" ry="4.5" fill="#67E8F9" opacity="0.14" />
-        <ellipse cx="210" cy="138" rx="180" ry="6.5" fill="#2DD4BF" opacity="0.12" />
-        {/* Floating dark green swamp lily pads */}
-        <path d="M22 152 C22 142, 62 140, 74 150 L56 154 L72 160 C56 168, 22 164, 22 152 Z" fill="#2D6A3E" stroke="#13341F" strokeWidth="2" />
-        <path d="M342 158 C342 148, 384 146, 398 156 L378 160 L394 166 C378 174, 342 170, 342 158 Z" fill="#2D6A3E" stroke="#13341F" strokeWidth="2" />
-        <ellipse cx="58" cy="112" rx="22" ry="6.5" fill="#245B35" stroke="#112E1B" strokeWidth="1.8" />
-        <ellipse cx="358" cy="108" rx="20" ry="6" fill="#245B35" stroke="#112E1B" strokeWidth="1.8" />
-        {/* Subtle swamp firefly specks */}
-        <circle cx="44" cy="36" r="2.2" fill="#FEF08A" opacity="0.8" />
-        <circle cx="372" cy="44" r="2" fill="#67E8F9" opacity="0.75" />
-        <circle cx="116" cy="182" r="2" fill="#A7F3D0" opacity="0.65" />
-      </svg>
-    </div>
-  );
-}
-
-/** Red-and-Gold jagged starburst badge for YENİ YÜKSEK SKOR! (matching GIF right edge) */
-function NewHighScoreStarburst() {
-  return (
-    <div
-      data-testid="level-complete-new-highscore-badge"
-      className="pointer-events-none absolute -right-3 sm:-right-5 bottom-3 sm:bottom-4 z-30 flex h-[86px] w-[86px] sm:h-[96px] sm:w-[96px] items-center justify-center rotate-[7deg] drop-shadow-[0_6px_14px_rgba(0,0,0,0.68)]"
+    <svg
+      viewBox="0 0 46 64"
+      className={`pointer-events-none absolute top-2.5 z-20 w-[34px] h-[48px] sm:w-[38px] sm:h-[54px] drop-shadow-[0_4px_12px_rgba(251,191,36,0.58)] ${
+        isLeft ? '-left-[26px] sm:-left-[28px]' : '-right-[26px] sm:-right-[28px]'
+      }`}
+      aria-hidden="true"
     >
-      <svg viewBox="0 0 120 120" className="absolute inset-0 h-full w-full" aria-hidden="true">
-        <defs>
-          <radialGradient id="vc-burst-red" cx="45%" cy="40%" r="60%">
-            <stop offset="0%" stopColor="#EF4444" />
-            <stop offset="68%" stopColor="#DC2626" />
-            <stop offset="100%" stopColor="#991B1B" />
-          </radialGradient>
-        </defs>
-        <polygon
-          points="60,4 70,19 88,12 89,30 108,32 100,49 116,60 100,71 108,88 89,90 88,108 70,101 60,116 50,101 32,108 31,90 12,88 20,71 4,60 20,49 12,32 31,30 32,12 50,19"
-          fill="url(#vc-burst-red)"
-          stroke="#FACC15"
-          strokeWidth="5"
-          strokeLinejoin="round"
+      <defs>
+        <radialGradient id={`hbl-${side}`} cx="50%" cy="45%" r="58%">
+          <stop offset="0%" stopColor="#FFFDE7" />
+          <stop offset="52%" stopColor="#FCD34D" />
+          <stop offset="100%" stopColor="#D97706" />
+        </radialGradient>
+      </defs>
+      {/* Curved vine & iron bracket attaching cleanly to the side of the wooden board */}
+      {isLeft ? (
+        <path
+          d="M44 10 C32 4, 20 8, 18 17"
+          fill="none"
+          stroke="#4F7030"
+          strokeWidth="3.2"
+          strokeLinecap="round"
         />
-      </svg>
-      <span className="relative z-10 px-2 text-center font-display text-[11px] sm:text-[12px] font-black uppercase leading-[1.05] tracking-[0.02em] text-[#FFFDF2] drop-shadow-[0_1.5px_2px_rgba(76,5,5,0.95)]">
-        YENİ
-        <br />
-        YÜKSEK
-        <br />
-        SKOR!
-      </span>
-    </div>
+      ) : (
+        <path
+          d="M2 10 C14 4, 26 8, 28 17"
+          fill="none"
+          stroke="#4F7030"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+      )}
+      <g transform={isLeft ? 'translate(0, 8)' : 'translate(10, 8)'}>
+        {/* Hook ring */}
+        <path d="M18 4 V11" stroke="#2D1B10" strokeWidth="2.4" strokeLinecap="round" />
+        <circle cx="18" cy="12" r="2.8" fill="none" stroke="#855830" strokeWidth="2" />
+        {/* Roof */}
+        <path d="M8 21 L14 14 H22 L28 21 Z" fill="#4E3524" stroke="#1E120A" strokeWidth="2" strokeLinejoin="round" />
+        {/* Warm glow aura */}
+        <circle cx="18" cy="32" r="15" fill="#FDE047" opacity="0.25" />
+        {/* Lantern glass */}
+        <path d="M10 21 H26 L23 42 H13 Z" fill={`url(#hbl-${side})`} stroke="#1E120A" strokeWidth="2.2" strokeLinejoin="round" />
+        <path d="M14 23 L15.5 40 M22 23 L20.5 40" stroke="#78350F" strokeWidth="1.2" opacity="0.55" />
+        {/* Base */}
+        <path d="M11 42 H25 L23 47 H13 Z" fill="#4E3524" stroke="#1E120A" strokeWidth="2" strokeLinejoin="round" />
+      </g>
+    </svg>
   );
 }
 
+/**
+ * Real Interactive Level Complete Popup faithfully matching the visual language,
+ * proportions, star arch, crimson ribbon, carved wooden lantern scoreboard,
+ * celebrating Swamp Ghost crew, and purple-gold "İLERİ" CTA from the reference.
+ * Renders 100% natively via React/SVG/PNG UI (never plays a video).
+ */
 export function LevelCompleteModal({
   data,
+  onReplay,
   onContinue,
   onReturnToMap,
 }: LevelCompleteModalProps) {
-  const ghostLineup = useMemo(
-    () =>
-      resolveVictoryGhostLineup({
-        completedLevel: data.level,
-        highestReachedLevel: data.highestReachedLevel ?? data.level,
-        isFirstClearOfLevel: data.isFirstClearOfLevel,
-        newlyUnlockedGhostIds: data.newlyUnlockedGhostIds,
-      }),
-    [
-      data.level,
-      data.highestReachedLevel,
-      data.isFirstClearOfLevel,
-      data.newlyUnlockedGhostIds,
-    ]
-  );
+  const [revealedStars, setRevealedStars] = useState(0);
+  const [displayScore, setDisplayScore] = useState(0);
 
-  // Escape key returns to World Map preserving saved results and rewards
+  const safeScore = Math.max(0, Math.round(data.score));
+  const safeCoins = Math.max(0, Math.round(data.coins));
+  const safeXp = Math.max(0, Math.round(data.xp));
+
+  // Sequential star pop-in + smooth score count-up matching the celebratory cadence
+  useEffect(() => {
+    setRevealedStars(0);
+    setDisplayScore(0);
+
+    const timers: number[] = [];
+    for (let s = 1; s <= data.starsEarned; s++) {
+      timers.push(window.setTimeout(() => setRevealedStars(s), 180 + (s - 1) * 230));
+    }
+
+    let rafId = 0;
+    const durationMs = 760;
+    const startMs = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startMs) / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplayScore(Math.round(safeScore * eased));
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [data.completionId, data.starsEarned, safeScore]);
+
+  // Escape key returns safely to World Map
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -283,11 +257,31 @@ export function LevelCompleteModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onReturnToMap]);
 
-  const boardLevelLabel = data.isBoss
-    ? data.level === 20
-      ? 'BÖLÜM 20 · DEV BOSS'
-      : `BÖLÜM ${data.level} · BOSS`
-    : `BÖLÜM ${data.level}`;
+  const ribbonHeading = useMemo(() => {
+    if (data.isNewHighScore) return 'EN YÜKSEK PUAN!';
+    if (data.isBoss) return `BOSS ${data.level} YENİLDİ!`;
+    return `SEVİYE ${data.level} TAMAMLANDI!`;
+  }, [data.isBoss, data.isNewHighScore, data.level]);
+
+  const cornerTagText = data.isBoss
+    ? 'BOSS ZAFERİ'
+    : `SEVİYE ${data.level}`;
+
+  const rewardSummaryParts = useMemo(() => {
+    const items: string[] = [];
+    if (safeCoins > 0) items.push(`+${safeCoins} Altın`);
+    if (safeXp > 0) items.push(`+${safeXp.toLocaleString('tr-TR')} XP`);
+    if (data.specialChestAwarded) items.push('Özel Sandık');
+    else if (data.normalChestAwarded) items.push('Sandık');
+    if (data.newlyUnlockedMap2) items.push('Gizemli Köy Açıldı!');
+    return items;
+  }, [
+    data.newlyUnlockedMap2,
+    data.normalChestAwarded,
+    data.specialChestAwarded,
+    safeCoins,
+    safeXp,
+  ]);
 
   return (
     <div
@@ -298,207 +292,336 @@ export function LevelCompleteModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="level-complete-heading"
-      className="fixed inset-0 z-40 flex items-center justify-center overflow-hidden select-none swamp-modal-backdrop bg-[#061822] pointer-events-auto"
+      className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto px-3 py-4 select-none pointer-events-auto bg-[#090F24]/88 backdrop-blur-[4px]"
     >
-      {/* 9:16 Moonlit Swamp Stage (fills full viewport on phones, crisp framed portrait on desktop) */}
-      <div className="relative flex h-dvh w-full max-w-[480px] flex-col items-center justify-between overflow-hidden px-4 pt-[max(env(safe-area-inset-top,0px),12px)] pb-[max(env(safe-area-inset-bottom,0px),20px)] shadow-[0_0_80px_rgba(0,0,0,0.85)]">
-        <MoonlitSwampBackdrop />
+      {/* Balanced Mobile Victory Card — Midnight Indigo Starburst & Celebration Atmosphere */}
+      <div
+        data-testid="level-complete-popup-card"
+        className="relative w-full max-w-[358px] rounded-[28px] border-[2.5px] border-[#D9A74A]/75 bg-[radial-gradient(circle_at_50%_24%,#29366E_0%,#172047_48%,#0D132E_100%)] px-4 pt-5 pb-5 shadow-[0_24px_64px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,236,179,0.35)] overflow-hidden swamp-modal-enter"
+      >
+        {/* Subtle Radial Golden-Indigo Light Rays Behind the 3-Star Arch */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-[380px] h-[380px] opacity-30"
+          style={{
+            background:
+              'repeating-conic-gradient(from 0deg, rgba(254,240,138,0.34) 0deg 12deg, transparent 12deg 28deg)',
+            maskImage: 'radial-gradient(circle, black 12%, transparent 70%)',
+            WebkitMaskImage: 'radial-gradient(circle, black 12%, transparent 70%)',
+          }}
+        />
 
-        {/* Top-Right X Close Button -> Returns to World Map preserving saved results & rewards */}
-        <button
-          type="button"
-          data-testid="level-complete-close-btn"
-          onClick={onReturnToMap}
-          aria-label="Haritaya dön"
-          title="Haritaya dön"
-          className="swamp-theme-close-orange absolute top-[max(env(safe-area-inset-top,0px),12px)] right-3.5 z-40 flex h-10 w-10 items-center justify-center rounded-full cursor-pointer"
+        {/* Crescent Moon & Night Sky Twinkles (top-right matching reference) */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 80 60"
+          className="pointer-events-none absolute top-3 right-3 w-[64px] h-[48px] opacity-85"
         >
-          <X className="h-5 w-5 stroke-[3.2]" aria-hidden="true" />
-        </button>
+          <path
+            d="M54 10 C44 12, 39 22, 43 31 C47 39, 57 42, 65 37 C56 44, 42 42, 36 32 C30 22, 35 10, 46 8 C49 7.5, 52 8.5, 54 10 Z"
+            fill="#FEF08A"
+          />
+          <circle cx="24" cy="18" r="2.2" fill="#FEF9C3" />
+          <circle cx="68" cy="22" r="1.8" fill="#FDE047" />
+          <circle cx="30" cy="40" r="1.6" fill="#BAE6FD" />
+        </svg>
 
-        {/* CENTERED COMPOSITION: Carved Wooden Board + 5 Swamp Ghosts (balanced on tall 9:16 screens) */}
-        <div className="relative z-20 flex w-full flex-1 flex-col items-center justify-evenly py-6">
-          {/* UPPER SECTION: Carved Wooden Victory Board with 3 Stars, Purple Ribbon, BÖLÜM X & SKOR */}
-          <div className="relative z-20 mt-4 w-full max-w-[366px] flex flex-col items-center">
-            {/* 3 Stars perched along the top rim of the wooden board (all 3 always visible & symmetrical) */}
-            <div
-              data-testid="level-complete-stars"
-              aria-label={`${data.starsEarned} / 3 Yıldız`}
-              className="relative z-30 -mb-5 flex items-end justify-center gap-1.5"
-            >
-              <div
-                className="swamp-vc-star swamp-vc-star-left -rotate-12 translate-y-2"
-                data-star-filled={data.starsEarned >= 1 ? 'true' : 'false'}
+        {/* Celebratory Confetti Sprinkles */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          {CONFETTI_PIECES.map((c, idx) => (
+            <span
+              key={idx}
+              className="absolute rounded-[2px] opacity-85"
+              style={{
+                left: c.left,
+                top: c.top,
+                width: c.w,
+                height: c.h,
+                backgroundColor: c.color,
+                transform: `rotate(${c.rot}deg)`,
+              }}
+            />
+          ))}
+        </div>
+
+        {/* 1. TRIUMPH 3-STAR ARCH */}
+        <div
+          data-testid="level-complete-stars"
+          className="relative z-10 flex items-end justify-center gap-1 pt-1 pb-1"
+        >
+          <div className="-rotate-[14deg] translate-y-2">
+            <VictoryStarSvg
+              earned={data.starsEarned >= 1}
+              revealed={revealedStars >= 1}
+              sizeClass="w-[68px] h-[68px] sm:w-[74px] sm:h-[74px]"
+              uid="l"
+            />
+          </div>
+          <div className="-mt-3 z-10">
+            <VictoryStarSvg
+              earned={data.starsEarned >= 2}
+              revealed={revealedStars >= 2}
+              sizeClass="w-[86px] h-[86px] sm:w-[92px] sm:h-[92px]"
+              uid="c"
+            />
+          </div>
+          <div className="rotate-[14deg] translate-y-2">
+            <VictoryStarSvg
+              earned={data.starsEarned >= 3}
+              revealed={revealedStars >= 3}
+              sizeClass="w-[68px] h-[68px] sm:w-[74px] sm:h-[74px]"
+              uid="r"
+            />
+          </div>
+        </div>
+
+        {/* 2. CRIMSON-PLUM CELEBRATION RIBBON BANNER */}
+        <div className="relative z-20 -mt-1.5 mb-2 flex justify-center">
+          <div className="relative inline-flex items-center justify-center max-w-[94%]">
+            {/* Left & Right Folded Ribbon Tails */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -left-3.5 top-1/2 -translate-y-[42%] w-5 h-7 rounded-l-md border border-[#F59E0B]/70 bg-gradient-to-r from-[#58143B] to-[#881D52] -skew-y-6 shadow-md"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-3.5 top-1/2 -translate-y-[42%] w-5 h-7 rounded-r-md border border-[#F59E0B]/70 bg-gradient-to-l from-[#58143B] to-[#881D52] skew-y-6 shadow-md"
+            />
+            <div className="relative z-10 rounded-full border-2 border-[#F6C861] bg-gradient-to-b from-[#B82564] via-[#8F1B52] to-[#5E1138] px-5 py-1.5 text-center shadow-[0_6px_16px_rgba(0,0,0,0.58),inset_0_1.5px_0_rgba(255,228,175,0.48)]">
+              <h2
+                id="level-complete-heading"
+                data-testid="level-complete-title"
+                className="font-display text-[15px] sm:text-[16.5px] font-black uppercase tracking-[0.04em] text-[#FFF8DC] drop-shadow-[0_2px_2px_rgba(26,4,16,0.9)] whitespace-nowrap"
               >
-                <BoardTopStar filled={data.starsEarned >= 1} slot="left" />
-              </div>
-              <div
-                className="swamp-vc-star swamp-vc-star-center -translate-y-1"
-                data-star-filled={data.starsEarned >= 2 ? 'true' : 'false'}
-              >
-                <BoardTopStar filled={data.starsEarned >= 2} slot="center" />
-              </div>
-              <div
-                className="swamp-vc-star swamp-vc-star-right rotate-12 translate-y-2"
-                data-star-filled={data.starsEarned >= 3 ? 'true' : 'false'}
-              >
-                <BoardTopStar filled={data.starsEarned >= 3} slot="right" />
-              </div>
+                {ribbonHeading}
+              </h2>
             </div>
+          </div>
+        </div>
 
-          {/* Carved Warm-Wood Board (completely fixed — never shakes) */}
-          <div
-            data-testid="level-complete-score-board"
-            className="swamp-vc-board relative w-full rounded-[22px] border-[4px] border-[#4A250A] bg-gradient-to-b from-[#D27B29] via-[#B45E1A] to-[#8C4311] px-4 pt-6 pb-4 shadow-[0_18px_40px_rgba(0,0,0,0.72),inset_0_3px_0_rgba(255,222,148,0.52),inset_0_-6px_12px_rgba(58,22,4,0.7)]"
-          >
-            {/* Subtle horizontal wood-plank grain seams */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-2 top-[48%] h-[2px] bg-[#5C2B0C]/35"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-2 top-[76%] h-[2px] bg-[#5C2B0C]/35"
-            />
-            {/* Corner wooden rivets */}
-            <span aria-hidden="true" className="pointer-events-none absolute bottom-2 left-2.5 h-2.5 w-2.5 rounded-full bg-[#4A250A] shadow-[inset_0_1px_1px_rgba(255,220,160,0.45)]" />
-            <span aria-hidden="true" className="pointer-events-none absolute bottom-2 right-2.5 h-2.5 w-2.5 rounded-full bg-[#4A250A] shadow-[inset_0_1px_1px_rgba(255,220,160,0.45)]" />
+        {/* 3. ORNATE CARVED WOODEN & VINE SCOREBOARD WITH HANGING LANTERNS */}
+        <div className="relative z-10 mx-auto mt-2.5 w-full max-w-[272px] sm:max-w-[280px]">
+          <HangingBoardLantern side="left" />
+          <HangingBoardLantern side="right" />
 
-            {/* Curved Purple Banner Ribbon: BÖLÜM TAMAMLANDI! */}
-            <div className="swamp-vc-ribbon relative z-20 -mx-6 -mt-2 flex items-center justify-center">
-              <div className="relative w-full rounded-[16px] border-[2.5px] border-[#3B0D4F] bg-gradient-to-b from-[#A832A6] via-[#7E1F82] to-[#56115B] px-3 py-1.5 text-center shadow-[0_6px_14px_rgba(0,0,0,0.58),inset_0_2px_0_rgba(248,200,255,0.48),inset_0_-3px_6px_rgba(40,6,48,0.72)]">
-                <h2
-                  id="level-complete-heading"
-                  className="font-display text-[19px] sm:text-[22px] font-black uppercase tracking-[0.03em] text-white drop-shadow-[0_2px_2px_rgba(40,6,48,0.95)] leading-tight whitespace-nowrap"
+          {/* Tilted Upper-Left Level Tag cleanly perched on the wooden corner without overlapping the left lantern */}
+          <div className="pointer-events-none absolute -top-3 left-3 z-30 -rotate-[7deg]">
+            <span className="inline-block rounded-md border border-[#F5C55C] bg-gradient-to-b from-[#9D2257] to-[#63133A] px-2 py-0.5 font-display text-[9px] font-black uppercase tracking-[0.06em] text-[#FFF6D6] shadow-[0_3px_8px_rgba(0,0,0,0.55)]">
+              {cornerTagText}
+            </span>
+          </div>
+
+          {/* Outer Carved Timber Board Frame */}
+          <div className="relative rounded-[20px] border-[4px] border-[#6B4223] bg-gradient-to-b from-[#8B5A33] via-[#663E20] to-[#4A2B14] p-1.5 shadow-[0_12px_26px_rgba(0,0,0,0.72),0_0_0_2px_rgba(28,14,6,0.94),inset_0_1.5px_0_rgba(246,204,132,0.42)]">
+            {/* Inner Dark Chalkboard Score Cavity */}
+            <div className="relative rounded-[13px] border-[2px] border-[#26140A] bg-gradient-to-b from-[#172329] via-[#121C22] to-[#0D151A] px-3 pt-2 pb-2.5 text-center shadow-[inset_0_6px_14px_rgba(0,0,0,0.78)]">
+              <div className="font-display text-[12px] font-black uppercase tracking-[0.14em] text-[#FDE047] drop-shadow-[0_1.5px_2px_rgba(0,0,0,0.9)]">
+                PUAN
+              </div>
+              <div
+                data-testid="level-complete-score"
+                className="mt-0.5 font-display text-[32px] sm:text-[36px] font-black leading-none tracking-[0.02em] tabular-nums bg-gradient-to-b from-[#D9F99D] via-[#4ADE80] to-[#16A34A] bg-clip-text text-transparent drop-shadow-[0_3px_0_rgba(8,28,16,0.95)]"
+              >
+                {displayScore.toLocaleString('tr-TR')}
+              </div>
+
+              {rewardSummaryParts.length > 0 && (
+                <div
+                  data-testid="level-complete-rewards-line"
+                  className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-[#FDE68A]/95"
                 >
-                  BÖLÜM TAMAMLANDI!
-                </h2>
-              </div>
+                  {rewardSummaryParts.map((part, idx) => (
+                    <React.Fragment key={part}>
+                      {idx > 0 && (
+                        <span aria-hidden="true" className="text-[#94A3B8]/70">
+                          ·
+                        </span>
+                      )}
+                      <span>{part}</span>
+                    </React.Fragment>
+                  ))}
+                </div>
+              )}
             </div>
-
-            {/* Tan Wooden Nameplate: BÖLÜM X */}
-            <div className="relative z-10 mt-2.5 flex justify-center">
-              <div
-                data-testid="level-complete-level-label"
-                className="rounded-xl border-[2.5px] border-[#5E3212] bg-gradient-to-b from-[#F4DCAC] via-[#E5C185] to-[#C89C5C] px-5 py-0.5 font-display text-[17px] sm:text-[19px] font-black uppercase tracking-[0.04em] text-[#5B2B0B] shadow-[0_3px_8px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,250,235,0.75)]"
-              >
-                {boardLevelLabel}
-              </div>
-            </div>
-
-            {/* Dark Recessed Wooden Score Plaque (SKOR + Big Golden Number) */}
-            <div
-              data-testid="level-complete-score"
-              className="relative z-10 mt-2.5 mx-auto w-[90%] rounded-2xl border-[2.5px] border-[#421F09] bg-gradient-to-b from-[#552A0F] via-[#46210B] to-[#361808] px-4 py-2.5 text-center shadow-[inset_0_6px_14px_rgba(0,0,0,0.68),0_2px_0_rgba(255,214,138,0.28)]"
-            >
-              <div className="font-display text-[13px] sm:text-[14px] font-black uppercase tracking-[0.14em] text-[#FFF7E0] leading-none">
-                SKOR
-              </div>
-              <div className="mt-1 font-mono-num text-[32px] sm:text-[38px] font-black leading-none tracking-[0.01em] bg-gradient-to-b from-[#FFF7B0] via-[#FACC15] to-[#D97706] bg-clip-text text-transparent drop-shadow-[0_3px_3px_rgba(0,0,0,0.88)] tabular-nums">
-                {Math.max(0, Math.round(data.score)).toLocaleString('tr-TR')}
-              </div>
-            </div>
-
-            {/* Fixed Jagged Red/Gold YENİ YÜKSEK SKOR! Starburst Badge (shown when beating record) */}
-            {data.isNewHighScore && <NewHighScoreStarburst />}
           </div>
-
-          {/* Compact Special Milestone Note (L10 Map 2 Unlock or L20 First Release Complete — NO item/currency icons) */}
-          {data.isFirstReleaseComplete && (
-            <div
-              data-testid="first-release-complete-banner"
-              className="mt-2 rounded-xl border border-[#F5D07A]/75 bg-[#2A1542]/92 px-3 py-1 text-center text-[11px] font-extrabold text-[#FEF08A] shadow"
-            >
-              İLK SÜRÜM TAMAMLANDI! Seviye 1–20 macerasını bitirdin!
-            </div>
-          )}
-          {data.level === 10 && data.isBoss && data.newlyUnlockedMap2 && (
-            <div
-              data-testid="map2-unlocked-banner"
-              className="mt-2 rounded-xl border border-[#34D399]/75 bg-[#0D3B31]/92 px-3 py-1 text-center text-[11px] font-extrabold text-[#A7F3D0] shadow"
-            >
-              Harita 2 · Gizemli Köy kilidi açıldı!
-            </div>
-          )}
         </div>
 
-          {/* MIDDLE-LOWER SECTION: 5 Real Swamp Ghosts standing in moonlit swamp water */}
-          <div
-            data-testid="level-complete-ghost-lineup"
-            aria-label="Bataklık hayaletleri"
-            className="swamp-vc-lineup relative z-20 flex w-full items-end justify-center pt-4 pb-2"
+        {/* 4. CELEBRATING SWAMP GHOST CREW ON MOSSY PATCH (Level 1-10 vs Level 11-20 Lineup, Natural Aspect Ratios, Zero Clipping) */}
+        <div
+          data-testid="level-complete-ghost-crew"
+          data-lineup={data.level >= 11 ? 'level-11-20' : 'level-1-10'}
+          className="relative z-20 -mt-3 mx-auto flex w-full max-w-[318px] flex-col items-center"
+        >
+          {data.level >= 11 ? (
+            <div className="relative z-10 flex items-end justify-center w-full px-1 gap-0.5">
+              {[
+                {
+                  kind: 'scholar',
+                  label: 'Bilgin Hayalet',
+                  asset: 'assets/ghosts/scholar.png',
+                  cls: 'h-[62px] w-[58px] z-10',
+                },
+                {
+                  kind: 'scary',
+                  label: 'Korkunç Hayalet',
+                  asset: 'assets/ghosts/scary.png',
+                  cls: 'h-[60px] w-[56px] -ml-1 z-10',
+                },
+                {
+                  kind: 'fiery',
+                  label: 'Ateşli Hayalet',
+                  asset: 'assets/ghosts/fiery.png',
+                  cls: 'h-[72px] w-[66px] -mx-1 z-20',
+                },
+                {
+                  kind: 'prankster',
+                  label: 'Şakacı Hayalet',
+                  asset: 'assets/ghosts/prankster.png',
+                  cls: 'h-[58px] w-[54px] -mr-1 z-10',
+                },
+                {
+                  kind: 'wealthy',
+                  label: 'Zengin Hayalet',
+                  asset: 'assets/ghosts/wealthy.png',
+                  cls: 'h-[64px] w-[60px] z-10',
+                },
+              ].map((ghost) => (
+                <img
+                  key={ghost.kind}
+                  data-testid={`level-complete-ghost-${ghost.kind}`}
+                  data-ghost-kind={ghost.kind}
+                  src={resolvePublicAssetUrl(ghost.asset)}
+                  alt={ghost.label}
+                  draggable={false}
+                  className={`${ghost.cls} object-contain shrink-0 drop-shadow-[0_5px_9px_rgba(0,0,0,0.66)]`}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="relative z-10 flex items-end justify-center w-full px-1">
+              <img
+                data-testid="level-complete-ghost-normal"
+                data-ghost-kind="normal"
+                src={resolvePublicAssetUrl('assets/ghosts/normal.png')}
+                alt="Normal Hayalet"
+                draggable={false}
+                className="h-[58px] w-[54px] object-contain -mr-2 drop-shadow-[0_5px_8px_rgba(0,0,0,0.62)]"
+              />
+              <img
+                data-testid="level-complete-ghost-small"
+                data-ghost-kind="small"
+                src={resolvePublicAssetUrl('assets/ghosts/small.png')}
+                alt="Küçük Hayalet"
+                draggable={false}
+                className="h-[46px] w-[44px] object-contain -mr-1.5 drop-shadow-[0_5px_8px_rgba(0,0,0,0.62)]"
+              />
+              <img
+                data-testid="level-complete-ghost-tall"
+                data-ghost-kind="tall"
+                src={resolvePublicAssetUrl('assets/ghosts/tall.png')}
+                alt="Uzun Hayalet"
+                draggable={false}
+                className="h-[80px] w-[62px] object-contain z-20 drop-shadow-[0_6px_10px_rgba(0,0,0,0.7)]"
+              />
+              <img
+                data-testid="level-complete-ghost-approacher"
+                data-ghost-kind="approacher"
+                src={resolvePublicAssetUrl('assets/ghosts/approacher.png')}
+                alt="Hızlı Hayalet"
+                draggable={false}
+                className="h-[56px] w-[54px] object-contain -ml-2 drop-shadow-[0_5px_8px_rgba(0,0,0,0.62)]"
+              />
+              <img
+                data-testid="level-complete-ghost-fat"
+                data-ghost-kind="fat"
+                src={resolvePublicAssetUrl('assets/ghosts/fat.png')}
+                alt="Şişman Hayalet"
+                draggable={false}
+                className="h-[62px] w-[60px] object-contain -ml-2 drop-shadow-[0_5px_8px_rgba(0,0,0,0.62)]"
+              />
+            </div>
+          )}
+          {/* Organic Illustrated Mossy Swamp Patch with Tiny Clover Blossoms */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 320 40"
+            className="-mt-4 w-[98%] h-[34px] overflow-visible pointer-events-none"
           >
-            <div className="relative flex w-full max-w-[390px] items-end justify-between px-0.5">
-              {ghostLineup.map((ghost) => {
-                const isLocked = ghost.state === 'locked';
-                const isNewlyUnlocked = ghost.state === 'newly_unlocked';
-                const motionClass = isLocked ? '' : MOTION_CLASS_BY_KIND[ghost.motionKind];
-
-                return (
-                  <div
-                    key={ghost.id}
-                    data-testid={`level-complete-ghost-${ghost.id}`}
-                    data-ghost-state={ghost.state}
-                    className="relative flex flex-1 flex-col items-center justify-end"
-                  >
-                    {/* Water reflection shadow ellipse beneath each ghost */}
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -bottom-1.5 h-3.5 w-[74%] rounded-full bg-[#04141D]/75 blur-[2px]"
-                    />
-
-                    {/* Subtle teal-gold halo ONLY when newly unlocked on this run */}
-                    {isNewlyUnlocked && (
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-1 bottom-2 h-16 rounded-full bg-[radial-gradient(circle,rgba(94,234,212,0.48)_0%,rgba(250,204,21,0.18)_55%,transparent_75%)] blur-[3px]"
-                      />
-                    )}
-
-                    <div className={`relative z-10 flex items-end justify-center ${motionClass}`}>
-                      <img
-                        src={ghost.spriteSrc}
-                        alt={isLocked ? 'Kilitli hayalet silueti' : ghost.name}
-                        draggable={false}
-                        className={`${ghost.sizeClass} w-auto max-w-[84px] object-contain select-none ${
-                          isLocked
-                            ? 'brightness-0 opacity-75 drop-shadow-[0_4px_8px_rgba(0,0,0,0.85)]'
-                            : isNewlyUnlocked
-                            ? 'swamp-vc-ghost-reveal'
-                            : 'drop-shadow-[0_6px_10px_rgba(0,0,0,0.68)]'
-                        }`}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+            <defs>
+              <radialGradient id="lc-moss-main" cx="50%" cy="32%" r="58%">
+                <stop offset="0%" stopColor="#4F9A74" />
+                <stop offset="56%" stopColor="#2A614A" />
+                <stop offset="100%" stopColor="#16352A" />
+              </radialGradient>
+            </defs>
+            {/* Soft dark swamp drop shadow */}
+            <ellipse cx="160" cy="28" rx="146" ry="11" fill="#071122" opacity="0.72" />
+            {/* Irregular hand-painted mossy ground silhouette */}
+            <path
+              d="M24 24 C20 15, 52 10, 92 12 C126 8, 198 8, 232 12 C272 10, 300 15, 296 24 C293 32, 248 35, 160 35 C72 35, 27 32, 24 24 Z"
+              fill="url(#lc-moss-main)"
+              stroke="#122B22"
+              strokeWidth="2.4"
+            />
+            {/* Soft moss highlight ridges */}
+            <path
+              d="M52 18 C92 13, 228 13, 268 18"
+              fill="none"
+              stroke="#79C89B"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              opacity="0.34"
+            />
+            {/* Small grass tufts & tiny white swamp blossoms matching reference */}
+            <path d="M36 20 L31 12 M39 20 L40 13" stroke="#53A87A" strokeWidth="2" strokeLinecap="round" />
+            <path d="M282 20 L287 12 M279 20 L278 13" stroke="#53A87A" strokeWidth="2" strokeLinecap="round" />
+            <g transform="translate(64, 24)">
+              <circle cx="0" cy="0" r="3.4" fill="#F8FAFC" opacity="0.92" />
+              <circle cx="4.5" cy="1.5" r="2.6" fill="#E2E8F0" opacity="0.88" />
+              <circle cx="0" cy="0" r="1.2" fill="#FACC15" />
+            </g>
+            <g transform="translate(248, 25)">
+              <circle cx="0" cy="0" r="2.8" fill="#F8FAFC" opacity="0.88" />
+              <circle cx="0" cy="0" r="1" fill="#FACC15" />
+            </g>
+          </svg>
         </div>
 
-        {/* BOTTOM SECTION: Fixed Purple & Gold DEVAM ET ▶ Pill Button (matching GIF bottom) */}
-        <div className="relative z-30 w-full max-w-[310px] pb-1">
-          <button
-            type="button"
+        {/* 5. CONSISTENT PURPLE-GOLD CAPSULE BUTTONS: PRIMARY "İLERİ" + "TEKRAR OYNA" & "HARİTA" */}
+        <div className="relative z-20 mt-4 flex w-full max-w-[308px] flex-col items-center gap-2.5">
+          <SwampButton
+            variant="large"
             data-testid="level-complete-continue-btn"
             onClick={onContinue}
-            className="swamp-vc-cta flex min-h-[56px] sm:min-h-[60px] w-full items-center justify-center gap-3 rounded-full border-[3.5px] border-[#FACC15] bg-gradient-to-b from-[#AE33B5] via-[#7A1E8A] to-[#4A0F5C] px-6 py-2.5 font-display text-[22px] sm:text-[25px] font-black uppercase tracking-[0.04em] text-white shadow-[0_8px_22px_rgba(0,0,0,0.72),0_0_0_2.5px_#4B2407,inset_0_3px_1px_rgba(255,220,255,0.5),inset_0_-4px_8px_rgba(32,4,46,0.82)] transition-[filter,transform] duration-100 hover:brightness-110 active:scale-[0.985] cursor-pointer"
+            className="w-full !h-[52px]"
+            textClassName="!text-[18px] tracking-[0.06em]"
           >
-            <span className="drop-shadow-[0_2px_2px_rgba(32,4,46,0.95)]">DEVAM ET</span>
-            <svg
-              viewBox="0 0 24 24"
-              className="h-6 w-6 shrink-0 drop-shadow-[0_2px_2px_rgba(32,4,46,0.95)]"
-              aria-hidden="true"
+            İLERİ
+          </SwampButton>
+
+          <div className="grid w-full grid-cols-2 gap-2.5">
+            <SwampButton
+              variant="medium"
+              data-testid="level-complete-replay-btn"
+              onClick={onReplay}
+              className="w-full !min-w-0 !h-[44px]"
+              textClassName="!text-[12px] sm:!text-[13px] tracking-[0.03em] !px-2"
             >
-              <path
-                d="M5 3.5 L20.5 12 L5 20.5 Z"
-                fill="#FFFFFF"
-                stroke="#FDE68A"
-                strokeWidth="1.2"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>TEKRAR OYNA</span>
+            </SwampButton>
+
+            <SwampButton
+              variant="medium"
+              data-testid="level-complete-map-btn"
+              onClick={onReturnToMap}
+              className="w-full !min-w-0 !h-[44px]"
+              textClassName="!text-[12px] sm:!text-[13px] tracking-[0.03em] !px-2"
+            >
+              <MapIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>HARİTA</span>
+            </SwampButton>
+          </div>
         </div>
       </div>
     </div>

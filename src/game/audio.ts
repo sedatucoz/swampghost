@@ -65,6 +65,8 @@ export interface MenuMapMusicContext {
 export interface ActiveMusicContext extends MenuMapMusicContext {
   /** Unique completionId active during BOTH the level-complete celebration AND LevelCompleteModal */
   readonly levelCompleteKey: string | null;
+  /** True while the original Level Complete MP4 video (with its own soundtrack) is playing */
+  readonly levelCompleteVideoPlaying?: boolean;
   /** True while the Reward Chest screen (Sandıklar tab / chest opening overlay) is open */
   readonly rewardChestOpen: boolean;
   /** Unique key per chest screen visit or chest opening animation (prevents duplicate triggers) */
@@ -95,15 +97,19 @@ export function shouldPlayMenuMapMusic(ctx: MenuMapMusicContext): boolean {
  * plays at any moment (zero overlap across all screens and game states).
  *
  * Priority order:
- * 1. Opening / Difficulty intro video playing -> 'none' (all music stopped)
+ * 1. Opening / Difficulty intro video OR original Level Complete video playing -> 'none' (all music stopped)
  * 2. Reward Chest screen active -> 'reward_chest' (plays once per visit/opening, stops on exit)
- * 3. Level Complete celebration / modal -> 'level_complete' (plays once per completionId)
+ * 3. Level Complete celebration -> 'level_complete' (plays once per completionId)
  * 4. Main Menu / World Map -> 'menu_map' (continuous loop, seamless Title <-> Map)
  * 5. Active Gameplay (playing / mid-level pause) -> 'gameplay' (continuous loop)
  * 6. Game Over -> 'none'
  */
 export function resolveActiveMusicState(ctx: ActiveMusicContext): ActiveMusicDecision {
-  if (ctx.introPlaying || ctx.activeDifficultyIntro !== null) {
+  if (
+    ctx.introPlaying ||
+    ctx.activeDifficultyIntro !== null ||
+    ctx.levelCompleteVideoPlaying === true
+  ) {
     return { track: 'none', triggerKey: null, loop: false };
   }
   if (ctx.rewardChestOpen) {
@@ -127,6 +133,30 @@ export function resolveActiveMusicState(ctx: ActiveMusicContext): ActiveMusicDec
     return { track: 'gameplay', triggerKey: null, loop: true };
   }
   return { track: 'none', triggerKey: null, loop: false };
+}
+
+export interface ChestOpenAudioGuardInput {
+  readonly isCurrentlyPlaying: boolean;
+  readonly hasEnded: boolean;
+  readonly isAudible: boolean;
+}
+
+/**
+ * Pure lifecycle decision for Reward Chest opening audio (Sec 14):
+ * - Starts ONCE on first chest open.
+ * - If another chest is opened while the chest track is STILL actively playing,
+ *   returns 'keep_playing' (never cuts off, restarts from 0, or layers a second copy).
+ * - Once the track finishes playing (`hasEnded` or not currently playing), the next
+ *   chest open returns 'start_fresh' and plays cleanly from the start.
+ */
+export function evaluateChestOpenAudioAction(
+  input: ChestOpenAudioGuardInput
+): 'ignore_muted' | 'keep_playing' | 'start_fresh' {
+  if (!input.isAudible) return 'ignore_muted';
+  if (input.isCurrentlyPlaying && !input.hasEnded) {
+    return 'keep_playing';
+  }
+  return 'start_fresh';
 }
 
 /**
@@ -391,7 +421,7 @@ class SwampAudioEngine {
       el.volume = vol;
       el.muted = vol <= 0.001;
       el.addEventListener('ended', () => {
-        if (!el.loop && this.activeTrack === track) {
+        if (!el.loop && (this.activeTrack === track || track === 'reward_chest')) {
           slot.endedForCurrentTrigger = true;
         }
       });
@@ -439,6 +469,10 @@ class SwampAudioEngine {
 
   private stopAllTracksExcept(keepTrack: ActiveAudioTrack): void {
     for (const key of Object.keys(this.trackSlots) as ManagedAudioTrack[]) {
+      // Keep reward_chest independent when Main Menu / World Map music stays active
+      if (key === 'reward_chest' && keepTrack === 'menu_map') {
+        continue;
+      }
       if (key !== keepTrack) {
         this.stopTrack(key);
       }
@@ -450,6 +484,18 @@ class SwampAudioEngine {
       const slot = this.trackSlots[key];
       const el = slot.el;
       if (!el) continue;
+
+      // Independent reward_chest overlay channel: sync SFX volume without stopping it during menu_map
+      if (key === 'reward_chest' && this.activeTrack !== 'reward_chest') {
+        const chestVol = this.getEffectiveTrackVolume('reward_chest');
+        const chestAudible = chestVol > 0.001;
+        el.volume = chestAudible ? chestVol : 0;
+        el.muted = !chestAudible;
+        if (!chestAudible && !el.paused) {
+          el.pause();
+        }
+        continue;
+      }
 
       if (key !== this.activeTrack) {
         if (!el.paused) {
@@ -608,6 +654,65 @@ class SwampAudioEngine {
         this.tryPlayTrack(nextTrack, decision.loop);
       }
     }
+  }
+
+  /**
+   * Independent Reward Chest opening music trigger (Sec 14):
+   * - Starts ONCE on first chest open (`odul_sandik_sesi_6d53187c.mp3`).
+   * - While still actively playing, consecutive chest opens do NOT cut off, restart from 0,
+   *   or stack a second audio instance.
+   * - Once finished, the next chest open starts cleanly from 0.
+   * - Completely independent of Main Menu / World Map music (`menu_map` never pauses,
+   *   restarts, or changes volume).
+   */
+  public triggerChestOpenMusic(_triggerKey?: string): boolean {
+    const slot = this.trackSlots.reward_chest;
+    const existingEl = slot.el;
+    const isCurrentlyPlaying = Boolean(
+      existingEl && !existingEl.paused && !existingEl.ended && !slot.endedForCurrentTrigger
+    );
+    const hasEnded = Boolean(slot.endedForCurrentTrigger || existingEl?.ended);
+    const vol = this.getEffectiveTrackVolume('reward_chest');
+    const action = evaluateChestOpenAudioAction({
+      isCurrentlyPlaying,
+      hasEnded,
+      isAudible: vol > 0.001,
+    });
+    if (action !== 'start_fresh') {
+      return false;
+    }
+
+    const el = this.ensureTrackElement('reward_chest', false);
+    if (!el) return false;
+    slot.endedForCurrentTrigger = false;
+    slot.startCount += 1;
+    el.loop = false;
+    el.volume = vol;
+    el.muted = false;
+    try {
+      el.currentTime = 0;
+    } catch {
+      // Ignore seek errors on unloaded media
+    }
+    try {
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          // Ignore autoplay restriction; gesture triggered chest open
+        });
+      }
+    } catch {
+      // Ignore playback exception safely
+    }
+    return true;
+  }
+
+  /**
+   * Stops ONLY the independent chest opening track cleanly when leaving the Chest screen.
+   * Never pauses, restarts, or alters volume of Main Menu / World Map music.
+   */
+  public stopChestOpenMusic(): void {
+    this.stopTrack('reward_chest');
   }
 
   /**
@@ -928,12 +1033,19 @@ class SwampAudioEngine {
     }
   }
 
+  private lastBubbleSfxMs = 0;
+  private lastGhostEmergeSfxMs = 0;
+  private lastGhostBurstSfxMs = 0;
+
   /**
    * 1a. Pre-emergence thick swamp bubble bloop-pop.
    */
   public playBubble(): void {
+    const nowMs = Date.now();
+    if (nowMs - this.lastBubbleSfxMs < 35) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
+    this.lastBubbleSfxMs = nowMs;
 
     const now = ctx.currentTime;
     const pitchVar = 0.9 + Math.random() * 0.22;
@@ -988,8 +1100,11 @@ class SwampAudioEngine {
    * 2. Cute-spooky ghost emergence glide ("ooo-woop!") tailored to each species.
    */
   public playGhostEmerge(kind: GhostKind): void {
+    const nowMs = Date.now();
+    if (kind !== 'rare' && nowMs - this.lastGhostEmergeSfxMs < 35) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
+    this.lastGhostEmergeSfxMs = nowMs;
 
     const now = ctx.currentTime;
     const pitchVar = 0.95 + Math.random() * 0.1;
@@ -1146,8 +1261,11 @@ class SwampAudioEngine {
    * 3b. Soft ectoplasm pop right as the squashed ghost bursts.
    */
   public playGhostBurst(): void {
+    const nowMs = Date.now();
+    if (nowMs - this.lastGhostBurstSfxMs < 35) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
+    this.lastGhostBurstSfxMs = nowMs;
 
     const now = ctx.currentTime;
     const pitchVar = 0.92 + Math.random() * 0.16;

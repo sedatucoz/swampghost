@@ -23,6 +23,7 @@ import {
 import { SMART_TUTORIAL_STORAGE_KEY } from './playerSystems';
 import { PROFILE_AVATAR_STORAGE_KEY } from './profileAvatar';
 import { PROGRESSION_STORAGE_KEY } from './progressionSystem';
+import { PLAYED_LEVELS_STORAGE_KEY } from './worldMapReferenceHotspots';
 
 // ============================================================================
 // Safe, Allowlisted Player Progress Reset (Settings -> "Oyunu Sıfırla")
@@ -61,6 +62,7 @@ export const PLAYER_RESET_STORAGE_KEYS: readonly string[] = Object.freeze([
   // Per-difficulty Level 1-50 Map progression & Boss defeat records (v2 + legacy v1)
   MAP_PROGRESS_BY_DIFFICULTY_STORAGE_KEY,
   MAP_PROGRESS_STORAGE_KEY,
+  PLAYED_LEVELS_STORAGE_KEY,
   DEFEATED_BOSSES_BY_DIFFICULTY_STORAGE_KEY,
   LEGACY_DEFEATED_BOSSES_STORAGE_KEY,
   LEGACY_DEV_BOSS_STORAGE_KEY,

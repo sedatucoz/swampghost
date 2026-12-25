@@ -7,6 +7,19 @@ import {
   formatLevelContinuePrompt,
   getTurkishLevelDativeSuffix,
 } from './startConfirm';
+import {
+  buildLevelGhostIntroEntry,
+  getPendingLevelGhostIntro,
+  LEVEL_GHOST_INTRO_STORAGE_KEY,
+  listAllGhostAndBossIntros,
+  listAllLevel1To20GhostIntros,
+  listBossIntros,
+  listNormalGhostIntros,
+  loadSeenLevelGhostIntroIds,
+  markLevelGhostIntroSeen,
+  resolveGhostIntroDisplayChannel,
+  type LevelGhostIntroStorageLike,
+} from './levelGhostIntros';
 
 const ROOT = process.cwd();
 
@@ -103,14 +116,15 @@ describe('UI Overhaul & Theme Cohesion integration contracts', () => {
     assert.match(appSrc, /onOpenMap=\{handleConfirmStartOpenMap\}/);
   });
 
-  it('renders GIF-matched LevelCompleteModal with 5 swamp ghosts and zero currency/item icons or score multipliers', () => {
+  it('renders a real interactive Level Complete popup (zero <video>) with İLERİ button, stars, scoreboard, ghost crew, and zero score multipliers', () => {
     const victorySrc = readSrc('src/components/LevelCompleteModal.tsx');
-    assert.match(victorySrc, /resolveVictoryGhostLineup/);
-    assert.match(victorySrc, /level-complete-ghost-lineup/);
-    assert.match(victorySrc, /BÖLÜM TAMAMLANDI!/);
-    assert.match(victorySrc, /DEVAM ET/);
-    assert.match(victorySrc, /level-complete-close-btn/);
-    assert.doesNotMatch(victorySrc, /SwampCrystalIcon|GoldCoinIcon|getAbilityIcon/);
+    assert.doesNotMatch(victorySrc, /<video/);
+    assert.doesNotMatch(victorySrc, /\.mp4/);
+    assert.match(victorySrc, /level-complete-popup-card/);
+    assert.match(victorySrc, /level-complete-stars/);
+    assert.match(victorySrc, /level-complete-score/);
+    assert.match(victorySrc, /level-complete-ghost-crew/);
+    assert.match(victorySrc, /level-complete-continue-btn/);
     assert.doesNotMatch(victorySrc, /diffProfile\.shortTag/);
   });
 
@@ -123,16 +137,135 @@ describe('UI Overhaul & Theme Cohesion integration contracts', () => {
     assert.match(shopSrc, /Günün Bataklık Fırsatları/);
   });
 
-  it('preserves StartConfirmModal expected controls and Turkish UI strings', () => {
+  it('preserves StartConfirmModal reference controls, Turkish UI strings, and Ghost/Boss intro hooks', () => {
     const modalSrc = readSrc('src/components/StartConfirmModal.tsx');
     assert.match(modalSrc, /OYUNA BAŞLA\?/);
-    assert.match(modalSrc, /ANA MENÜ/);
+    assert.match(modalSrc, /HARİTAYA DÖN/);
     assert.match(modalSrc, /DEVAM ET/);
-    assert.match(modalSrc, /Haritadan Seviye Seç/);
     assert.match(modalSrc, /start-confirm-modal/);
-    assert.match(modalSrc, /start-confirm-home-btn/);
-    assert.match(modalSrc, /start-confirm-continue-btn/);
     assert.match(modalSrc, /start-confirm-map-btn/);
+    assert.match(modalSrc, /start-confirm-continue-btn/);
     assert.match(modalSrc, /start-confirm-close-btn/);
+    assert.match(modalSrc, /start-confirm-ghost-intro/);
+    assert.match(modalSrc, /start-confirm-ghost-intro-ability/);
+    assert.match(modalSrc, /data-ghost-category/);
+  });
+});
+
+describe('Ghost & Boss introduction system inside StartConfirmModal', () => {
+  it('separates all 10 normal ghosts and all 5 milestone Bosses using real sprites and stats', () => {
+    const all = listAllGhostAndBossIntros();
+    const ghosts = listNormalGhostIntros();
+    const bosses = listBossIntros();
+    const core1To20 = listAllLevel1To20GhostIntros();
+
+    assert.equal(all.length, 15);
+    assert.equal(ghosts.length, 10);
+    assert.equal(bosses.length, 5);
+    assert.equal(core1To20.length, 12);
+
+    assert.deepEqual(
+      ghosts.map((g) => g.level),
+      [1, 2, 3, 4, 5, 11, 12, 13, 14, 15]
+    );
+    assert.deepEqual(
+      bosses.map((b) => b.level),
+      [10, 20, 30, 40, 50]
+    );
+
+    for (const ghost of ghosts) {
+      assert.equal(ghost.category, 'ghost');
+      assert.equal(ghost.isBoss, false);
+      assert.equal(ghost.badgeLabel, 'YENİ HAYALET');
+      assert.ok(ghost.specialAbility.length > 10, `Missing specialAbility for ${ghost.kind}`);
+      const spriteDiskPath = path.join(ROOT, 'public', ghost.spriteUrl.replace(/^\/+/, ''));
+      assert.ok(fs.existsSync(spriteDiskPath), `Ghost sprite missing on disk: ${spriteDiskPath}`);
+    }
+
+    const expectedBossSpecs = [
+      { level: 10, kind: 'rare', hp: 50, points: 150, file: 'rare.png' },
+      { level: 20, kind: 'giant', hp: 100, points: 300, file: 'giant.png' },
+      { level: 30, kind: 'angry_boss', hp: 150, points: 450, file: 'angry_boss.png' },
+      { level: 40, kind: 'poison_balloon', hp: 200, points: 600, file: 'poison_balloon.png' },
+      { level: 50, kind: 'swamp_monster', hp: 250, points: 750, file: 'swamp_monster.png' },
+    ];
+
+    expectedBossSpecs.forEach((spec, idx) => {
+      const boss = bosses[idx];
+      assert.equal(boss.level, spec.level);
+      assert.equal(boss.kind, spec.kind);
+      assert.equal(boss.category, 'boss');
+      assert.equal(boss.isBoss, true);
+      assert.equal(boss.badgeLabel, 'BOSS KARŞILAŞMASI');
+      assert.equal(boss.requiredHits, spec.hp);
+      assert.equal(boss.points, spec.points);
+      assert.ok(boss.spriteUrl.endsWith(`/${spec.file}`), `Boss L${spec.level} must use ${spec.file}, got ${boss.spriteUrl}`);
+      assert.ok(!boss.spriteUrl.endsWith('/normal.png'), 'Boss must never use normal ghost sprite');
+      assert.ok(boss.specialAbility.length > 15, `Missing specialAbility for boss L${spec.level}`);
+      const spriteDiskPath = path.join(ROOT, 'public', boss.spriteUrl.replace(/^\/+/, ''));
+      assert.ok(fs.existsSync(spriteDiskPath), `Boss sprite missing on disk: ${spriteDiskPath}`);
+    });
+  });
+
+  it('returns null for non-unlock levels so the intro slot remains clean', () => {
+    const nonUnlockLevels = [0, 6, 7, 8, 9, 16, 17, 18, 19, 21, 25, 29, 31, 39, 41, 49, 51];
+    for (const lvl of nonUnlockLevels) {
+      assert.equal(buildLevelGhostIntroEntry(lvl), null, `Level ${lvl} should not have a new intro`);
+    }
+  });
+
+  it('tracks seen status independently per ghost and Boss without repeating or touching other saves', () => {
+    const backing = new Map<string, string>();
+    backing.set('swamp_ghost_map_progress_by_difficulty_v2', '{"preserved":true}');
+    const storage: LevelGhostIntroStorageLike = {
+      getItem: (k) => backing.get(k) ?? null,
+      setItem: (k, v) => {
+        backing.set(k, v);
+      },
+    };
+
+    assert.deepEqual(loadSeenLevelGhostIntroIds(storage), []);
+
+    const l1 = getPendingLevelGhostIntro(1, loadSeenLevelGhostIntroIds(storage));
+    const l10 = getPendingLevelGhostIntro(10, loadSeenLevelGhostIntroIds(storage));
+    assert.ok(l1 && l1.category === 'ghost');
+    assert.ok(l10 && l10.category === 'boss');
+
+    const afterL1 = markLevelGhostIntroSeen(l1.introId, storage);
+    assert.equal(getPendingLevelGhostIntro(1, afterL1), null);
+    assert.equal(getPendingLevelGhostIntro(10, afterL1)?.introId, l10.introId);
+
+    const afterL10 = markLevelGhostIntroSeen(l10.introId, storage);
+    assert.equal(getPendingLevelGhostIntro(10, afterL10), null);
+    assert.equal(getPendingLevelGhostIntro(20, afterL10)?.kind, 'giant');
+
+    const reloaded = loadSeenLevelGhostIntroIds(storage);
+    assert.deepEqual(reloaded, [l1.introId, l10.introId]);
+    assert.ok(backing.has(LEVEL_GHOST_INTRO_STORAGE_KEY));
+    assert.equal(backing.get('swamp_ghost_map_progress_by_difficulty_v2'), '{"preserved":true}');
+
+    const caseA = resolveGhostIntroDisplayChannel({
+      level: 20,
+      seenIds: reloaded,
+      startConfirmOpen: true,
+    });
+    assert.equal(caseA.channel, 'start_confirm');
+    assert.equal(caseA.entry?.category, 'boss');
+
+    const caseB = resolveGhostIntroDisplayChannel({
+      level: 20,
+      seenIds: reloaded,
+      startConfirmOpen: false,
+    });
+    assert.equal(caseB.channel, 'in_game_notice');
+    assert.equal(caseB.entry?.category, 'boss');
+
+    const alreadySeen = resolveGhostIntroDisplayChannel({
+      level: 10,
+      seenIds: reloaded,
+      startConfirmOpen: true,
+    });
+    assert.equal(alreadySeen.channel, 'none');
+    assert.equal(alreadySeen.entry, null);
   });
 });

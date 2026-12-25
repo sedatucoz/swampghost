@@ -270,7 +270,7 @@ test('6. Existing StartConfirmModal opening conditions remain completely untouch
     nextPlayableLevel: 1,
     shouldPlayIntroVideo: false,
   });
-  assert.equal(startNoVideo.action, 'open_start_confirm');
+  assert.equal(startNoVideo.action, 'open_world_map');
   assert.equal(startNoVideo.level, 1);
 
   const startWithVideo = resolveMainMenuStartAction({

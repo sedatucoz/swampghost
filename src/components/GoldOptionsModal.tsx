@@ -8,9 +8,9 @@ import {
   Sparkles,
   Trophy,
   Tv,
-  X,
 } from 'lucide-react';
 import type { DailyLoginStatus } from '../game/goldEconomy';
+import { SwampButton, SwampIconButton } from './SwampButton';
 import { SwampOrnateCard, SwampOrnateModalShell } from './SwampOrnateModalShell';
 
 export const REWARDED_AD_GOLD_BONUS = 8;
@@ -110,16 +110,14 @@ export function GoldOptionsModal({
       maxWidthClass="max-w-[min(95vw,456px)]"
       onBackdropClick={!adBusy ? onClose : undefined}
       topRightControls={
-        <button
-          type="button"
+        <SwampIconButton
+          variant="close"
+          sizePx={38}
           disabled={adBusy}
           data-testid="gold-options-close-x-btn"
           onClick={onClose}
           aria-label="Altın cüzdanını kapat"
-          className="w-9 h-9 rounded-full border-2 border-[#e5b55c] bg-gradient-to-b from-[#7a35be] via-[#592194] to-[#3a1368] text-[#fff6d6] shadow-[0_3px_10px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,232,163,0.42)] flex items-center justify-center cursor-pointer disabled:opacity-50"
-        >
-          <X className="w-4 h-4 stroke-[2.8]" aria-hidden="true" />
-        </button>
+        />
       }
       ribbonTitle="ORTAK ALTIN CÜZDANI"
       ribbonSubtitle={
@@ -128,15 +126,16 @@ export function GoldOptionsModal({
           : 'Tüm zorluklarda geçerli ortak altın bakiyen'
       }
       bottomFooter={
-        <button
-          type="button"
+        <SwampButton
+          variant="small"
           disabled={adBusy}
           data-testid="gold-options-close-btn"
           onClick={onClose}
-          className="relative w-full max-w-[220px] min-h-[42px] rounded-xl border-2 border-[#fde68a] bg-gradient-to-b from-[#fcd34d] via-[#eab308] to-[#b45309] px-6 py-1.5 font-display text-[16px] font-black tracking-wide text-[#2c1303] shadow-[0_0_18px_rgba(250,204,21,0.42),0_4px_12px_rgba(0,0,0,0.5),inset_0_1.5px_0_rgba(255,253,230,0.75)] cursor-pointer disabled:opacity-50"
+          className="w-full max-w-[210px] !h-[46px]"
+          textClassName="!text-[15px]"
         >
           {pausedFromGameplay ? 'Oyuna Dön' : 'Kapat'}
-        </button>
+        </SwampButton>
       }
     >
       {/* 1. MEVCUT ALTIN BAKİYESİ */}

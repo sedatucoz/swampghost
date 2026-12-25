@@ -1,4 +1,9 @@
 import { resolvePublicAssetUrl } from './difficultyIntroCinematic';
+import {
+  getPrioritySpriteKindsForLevel,
+  runtimeGhostSpriteAtlas,
+  type AtlasSpriteRect,
+} from './ghostSpriteAtlas';
 import type { GhostKind } from './types';
 
 export type CoreReferenceGhostKind =
@@ -362,6 +367,9 @@ function loadImageIntoEntry(
     if (entry.image !== img) return;
     entry.loaded = img.naturalWidth > 0 && img.naturalHeight > 0;
     entry.failed = !entry.loaded;
+    if (entry.loaded) {
+      runtimeGhostSpriteAtlas.packSprite(spec.kind, img);
+    }
   };
   img.onerror = () => {
     if (entry.image !== img) return;
@@ -378,6 +386,7 @@ function loadImageIntoEntry(
   if (img.complete && img.naturalWidth > 0) {
     entry.loaded = true;
     entry.failed = false;
+    runtimeGhostSpriteAtlas.packSprite(spec.kind, img);
   }
 }
 
@@ -414,14 +423,40 @@ function ensureCachedSprite(kind: CoreReferenceGhostKind): CachedSpriteEntry | n
   return entry;
 }
 
+let lazyBackfillScheduled = false;
+
 /**
- * Eagerly preloads all transparent reference ghost PNG sprites so they render
- * instantaneously on the very first frame of gameplay and UI previews.
+ * Stage-aware preloader for transparent reference ghost PNG sprites:
+ * - Eagerly decodes & packs the species needed for `level` so the active stage renders on frame 1.
+ * - Schedules remaining later-stage / Boss sprites lazily during idle time to reduce initial RAM &
+ *   decode spikes on older Android devices without ever delaying a ghost that is about to spawn.
  */
-export function preloadReferenceGhostSprites(): void {
+export function preloadReferenceGhostSprites(level?: number): void {
   if (typeof window === 'undefined' || typeof Image === 'undefined') return;
-  for (let i = 0; i < CORE_REFERENCE_GHOST_KINDS.length; i++) {
-    ensureCachedSprite(CORE_REFERENCE_GHOST_KINDS[i]);
+  const priorityKinds =
+    typeof level === 'number' && Number.isFinite(level)
+      ? getPrioritySpriteKindsForLevel(level)
+      : CORE_REFERENCE_GHOST_KINDS;
+
+  for (let i = 0; i < priorityKinds.length; i++) {
+    ensureCachedSprite(priorityKinds[i]);
+  }
+
+  if (priorityKinds.length < CORE_REFERENCE_GHOST_KINDS.length && !lazyBackfillScheduled) {
+    lazyBackfillScheduled = true;
+    const backfill = () => {
+      for (let i = 0; i < CORE_REFERENCE_GHOST_KINDS.length; i++) {
+        ensureCachedSprite(CORE_REFERENCE_GHOST_KINDS[i]);
+      }
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      w.requestIdleCallback(backfill, { timeout: 2400 });
+    } else {
+      window.setTimeout(backfill, 1400);
+    }
   }
 }
 
@@ -429,6 +464,10 @@ export interface LoadedReferenceGhostSprite {
   image: HTMLImageElement;
   /** Exact source to pass to ctx.drawImage */
   drawSource: CanvasImageSource;
+  /** Optional packed lossless sprite-atlas surface (exact 1:1 pixels, reduces GPU texture switches) */
+  atlasCanvas?: HTMLCanvasElement;
+  /** Optional 1:1 source sub-rectangle inside atlasCanvas */
+  atlasRect?: AtlasSpriteRect;
   /** True when drawSource is already horizontally flipped (false = draw directly with ctx.scale(-1, 1)) */
   isPreMirrored: boolean;
   spec: ReferenceGhostSpriteSpec;
@@ -437,8 +476,9 @@ export interface LoadedReferenceGhostSprite {
 /**
  * Returns the loaded sprite source for a core reference ghost species,
  * or null if the species is still loading.
- * Uses direct HTMLImageElement rendering (with live ctx.scale(-1, 1) for mirrored ghosts)
- * so Android WebView / mobile Chrome async image decode can never cache a blank offscreen canvas.
+ * Uses direct HTMLImageElement rendering (or lossless 1:1 runtime sprite atlas when packed)
+ * with live ctx.scale(-1, 1) for mirrored ghosts so Android WebView / mobile Chrome async
+ * image decode can never cache a blank offscreen canvas.
  */
 export function getLoadedReferenceGhostImage(
   kind: GhostKind,
@@ -449,14 +489,18 @@ export function getLoadedReferenceGhostImage(
   if (!entry || entry.failed) return null;
   if (!entry.loaded && entry.image.complete && entry.image.naturalWidth > 0) {
     entry.loaded = true;
+    runtimeGhostSpriteAtlas.packSprite(kind, entry.image);
   }
   if (!entry.loaded || entry.image.naturalWidth <= 0 || entry.image.naturalHeight <= 0) {
     return null;
   }
 
+  const packed = runtimeGhostSpriteAtlas.getPacked(kind);
   return {
     image: entry.image,
     drawSource: entry.image,
+    atlasCanvas: packed?.canvas,
+    atlasRect: packed?.rect,
     isPreMirrored: false,
     spec: REFERENCE_GHOST_SPRITES[kind],
   };

@@ -171,27 +171,23 @@ export function markIntroCinematicCompleted(
   return next;
 }
 
-/** +40% relative volume boost strictly scoped to the 1st opening & 2nd start intro videos */
+/** Full 100% original video volume strictly for the 1st opening & 2nd map/difficulty transition videos */
+export const INTRO_VIDEO_FULL_VOLUME = 1;
 export const INTRO_VIDEO_VOLUME_BOOST = 1.4;
 
 /**
- * Computes effective volume (0..1) for the 1st opening cinematic and 2nd intro video
- * synchronized with the player's existing audio settings (`muted` + `musicVolume`/`sfxVolume`),
- * applying a +40% relative boost safely clamped to 1.0 (never exceeding device max).
+ * Computes effective volume (0..1) for the 1st opening cinematic and 2nd map/difficulty transition video.
+ * Both cinematic videos always play at 100% original volume (`1`) unless global audio is muted (`0`),
+ * with zero overlap against main menu music or title background ambient audio.
  * Never affects in-game music or SFX.
  */
 export function computeIntroVideoVolume(
   muted: boolean,
-  musicVolumePercent: number,
-  sfxVolumePercent: number
+  _musicVolumePercent: number = 100,
+  _sfxVolumePercent: number = 100
 ): number {
   if (muted) return 0;
-  const peak = Math.max(
-    0,
-    Math.min(100, Math.max(Number(musicVolumePercent) || 0, Number(sfxVolumePercent) || 0))
-  );
-  const boosted = Math.min(1, (peak / 100) * INTRO_VIDEO_VOLUME_BOOST);
-  return Number(boosted.toFixed(2));
+  return INTRO_VIDEO_FULL_VOLUME;
 }
 
 // ============================================================================

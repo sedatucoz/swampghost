@@ -20,8 +20,10 @@ const ROOT = process.cwd();
 
 test('Closer home hero artwork and top-right controls assets exist and are wired in TitleHomeScreen', () => {
   const heroPath = path.join(ROOT, 'public/assets/home_hero_closeup_tall.jpg');
+  const cleanHeroPath = path.join(ROOT, 'public/assets/home_hero_static_clean.jpg');
   const controlsPath = path.join(ROOT, 'public/assets/home_top_right_controls.png');
   assert.equal(fs.existsSync(heroPath), true, 'home_hero_closeup_tall.jpg must exist');
+  assert.equal(fs.existsSync(cleanHeroPath), true, 'home_hero_static_clean.jpg must exist');
   assert.equal(fs.existsSync(controlsPath), true, 'home_top_right_controls.png must exist');
 
   const src = fs.readFileSync(path.join(ROOT, 'src/components/TitleHomeScreen.tsx'), 'utf8');
@@ -29,7 +31,7 @@ test('Closer home hero artwork and top-right controls assets exist and are wired
   assert.ok(
     src.includes("TITLE_SCREEN_TOP_RIGHT_CONTROLS_SRC = '/assets/home_top_right_controls.png'")
   );
-  assert.ok(src.includes('src={TITLE_SCREEN_HERO_CLOSEUP_SRC}'));
+  assert.ok(src.includes('src={TITLE_SCREEN_HERO_STATIC_CLEAN_SRC}'));
   assert.ok(src.includes('data-testid="title-coins"'));
   assert.ok(src.includes('data-testid="title-crystals"'));
   assert.ok(src.includes('data-testid="title-add-coins-btn"'));

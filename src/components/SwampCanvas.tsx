@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import React, { memo, useEffect, useImperativeHandle, useRef } from 'react';
 import { projectApproachPose } from '../game/approachMovement';
 import { GhostTapSoundTracker, swampAudio } from '../game/audio';
 import {
@@ -63,6 +63,12 @@ import { MAX_GAME_LEVEL, MAX_PLAYABLE_RELEASE_LEVEL } from '../game/levels';
 import { evaluateLevelItemIntroPhase } from '../game/levelItemGifts';
 import { getCharacterDefinition } from '../game/characters';
 import {
+  createEmptyStepEvents,
+  FixedTimestepAccumulator,
+  hasActiveForegroundVfx,
+  mergeGameStepEvents,
+} from '../game/fixedTimestep';
+import {
   DEFAULT_DIFFICULTY,
   type DifficultyId,
   getComboMultiplierForStreak,
@@ -75,6 +81,18 @@ import {
   VISUAL_EFFECT_INTENSITY_META,
   type VisualEffectIntensity,
 } from '../game/playerSystems';
+import {
+  analyzeDeviceHardware,
+  collectDeviceHardwareProbe,
+  DEFAULT_PERFORMANCE_MODE,
+  DynamicPerformanceMonitor,
+  getPerformanceProfileSpec,
+  type PerformanceProfileId,
+  type PerformanceProfileMode,
+  resolveCanvasDprForProfile,
+  resolveEffectivePerformanceProfile,
+  shouldRenderFrameForProfile,
+} from '../game/performanceProfile';
 import {
   loadDefeatedBossesForDifficulty,
   saveDefeatedBossesForDifficulty,
@@ -204,6 +222,7 @@ interface SwampCanvasProps {
   equippedEffectId?: EffectId | null;
   effectsEnabled?: boolean;
   effectIntensity?: VisualEffectIntensity;
+  performanceMode?: PerformanceProfileMode;
   vibrationEnabled?: boolean;
   onHudChange: (snapshot: HudSnapshot) => void;
   onBestScoreChange: (bestScore: number) => void;
@@ -374,7 +393,7 @@ declare global {
   }
 }
 
-export function SwampCanvas({
+export const SwampCanvas = memo(function SwampCanvas({
   initialBestScore,
   initialDifficulty = DEFAULT_DIFFICULTY,
   autostart,
@@ -383,6 +402,7 @@ export function SwampCanvas({
   equippedEffectId = null,
   effectsEnabled = true,
   effectIntensity = 'normal',
+  performanceMode = DEFAULT_PERFORMANCE_MODE,
   vibrationEnabled = true,
   onHudChange,
   onBestScoreChange,
@@ -417,6 +437,9 @@ export function SwampCanvas({
 
   const effectIntensityRef = useRef<VisualEffectIntensity>(effectIntensity);
   effectIntensityRef.current = effectIntensity;
+
+  const performanceModeRef = useRef<PerformanceProfileMode>(performanceMode);
+  performanceModeRef.current = performanceMode;
 
   const vibrationEnabledRef = useRef<boolean>(vibrationEnabled);
   vibrationEnabledRef.current = vibrationEnabled;
@@ -946,13 +969,13 @@ export function SwampCanvas({
     const fxCtx = fxCanvas.getContext('2d', { alpha: true });
     if (!bgCtx || !fxCtx) return;
 
-    preloadReferenceGhostSprites();
     const renderer = new SwampSceneRenderer();
     const initialRect = container.getBoundingClientRect();
     const initW = Math.max(320, Math.round(initialRect.width || window.innerWidth));
     const initH = Math.max(300, Math.round(initialRect.height || window.innerHeight));
 
     const gameState = createInitialState(initW, initH, initialBestScore, initialDifficulty);
+    preloadReferenceGhostSprites(gameState.level);
     setPermanentMaxLives(gameState, permanentMaxLivesRef.current, { syncCurrentLives: true });
     setDefeatedBosses(
       gameState,
@@ -1962,7 +1985,82 @@ export function SwampCanvas({
     let lastAbilitiesSig = '';
     let lastItemIntroSurge = false;
 
+    const setDatasetIfChanged = (el: HTMLElement, key: string, value: string) => {
+      if (el.dataset[key] !== value) {
+        el.dataset[key] = value;
+      }
+    };
+
+    let lastHudCommitMs = 0;
     const syncHud = (force = false) => {
+      // Zero-allocation primitive pre-check: skip getHudSnapshot() completely on steady 60Hz frames
+      if (!force) {
+        const abState = gameState.abilities;
+        const abilitiesActive =
+          abState.lanternRemaining > 0 ||
+          abState.hourglassRemaining > 0 ||
+          abState.netRemaining > 0 ||
+          abState.netTargetingActive ||
+          abState.shieldRemaining > 0 ||
+          abState.magnetRemaining > 0 ||
+          abState.cooldowns.ability_magic_lantern > 0 ||
+          abState.cooldowns.ability_hourglass > 0 ||
+          abState.cooldowns.ability_magic_net > 0 ||
+          abState.cooldowns.ability_swamp_shield > 0 ||
+          abState.cooldowns.ability_gold_magnet > 0;
+        let hasLiveBoss = false;
+        for (let i = 0; i < gameState.ghosts.length; i++) {
+          if (gameState.ghosts[i].isBoss) {
+            hasLiveBoss = true;
+            break;
+          }
+        }
+        const roundedTime = Math.ceil(Math.max(0, gameState.timeRemaining));
+        const expIdNow = gameState.lastExpGain ? gameState.lastExpGain.id : 0;
+        const steady =
+          gameState.phase === lastPhase &&
+          gameState.difficulty === lastDifficulty &&
+          gameState.level === lastLevel &&
+          gameState.levelCaught === lastLevelCaught &&
+          gameState.levelScore === lastLevelScore &&
+          gameState.levelXp === lastLevelXp &&
+          gameState.score === lastScore &&
+          gameState.bestScore === lastBest &&
+          roundedTime === lastTime &&
+          gameState.caughtCount === lastCaught &&
+          gameState.missedCount === lastMissed &&
+          gameState.lives === lastLives &&
+          gameState.runLivesCollected === lastRunLives &&
+          gameState.lifeGainTick === lastLifeGainTick &&
+          gameState.lifeLossTick === lastLifeLossTick &&
+          gameState.streak === lastStreak &&
+          gameState.maxCombo === lastMaxCombo &&
+          gameState.runXp === lastRunXp &&
+          gameState.runCoins === lastRunCoins &&
+          gameState.coinGainTick === lastCoinGainTick &&
+          expIdNow === lastExpGainId &&
+          (gameState.comboBreakTimer > 0) === lastComboBreak &&
+          (gameState.comboLevelUpTimer > 0) === lastComboLevelUp &&
+          Boolean(gameState.itemIntroSurgeActive) === lastItemIntroSurge &&
+          Boolean(gameState.isAdminTest) === lastAdminTest &&
+          gameState.levelTransitionTimer <= 0 &&
+          lastTransitionLevel === 0 &&
+          gameState.newGhostUnlockTimer <= 0 &&
+          lastUnlockSig === '' &&
+          gameState.levelIntroTimer <= 0 &&
+          lastLevelIntroSig === '' &&
+          gameState.bossDefeatTimer <= 0 &&
+          lastBossDefeatSig === '' &&
+          !hasLiveBoss &&
+          lastBossSig === '' &&
+          !gameState.helperCompanion.enabled &&
+          lastHelperSig === '' &&
+          !abilitiesActive;
+        if (steady) {
+          return;
+        }
+      }
+
       const snap = getHudSnapshot(gameState);
       const transLevel = snap.levelTransition ? snap.levelTransition.level : 0;
       const unlockSig = snap.newGhostUnlock
@@ -2030,6 +2128,27 @@ export function SwampCanvas({
         Boolean(snap.itemIntroSurgeActive) !== lastItemIntroSurge ||
         isAdminTestNow !== lastAdminTest
       ) {
+        const isCriticalChange =
+          force ||
+          snap.phase !== lastPhase ||
+          snap.difficulty !== lastDifficulty ||
+          snap.level !== lastLevel ||
+          snap.lives !== lastLives ||
+          (snap.gameOverReason ?? '') !== lastGameOverReason ||
+          snap.reviveUsedInSession !== lastReviveUsed ||
+          transLevel !== lastTransitionLevel ||
+          unlockSig !== lastUnlockSig ||
+          levelIntroSig !== lastLevelIntroSig ||
+          bossSig !== lastBossSig ||
+          bossDefeatSig !== lastBossDefeatSig ||
+          abilitiesSig !== lastAbilitiesSig ||
+          Boolean(snap.itemIntroSurgeActive) !== lastItemIntroSurge ||
+          isAdminTestNow !== lastAdminTest;
+        const nowCommitMs = performance.now();
+        if (!isCriticalChange && nowCommitMs - lastHudCommitMs < 110) {
+          return;
+        }
+        lastHudCommitMs = nowCommitMs;
         if (snap.bestScore > lastBest && lastBest !== -1 && !isAdminTestNow) {
           onBestScoreChangeRef.current(snap.bestScore);
         }
@@ -2086,66 +2205,103 @@ export function SwampCanvas({
         lastUnlockSig = unlockSig;
         lastBossSig = bossSig;
         lastBossDefeatSig = bossDefeatSig;
-        document.body.dataset.state = snap.phase;
-        document.body.dataset.difficulty = snap.difficulty;
-        document.body.dataset.multiplier = String(snap.difficultyMultiplier);
-        document.body.dataset.level = String(snap.level);
-        document.body.dataset.levelXp = String(snap.levelXp);
-        document.body.dataset.levelRequiredXp = String(snap.levelRequiredXp);
-        document.body.dataset.levelXpPercent = String(snap.levelXpPercent);
-        document.body.dataset.score = String(snap.score);
-        document.body.dataset.levelScore = String(snap.levelScore);
-        document.body.dataset.target = String(snap.levelRequiredXp);
-        document.body.dataset.required = String(snap.levelRequiredXp);
-        document.body.dataset.remaining = String(snap.levelXpRemaining);
-        document.body.dataset.caught = String(snap.caughtCount);
-        document.body.dataset.missed = String(snap.missedCount);
-        document.body.dataset.maxEscaped = String(snap.maxEscapedGhosts);
-        document.body.dataset.lives = String(snap.lives);
-        document.body.dataset.runLives = String(snap.runLivesCollected);
-        document.body.dataset.combo = String(snap.streak);
-        document.body.dataset.comboMult = String(snap.comboMultiplier);
-        document.body.dataset.runXp = String(snap.runXp);
-        document.body.dataset.runCoins = String(snap.runCoins);
-        document.body.dataset.bossActive = snap.boss ? '1' : '0';
-        document.body.dataset.adminTest = isAdminTestNow ? '1' : '0';
-        document.body.dataset.bossHp = snap.boss ? String(snap.boss.hp) : '0';
-        document.body.dataset.bossMaxHp = snap.boss ? String(snap.boss.maxHp) : '0';
-        document.body.dataset.bossTier = snap.boss ? String(snap.boss.tier) : '0';
-        container.dataset.difficulty = snap.difficulty;
-        container.dataset.multiplier = String(snap.difficultyMultiplier);
-        container.dataset.level = String(snap.level);
-        container.dataset.levelXp = String(snap.levelXp);
-        container.dataset.levelRequiredXp = String(snap.levelRequiredXp);
-        container.dataset.score = String(snap.score);
-        container.dataset.levelScore = String(snap.levelScore);
-        container.dataset.target = String(snap.levelRequiredXp);
-        container.dataset.required = String(snap.levelRequiredXp);
-        container.dataset.remaining = String(snap.levelXpRemaining);
-        container.dataset.caught = String(snap.caughtCount);
-        container.dataset.missed = String(snap.missedCount);
-        container.dataset.maxEscaped = String(snap.maxEscapedGhosts);
-        container.dataset.runLives = String(snap.runLivesCollected);
-        container.dataset.combo = String(snap.streak);
-        container.dataset.comboMult = String(snap.comboMultiplier);
-        container.dataset.runXp = String(snap.runXp);
-        container.dataset.runCoins = String(snap.runCoins);
-        container.dataset.time = String(snap.timeRemaining);
-        container.dataset.bossActive = snap.boss ? '1' : '0';
-        container.dataset.bossHp = snap.boss ? String(snap.boss.hp) : '0';
-        container.dataset.bossMaxHp = snap.boss ? String(snap.boss.maxHp) : '0';
+
+        const body = document.body;
+        const multStr = String(snap.difficultyMultiplier);
+        const levelStr = String(snap.level);
+        const levelXpStr = String(snap.levelXp);
+        const levelReqXpStr = String(snap.levelRequiredXp);
+        const scoreStr = String(snap.score);
+        const levelScoreStr = String(snap.levelScore);
+        const remainingStr = String(snap.levelXpRemaining);
+        const caughtStr = String(snap.caughtCount);
+        const missedStr = String(snap.missedCount);
+        const maxEscStr = String(snap.maxEscapedGhosts);
+        const runLivesStr = String(snap.runLivesCollected);
+        const streakStr = String(snap.streak);
+        const comboMultStr = String(snap.comboMultiplier);
+        const runXpStr = String(snap.runXp);
+        const runCoinsStr = String(snap.runCoins);
+        const bossActiveStr = snap.boss ? '1' : '0';
+        const bossHpStr = snap.boss ? String(snap.boss.hp) : '0';
+        const bossMaxHpStr = snap.boss ? String(snap.boss.maxHp) : '0';
+
+        setDatasetIfChanged(body, 'state', snap.phase);
+        setDatasetIfChanged(body, 'difficulty', snap.difficulty);
+        setDatasetIfChanged(body, 'multiplier', multStr);
+        setDatasetIfChanged(body, 'level', levelStr);
+        setDatasetIfChanged(body, 'levelXp', levelXpStr);
+        setDatasetIfChanged(body, 'levelRequiredXp', levelReqXpStr);
+        setDatasetIfChanged(body, 'levelXpPercent', String(snap.levelXpPercent));
+        setDatasetIfChanged(body, 'score', scoreStr);
+        setDatasetIfChanged(body, 'levelScore', levelScoreStr);
+        setDatasetIfChanged(body, 'target', levelReqXpStr);
+        setDatasetIfChanged(body, 'required', levelReqXpStr);
+        setDatasetIfChanged(body, 'remaining', remainingStr);
+        setDatasetIfChanged(body, 'caught', caughtStr);
+        setDatasetIfChanged(body, 'missed', missedStr);
+        setDatasetIfChanged(body, 'maxEscaped', maxEscStr);
+        setDatasetIfChanged(body, 'lives', String(snap.lives));
+        setDatasetIfChanged(body, 'runLives', runLivesStr);
+        setDatasetIfChanged(body, 'combo', streakStr);
+        setDatasetIfChanged(body, 'comboMult', comboMultStr);
+        setDatasetIfChanged(body, 'runXp', runXpStr);
+        setDatasetIfChanged(body, 'runCoins', runCoinsStr);
+        setDatasetIfChanged(body, 'bossActive', bossActiveStr);
+        setDatasetIfChanged(body, 'adminTest', isAdminTestNow ? '1' : '0');
+        setDatasetIfChanged(body, 'bossHp', bossHpStr);
+        setDatasetIfChanged(body, 'bossMaxHp', bossMaxHpStr);
+        setDatasetIfChanged(body, 'bossTier', snap.boss ? String(snap.boss.tier) : '0');
+
+        setDatasetIfChanged(container, 'difficulty', snap.difficulty);
+        setDatasetIfChanged(container, 'multiplier', multStr);
+        setDatasetIfChanged(container, 'level', levelStr);
+        setDatasetIfChanged(container, 'levelXp', levelXpStr);
+        setDatasetIfChanged(container, 'levelRequiredXp', levelReqXpStr);
+        setDatasetIfChanged(container, 'score', scoreStr);
+        setDatasetIfChanged(container, 'levelScore', levelScoreStr);
+        setDatasetIfChanged(container, 'target', levelReqXpStr);
+        setDatasetIfChanged(container, 'required', levelReqXpStr);
+        setDatasetIfChanged(container, 'remaining', remainingStr);
+        setDatasetIfChanged(container, 'caught', caughtStr);
+        setDatasetIfChanged(container, 'missed', missedStr);
+        setDatasetIfChanged(container, 'maxEscaped', maxEscStr);
+        setDatasetIfChanged(container, 'runLives', runLivesStr);
+        setDatasetIfChanged(container, 'combo', streakStr);
+        setDatasetIfChanged(container, 'comboMult', comboMultStr);
+        setDatasetIfChanged(container, 'runXp', runXpStr);
+        setDatasetIfChanged(container, 'runCoins', runCoinsStr);
+        setDatasetIfChanged(container, 'time', String(snap.timeRemaining));
+        setDatasetIfChanged(container, 'bossActive', bossActiveStr);
+        setDatasetIfChanged(container, 'bossHp', bossHpStr);
+        setDatasetIfChanged(container, 'bossMaxHp', bossMaxHpStr);
         onHudChangeRef.current(snap);
       }
     };
     syncHudRef.current = () => syncHud(true);
     syncHud(true);
 
-    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const initialAutoProfile: PerformanceProfileId = analyzeDeviceHardware(
+      collectDeviceHardwareProbe()
+    );
+    const perfMonitor = new DynamicPerformanceMonitor({
+      initialProfile: initialAutoProfile,
+    });
+    let activeAutoProfile: PerformanceProfileId = initialAutoProfile;
+    let activePerfProfileId: PerformanceProfileId = resolveEffectivePerformanceProfile(
+      performanceModeRef.current,
+      activeAutoProfile
+    );
+    let activePerfSpec = getPerformanceProfileSpec(activePerfProfileId);
+    let lastObservedPerfMode: PerformanceProfileMode = performanceModeRef.current;
+    document.documentElement.dataset.perfProfile = activePerfProfileId;
+
+    let dpr = resolveCanvasDprForProfile(window.devicePixelRatio || 1, activePerfSpec);
     const applyResize = () => {
       const rect = container.getBoundingClientRect();
       const w = Math.max(320, Math.round(rect.width || window.innerWidth));
       const h = Math.max(300, Math.round(rect.height || window.innerHeight));
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      dpr = resolveCanvasDprForProfile(window.devicePixelRatio || 1, activePerfSpec);
 
       for (const c of [bgCanvas, fxCanvas]) {
         c.width = Math.round(w * dpr);
@@ -2157,7 +2313,7 @@ export function SwampCanvas({
       // Paint immediately after canvas clear so resize / mount never flashes a black frame
       const nowSec = performance.now() / 1000;
       bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      renderer.renderBackground(bgCtx, gameState, nowSec, 0, 0);
+      renderer.renderBackground(bgCtx, gameState, nowSec, 0, 0, activePerfSpec);
       fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       renderer.renderForegroundVfx(
         fxCtx,
@@ -2165,7 +2321,8 @@ export function SwampCanvas({
         nowSec,
         0,
         0,
-        VISUAL_EFFECT_INTENSITY_META[effectIntensityRef.current].alphaMultiplier
+        VISUAL_EFFECT_INTENSITY_META[effectIntensityRef.current].alphaMultiplier,
+        activePerfSpec
       );
     };
     applyResize();
@@ -2412,7 +2569,9 @@ export function SwampCanvas({
         }
       }
 
-      syncHud(false);
+      if (result.leveledUpTo || result.bossDefeated || result.collectedDrop?.kind === 'life') {
+        syncHud(false);
+      }
     };
 
     const handlePointerMove = (e: PointerEvent) => {
@@ -2448,24 +2607,58 @@ export function SwampCanvas({
     let lastTrackedLevel = gameState.level;
     let lastPausedRenderKey = '';
     let lastTimestamp = performance.now();
+    let lastRenderTimestamp = -Infinity;
+    let fxCanvasHasContent = true;
+    const fixedAccumulator = new FixedTimestepAccumulator();
+
+    const syncPerformanceProfile = (nowMs: number, frameDurationMs: number) => {
+      const mode = performanceModeRef.current;
+      if (mode !== lastObservedPerfMode) {
+        lastObservedPerfMode = mode;
+        if (mode === 'auto') {
+          perfMonitor.reset(activeAutoProfile, nowMs);
+        }
+      }
+      if (mode === 'auto' && gameState.phase === 'playing') {
+        const adapted = perfMonitor.recordFrame(frameDurationMs, nowMs);
+        if (adapted) {
+          activeAutoProfile = adapted;
+        }
+      }
+      const nextProfileId = resolveEffectivePerformanceProfile(mode, activeAutoProfile);
+      if (nextProfileId !== activePerfProfileId) {
+        activePerfProfileId = nextProfileId;
+        activePerfSpec = getPerformanceProfileSpec(nextProfileId);
+        document.documentElement.dataset.perfProfile = nextProfileId;
+        const nextDpr = resolveCanvasDprForProfile(window.devicePixelRatio || 1, activePerfSpec);
+        if (Math.abs(nextDpr - dpr) > 0.01) {
+          applyResize();
+        }
+      }
+    };
 
     const frame = (now: number) => {
       if (unmounted) return;
-      const rawDt = (now - lastTimestamp) / 1000;
+      const frameDurationMs = now - lastTimestamp;
+      const rawDt = frameDurationMs / 1000;
       lastTimestamp = now;
       const nowSec = now / 1000;
+      syncPerformanceProfile(now, frameDurationMs);
 
       if (gameState.runCounter !== lastTrackedRunCounter) {
         lastTrackedRunCounter = gameState.runCounter;
         reportedEmergedGhostKeys.clear();
         reportedCaughtGhostKeys.clear();
         ghostTapSoundTracker.clear();
+        fixedAccumulator.reset();
         lastTriggeredItemIntroKeyRef.current = '';
+        preloadReferenceGhostSprites(gameState.level);
       }
 
       if (gameState.level !== lastTrackedLevel) {
         lastTrackedLevel = gameState.level;
         lastTriggeredItemIntroKeyRef.current = '';
+        preloadReferenceGhostSprites(gameState.level);
       }
 
       // Full-screen opaque Hero Title Screen covers the canvas completely in title phase;
@@ -2473,6 +2666,7 @@ export function SwampCanvas({
       if (gameState.phase === 'title') {
         lastPausedRenderKey = '';
         lastTriggeredItemIntroKeyRef.current = '';
+        fixedAccumulator.reset();
         syncHud(false);
         idleTimerId = window.setTimeout(() => {
           if (unmounted) return;
@@ -2484,6 +2678,7 @@ export function SwampCanvas({
       // While paused (e.g. item intro modal or pause sheet), paint one crisp frozen frame
       // and idle-poll instead of re-rendering the entire 2D scene at 60fps.
       if (gameState.phase === 'paused') {
+        fixedAccumulator.reset();
         const spriteSummary = getReferenceGhostSpriteLoadSummary();
         let loadedSpritesCount = 0;
         for (const key in spriteSummary) {
@@ -2491,11 +2686,11 @@ export function SwampCanvas({
             loadedSpritesCount += 1;
           }
         }
-        const pausedRenderKey = `${gameState.level}:${gameState.width}x${gameState.height}:${gameState.ghosts.length}:${gameState.itemIntroSurgeActive ? 1 : 0}:${loadedSpritesCount}:${gameState.levelPlayElapsedSec.toFixed(2)}`;
+        const pausedRenderKey = `${gameState.level}:${gameState.width}x${gameState.height}:${gameState.ghosts.length}:${gameState.itemIntroSurgeActive ? 1 : 0}:${loadedSpritesCount}:${gameState.levelPlayElapsedSec.toFixed(2)}:${activePerfProfileId}`;
         if (pausedRenderKey !== lastPausedRenderKey) {
           lastPausedRenderKey = pausedRenderKey;
           bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          renderer.renderBackground(bgCtx, gameState, nowSec, 0, 0);
+          renderer.renderBackground(bgCtx, gameState, nowSec, 0, 0, activePerfSpec);
           fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
           renderer.renderForegroundVfx(
             fxCtx,
@@ -2503,8 +2698,10 @@ export function SwampCanvas({
             nowSec,
             0,
             0,
-            VISUAL_EFFECT_INTENSITY_META[effectIntensityRef.current].alphaMultiplier
+            VISUAL_EFFECT_INTENSITY_META[effectIntensityRef.current].alphaMultiplier,
+            activePerfSpec
           );
+          fxCanvasHasContent = true;
         }
         syncHud(false);
         idleTimerId = window.setTimeout(() => {
@@ -2515,7 +2712,12 @@ export function SwampCanvas({
       }
 
       lastPausedRenderKey = '';
-      const stepEvents = stepGame(gameState, rawDt);
+      const stepEvents = createEmptyStepEvents();
+      fixedAccumulator.advance(rawDt, (fixedDt) => {
+        const sub = stepGame(gameState, fixedDt);
+        mergeGameStepEvents(stepEvents, sub);
+        return sub.endedRound || gameState.phase !== 'playing';
+      });
 
       if (gameState.phase === 'playing') {
         if (gameState.levelPlayElapsedSec < 0.25) {
@@ -2548,7 +2750,6 @@ export function SwampCanvas({
             if (!gameState.itemIntroSurgeActive) {
               startItemIntroSurge(gameState, Math.random);
             }
-            pauseGame(gameState);
             document.body.dataset.state = gameState.phase;
             syncHud(true);
             onItemIntroReadyRef.current?.(gameState.level);
@@ -2720,18 +2921,29 @@ export function SwampCanvas({
         shakeY = Math.cos(nowSec * 67) * shakeMag;
       }
 
-      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      renderer.renderBackground(bgCtx, gameState, nowSec, shakeX, shakeY);
+      if (shouldRenderFrameForProfile(now - lastRenderTimestamp, activePerfSpec)) {
+        lastRenderTimestamp = now;
+        bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        renderer.renderBackground(bgCtx, gameState, nowSec, shakeX, shakeY, activePerfSpec);
 
-      fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      renderer.renderForegroundVfx(
-        fxCtx,
-        gameState,
-        nowSec,
-        shakeX,
-        shakeY,
-        VISUAL_EFFECT_INTENSITY_META[effectIntensityRef.current].alphaMultiplier
-      );
+        if (hasActiveForegroundVfx(gameState)) {
+          fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          renderer.renderForegroundVfx(
+            fxCtx,
+            gameState,
+            nowSec,
+            shakeX,
+            shakeY,
+            VISUAL_EFFECT_INTENSITY_META[effectIntensityRef.current].alphaMultiplier,
+            activePerfSpec
+          );
+          fxCanvasHasContent = true;
+        } else if (fxCanvasHasContent) {
+          fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          fxCtx.clearRect(0, 0, gameState.width, gameState.height);
+          fxCanvasHasContent = false;
+        }
+      }
 
       rafId = window.requestAnimationFrame(frame);
     };
@@ -2795,4 +3007,4 @@ export function SwampCanvas({
       />
     </div>
   );
-}
+});

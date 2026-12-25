@@ -11,11 +11,23 @@ import type { ProfileAvatarOption } from '../game/profileAvatar';
 import type { PlayerProfileData } from '../services/leaderboardService';
 import { ProfileAvatarRenderer } from './ProfileAvatarRenderer';
 import { ShopGoldCoinIcon, SwampCrystalIcon } from './ShopItemArt';
+import { SwampButton } from './SwampButton';
+import {
+  resolveTitleDecorativeGhostTier,
+  TITLE_HERO_EASY_SRC,
+  TITLE_HERO_FOREGROUND_CUTOUT_SRC,
+  TITLE_HERO_NORMAL_SRC,
+  TITLE_HERO_STATIC_CLEAN_SRC,
+} from '../game/titleDecorativeGhosts';
+import { TitleDecorativeGhosts } from './TitleDecorativeGhosts';
 
 /** Exact 1:1 Home Screen artwork base & full-width responsive slices */
 export const TITLE_SCREEN_HERO_ART_SRC = '/assets/home_new_branded_base.jpg';
 export const TITLE_SCREEN_BRANDED_BASE_SRC = '/assets/home_new_branded_base.jpg';
 export const TITLE_SCREEN_HERO_CLOSEUP_SRC = '/assets/home_hero_closeup_tall.jpg';
+export const TITLE_SCREEN_HERO_STATIC_CLEAN_SRC = TITLE_HERO_STATIC_CLEAN_SRC;
+export const TITLE_SCREEN_HERO_EASY_SRC = TITLE_HERO_EASY_SRC;
+export const TITLE_SCREEN_HERO_NORMAL_SRC = TITLE_HERO_NORMAL_SRC;
 export const TITLE_SCREEN_AMBIENT_BG_SRC = '/assets/home_new_ambient_bg.jpg';
 export const TITLE_SCREEN_EXACT_LOGO_SRC = '/assets/swamp_ghost_logo_exact.png';
 export const TITLE_SCREEN_SEAMLESS_WIDE_SRC = '/assets/home_new_branded_wide.jpg';
@@ -47,6 +59,8 @@ export interface TitleHomeScreenProps {
   dealsBadgeCount?: number;
   shopBadgeCount?: number;
   dailyLoginAvailable: boolean;
+  animationsActive?: boolean;
+  lowPerformanceMode?: boolean;
   onSelectDifficulty: (diff: DifficultyId) => void;
   onStart: () => void;
   onOpenAvatarCollection: () => void;
@@ -100,7 +114,7 @@ function formatCoins(value: number): string {
   return Math.max(0, Math.floor(value)).toLocaleString('tr-TR');
 }
 
-export function TitleHomeScreen({
+function TitleHomeScreenInner({
   profile,
   crystalBalance = 0,
   playerLevel,
@@ -117,6 +131,8 @@ export function TitleHomeScreen({
   dealsBadgeCount = 0,
   shopBadgeCount = 0,
   dailyLoginAvailable,
+  animationsActive = true,
+  lowPerformanceMode = false,
   onSelectDifficulty,
   onStart,
   onOpenAvatarCollection,
@@ -138,7 +154,8 @@ export function TitleHomeScreen({
     activeTitleDifficulty ?? selectedDifficulty
   );
   const selectedDiffProfile = DIFFICULTY_PROFILES[effectiveDiff];
-  const safePlayerLevel = Math.max(1, Math.floor(playerLevel));
+  const decorativeGhostTier = resolveTitleDecorativeGhostTier(effectiveDiff);
+  const safePlayerLevel = Math.max(0, Math.floor(playerLevel));
 
   return (
     <div
@@ -177,15 +194,16 @@ export function TitleHomeScreen({
         data-testid="title-exact-stage"
         className="swamp-home-stage relative z-10 flex min-h-0 w-full flex-1 flex-col justify-between overflow-hidden"
       >
-        {/* Continuous Full-Width Branded Swamp Forest Canvas anchored cleanly below the top bar
-            so the original white serif SWAMP GHOST title is 100% visible with zero top clipping */}
+        {/* Static Clean Swamp Forest + Swamp Mage + SWAMP GHOST Title Backdrop (100% static, zero GIF/video) */}
         <div
           aria-hidden="true"
           data-testid="title-hero-art-canvas"
+          data-ghost-tier={decorativeGhostTier.difficulty}
+          data-ghost-count={decorativeGhostTier.visibleCount}
           className="swamp-home-art-canvas pointer-events-none absolute left-1/2 z-0 -translate-x-1/2 overflow-hidden"
         >
           <img
-            src={TITLE_SCREEN_HERO_CLOSEUP_SRC}
+            src={TITLE_SCREEN_HERO_STATIC_CLEAN_SRC}
             alt="SWAMP GHOST Ana Ekran"
             data-testid="title-exact-backdrop-img"
             draggable={false}
@@ -198,6 +216,37 @@ export function TitleHomeScreen({
             style={{
               background:
                 'linear-gradient(to bottom, rgba(10, 14, 24, 0) 0%, rgba(11, 8, 24, 0.56) 55%, rgba(12, 7, 22, 0.88) 100%)',
+            }}
+          />
+        </div>
+
+        {/* Unmasked, Unclipped Individual Animated Decorative Ghosts Layer (Kolay: 10, Normal: 15, Usta: 20) — strictly BEHIND Hero Cutout */}
+        <TitleDecorativeGhosts
+          difficulty={effectiveDiff}
+          animationsActive={animationsActive}
+          lowPerformanceMode={lowPerformanceMode}
+        />
+
+        {/* 1:1 Aligned Swamp Mage + Glowing Crystal Staff Foreground Cutout (z-[12] strictly ABOVE decorative ghosts z-[5] and BELOW UI z-20/z-30) */}
+        <div
+          aria-hidden="true"
+          data-testid="title-hero-foreground-layer"
+          className="swamp-home-art-canvas pointer-events-none absolute left-1/2 z-[12] -translate-x-1/2 overflow-hidden"
+        >
+          <img
+            src={TITLE_HERO_FOREGROUND_CUTOUT_SRC}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            decoding="async"
+            className="pointer-events-none h-full w-full object-cover object-[50%_0%] select-none"
+          />
+          {/* Subtle matching lower fade so the Mage's boots blend seamlessly into the lower panel vignette */}
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[34%]"
+            style={{
+              background:
+                'linear-gradient(to bottom, rgba(10, 14, 24, 0) 0%, rgba(11, 8, 24, 0.42) 58%, rgba(12, 7, 22, 0.84) 100%)',
             }}
           />
         </div>
@@ -642,8 +691,8 @@ export function TitleHomeScreen({
           </div>
 
           {/* Clearly Separated Prominent START CTA Button Underneath the Difficulty Panel */}
-          <button
-            type="button"
+          <SwampButton
+            variant="large"
             data-start="true"
             data-testid="start-game-btn"
             data-press-action={activeTitleDifficulty ? 'navigate' : 'instant'}
@@ -653,22 +702,18 @@ export function TitleHomeScreen({
                 ? `Başlat (${selectedDiffProfile.label})`
                 : 'Zorluk seçin ve başlatın'
             }
-            className="group relative mx-auto flex h-[40px] sm:h-[44px] w-[82%] items-center justify-center gap-2 rounded-full border-2 border-[#FACC15] bg-gradient-to-b from-[#7E3AF2] via-[#5B21B6] to-[#3B0F7A] px-4 shadow-[0_5px_16px_rgba(0,0,0,0.72),0_0_16px_rgba(250,204,21,0.34),inset_0_2px_0_rgba(254,240,138,0.55),inset_0_-3px_5px_rgba(20,5,44,0.78)] transition-transform active:translate-y-[1px] hover:brightness-110 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FEF08A]"
+            className="mx-auto !h-[48px] sm:!h-[54px] w-[84%] max-w-[290px]"
+            textClassName="!text-[14.5px] sm:!text-[16.5px] tracking-[0.05em]"
           >
-            <span
-              aria-hidden="true"
-              className="flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-full border border-[#FEF08A]/90 bg-gradient-to-b from-[#FDE047] via-[#F59E0B] to-[#B45309] shadow-[0_2px_5px_rgba(0,0,0,0.55)]"
-            >
-              <svg viewBox="0 0 16 16" className="h-3 w-3 translate-x-[0.5px] fill-[#2A1044]">
-                <path d="M4 2.5L13.2 8L4 13.5V2.5Z" />
-              </svg>
-            </span>
-            <span className="font-display whitespace-nowrap text-[14.5px] sm:text-[16px] font-black uppercase tracking-[0.05em] text-[#FFF7D6] drop-shadow-[0_2px_4px_rgba(16,5,32,0.96)]">
+            <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0 fill-[#FEF08A] drop-shadow-[0_1.5px_2px_rgba(32,10,48,0.95)]" aria-hidden="true">
+              <path d="M4 2.5L13.2 8L4 13.5V2.5Z" />
+            </svg>
+            <span>
               {activeTitleDifficulty
                 ? `BAŞLAT (${selectedDiffProfile.label.toUpperCase()})`
                 : 'ZORLUK SEÇİN'}
             </span>
-          </button>
+          </SwampButton>
         </section>
 
         {/* =============================================================== */}
@@ -868,3 +913,6 @@ export function TitleHomeScreen({
     </div>
   );
 }
+
+export const TitleHomeScreen = React.memo(TitleHomeScreenInner);
+

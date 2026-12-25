@@ -32,8 +32,8 @@ function makeDeterministicRng(seedStart = 0.27): () => number {
   };
 }
 
-test('Req 1 & 3: Start flow launches directly after 2nd intro video, never bounces to Main Menu, and never repeats OYUNA BAŞLA? between levels', () => {
-  // First-time BAŞLA on Main Menu -> plays 2nd intro video
+test('Req 1 & 3: Start flow triggers 2nd intro video only on BAŞLAT, opens World Map afterward, and never repeats OYUNA BAŞLA? between levels', () => {
+  // First-time BAŞLAT on Main Menu -> plays 2nd intro video
   const firstStart = resolveMainMenuStartAction({
     difficulty: 'normal',
     nextPlayableLevel: 1,
@@ -44,15 +44,23 @@ test('Req 1 & 3: Start flow launches directly after 2nd intro video, never bounc
     difficulty: 'normal',
   });
 
-  // When 2nd intro video finishes -> enters playable level directly (NO Main Menu bounce, NO extra StartConfirmModal)
+  // When 2nd intro video finishes on Level 1 -> opens World Map directly (NO Main Menu bounce)
   const postVideo = resolvePostDifficultyIntroAction({
     difficulty: 'normal',
     nextPlayableLevel: 1,
   });
-  assert.equal(postVideo.action, 'launch_level_direct');
+  assert.equal(postVideo.action, 'open_world_map');
   assert.equal(postVideo.level, 1);
-  assert.equal(postVideo.showStartConfirm, false);
   assert.equal(postVideo.returnToMainMenu, false);
+
+  // When 2nd intro video finishes on higher level (>1) -> opens World Map directly (NO Main Menu bounce)
+  const postVideoLv3 = resolvePostDifficultyIntroAction({
+    difficulty: 'normal',
+    nextPlayableLevel: 3,
+  });
+  assert.equal(postVideoLv3.action, 'open_world_map');
+  assert.equal(postVideoLv3.level, 3);
+  assert.equal(postVideoLv3.returnToMainMenu, false);
 
   // Deferred launch token preserves level, difficulty, and mode cleanly across SwampCanvas remount
   const token = createPendingArenaLaunch('normal', 3, 'direct_play', 1);
@@ -63,14 +71,14 @@ test('Req 1 & 3: Start flow launches directly after 2nd intro video, never bounc
     nonce: 1,
   });
 
-  // Subsequent Main Menu BAŞLA (no 2nd video) -> opens single OYUNA BAŞLA? confirmation
+  // Subsequent Main Menu BAŞLAT (no 2nd video) -> opens World Map directly without replaying Video 2
   const repeatMainMenuStart = resolveMainMenuStartAction({
     difficulty: 'normal',
     nextPlayableLevel: 4,
     shouldPlayIntroVideo: false,
   });
   assert.deepEqual(repeatMainMenuStart, {
-    action: 'open_start_confirm',
+    action: 'open_world_map',
     difficulty: 'normal',
     level: 4,
   });

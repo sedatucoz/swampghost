@@ -12,8 +12,8 @@ import {
   Swords,
   Trophy,
   Wand2,
-  X,
 } from 'lucide-react';
+import { SwampButton, SwampIconButton } from './SwampButton';
 import {
   ABILITY_DEFINITIONS,
   ABILITY_IDS,
@@ -200,30 +200,29 @@ export function SmartTutorialGuideModal({
         </div>
       }
       topRightControls={
-        <button
-          type="button"
+        <SwampIconButton
+          variant="close"
+          sizePx={38}
           data-testid="tutorial-guide-close-btn"
           onClick={onClose}
           aria-label="Rehberi kapat"
-          className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#e5b55c] bg-gradient-to-b from-[#6329a3] to-[#3a1667] text-[#fff6d6] shadow-[0_4px_10px_rgba(0,0,0,0.55)] cursor-pointer"
-        >
-          <X className="h-4.5 w-4.5" aria-hidden="true" />
-        </button>
+        />
       }
       bottomFooter={
         <div className="flex w-full flex-wrap items-center justify-between gap-2 pt-0.5">
-          <button
-            type="button"
+          <SwampButton
+            variant="mini"
             data-testid="tutorial-reset-tips-btn"
             onClick={() => {
               onResetFirstEncounterTips();
               setResetNotice(true);
             }}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#c8964c]/75 bg-gradient-to-b from-[#3d2164] to-[#251340] px-3 py-1.5 text-[11.5px] font-extrabold text-[#f5ebff] cursor-pointer"
+            className="!h-[38px] !min-w-0"
+            textClassName="!px-3 !text-[10.5px] !normal-case"
           >
-            <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#FEF08A]" aria-hidden="true" />
             <span>Oyun İçi İpuçlarını Yeniden Göster</span>
-          </button>
+          </SwampButton>
 
           {resetNotice ? (
             <span
@@ -234,13 +233,14 @@ export function SmartTutorialGuideModal({
               İpuçları sıfırlandı!
             </span>
           ) : (
-            <button
-              type="button"
+            <SwampButton
+              variant="confirm"
               onClick={onClose}
-              className="min-h-[38px] rounded-xl border-2 border-[#fff1bf]/80 bg-gradient-to-b from-[#f0ca6d] to-[#c28f31] px-4 py-1.5 text-xs font-black text-[#1d1105] cursor-pointer"
+              className="!h-[38px] !min-w-[106px]"
+              textClassName="!text-[12px]"
             >
               Tamam
-            </button>
+            </SwampButton>
           )}
         </div>
       }

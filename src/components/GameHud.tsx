@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
   Clock,
   Coins,
   Crown,
@@ -10,7 +11,6 @@ import {
   Home,
   Map as MapIcon,
   Play,
-  Power,
   RotateCcw,
   Settings,
   ShieldCheck,
@@ -39,11 +39,16 @@ import {
   getComboEdgeGlowTier,
 } from '../game/comboMilestones';
 import {
+  COMBO_HUD_MASCOT_SPRITE_SRC,
+  getComboVisualTierSpec,
+} from '../game/comboVisualTiers';
+import {
   DIFFICULTY_PROFILES,
   type DifficultyId,
 } from '../game/difficulty';
 import { formatComboMultiplier, getComboVisualTier } from '../game/engine';
 import {
+  formatHelperLiveCounter,
   getHelperSpritePath,
   HELPER_DISPLAY_NAMES,
   HELPER_SHORT_NAMES,
@@ -61,6 +66,7 @@ import type {
 import type { ProfileAvatarOption } from '../game/profileAvatar';
 import { PhoenixGhostArt } from './PhoenixGhostArt';
 import { ShopItemArt } from './ShopItemArt';
+import { SwampButton, SwampIconButton } from './SwampButton';
 import { SwampGhostSprite } from './SwampGhostSprite';
 import { SwampNoticeCard } from './SwampNoticeCard';
 import { SwampOrnateCard, SwampOrnateModalShell } from './SwampOrnateModalShell';
@@ -86,6 +92,7 @@ interface GameHudProps {
   hud: HudSnapshot;
   muted: boolean;
   effectsEnabled?: boolean;
+  lowPerformanceMode?: boolean;
   showHelperCompanion?: boolean;
   activeSmartTutorial?: SmartTutorialEntry | null;
   selectedDifficulty: DifficultyId;
@@ -119,6 +126,7 @@ interface GameHudProps {
   levelGiftModalOpen?: boolean;
   ghostIntroNoticeOpen?: boolean;
   startConfirmOpen?: boolean;
+  worldMapOpen?: boolean;
   canAccessAdmin?: boolean;
   abilityCharges?: AbilityChargesMap;
   abilityNotice?: string | null;
@@ -167,10 +175,11 @@ function formatScore(value: number): string {
   return Math.max(0, Math.floor(value)).toLocaleString('tr-TR');
 }
 
-export function GameHud({
+function GameHudInner({
   hud,
   muted,
   effectsEnabled = true,
+  lowPerformanceMode = false,
   showHelperCompanion = true,
   selectedDifficulty,
   titleSelectedDifficulty,
@@ -203,6 +212,7 @@ export function GameHud({
   levelGiftModalOpen = false,
   ghostIntroNoticeOpen = false,
   startConfirmOpen = false,
+  worldMapOpen = false,
   canAccessAdmin = false,
   abilityCharges,
   abilityNotice = null,
@@ -241,7 +251,6 @@ export function GameHud({
   ownedHelperIds = [],
   helperLevels,
   dragonEvolutionLevel = 1,
-  onToggleHelperEnabled,
   onSelectActiveHelper,
 }: GameHudProps) {
   const [helperMenuOpen, setHelperMenuOpen] = useState(false);
@@ -408,6 +417,10 @@ export function GameHud({
     hud.phase === 'playing' &&
     hud.missedCount >= Math.max(1, Math.ceil(hud.maxEscapedGhosts * 0.75));
   const comboTier = getComboVisualTier(hud.streak);
+  const comboVisualSpec =
+    hud.phase === 'playing' && hud.streak >= 2
+      ? getComboVisualTierSpec(hud.streak)
+      : getComboVisualTierSpec(0);
   const activeDiffProfile = DIFFICULTY_PROFILES[hud.difficulty];
   const activeTitleDifficulty =
     titleSelectedDifficulty === undefined ? selectedDifficulty : titleSelectedDifficulty;
@@ -693,7 +706,6 @@ export function GameHud({
 
               {/* TOP CENTER: Mossy Twig Nest with 3..5 Hearts & Tiny Purple Mushrooms */}
               <div
-                key={`hud-life-${hud.lifeGainTick}-${hud.lifeLossTick ?? 0}`}
                 data-testid="hud-lives"
                 data-lives-count={currentRunLives}
                 data-max-lives={maxLifeCapacity}
@@ -749,12 +761,9 @@ export function GameHud({
               {/* TOP RIGHT: Gold Pouch + Balance + Green (+), Circular Purple Pause & Sound */}
               <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 pointer-events-auto">
                 <div
-                  key={`hud-coin-${hud.coinGainTick}`}
                   data-testid="hud-coins"
                   title="Toplam Altın"
-                  className={`${
-                    hud.coinGainTick > 0 ? 'swamp-coin-pop' : ''
-                  } swamp-ref-gold-pill relative h-[32px] sm:h-[36px] pl-1 pr-1 rounded-full flex items-center gap-1 shrink-0`}
+                  className="swamp-ref-gold-pill relative h-[32px] sm:h-[36px] pl-1 pr-1 rounded-full flex items-center gap-1 shrink-0"
                 >
                   <HudGoldPouchIcon className="w-6 h-6 sm:w-7 sm:h-7 -ml-1.5 -my-1" />
                   <span className="font-mono-num text-[12px] sm:text-[14px] font-black text-[#FFE9A3] leading-none tabular-nums drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.9)]">
@@ -826,14 +835,19 @@ export function GameHud({
 
             {/* ROW 2: Left (Cute Ghost + Escaped Counter Pill) & Right (Ornate Glowing Turquoise Progress Bar + Next Level) */}
             <div className="w-full flex items-center gap-1.5 sm:gap-2 pointer-events-none">
-              {/* SECOND ROW LEFT: Cute Swamp Ghost + Escaped Ghost Counter */}
+              {/* SECOND ROW LEFT: Original Küçük Hayalet Mascot + Escaped Ghost Counter */}
               <div
                 data-testid="hud-missed"
                 className="relative flex items-center shrink-0 pl-4 sm:pl-5"
               >
-                <HudCuteSwampGhost
-                  variant="full"
-                  className="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-8 h-9 sm:w-9 sm:h-10"
+                <img
+                  src={COMBO_HUD_MASCOT_SPRITE_SRC}
+                  alt=""
+                  aria-hidden="true"
+                  data-testid="hud-missed-small-ghost"
+                  draggable={false}
+                  decoding="async"
+                  className="pointer-events-none absolute -left-0.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-9 sm:h-9 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)] select-none"
                 />
                 <div className="swamp-ref-escaped-pill relative rounded-lg pl-4 pr-2 sm:pl-4.5 sm:pr-2.5 py-1 flex flex-col justify-center gap-0.5 min-w-[78px] sm:min-w-[92px]">
                   <span
@@ -1109,41 +1123,136 @@ export function GameHud({
                   </div>
                 )}
 
-                {/* Unified Animated Wrapper: Peeking Ghost & Combo Card Share Identical Motion */}
+                {/* Unified Animated Wrapper: Original Küçük Hayalet Mascot (6 Excited Tiers) & 6-Tier Combo Card */}
                 <div
                   key={`combo-wrap-${hud.comboMultiplier}-${hud.comboLevelUpActive ? 1 : 0}-${comboMilestoneShakeKey}`}
                   data-testid="hud-combo-synced-wrapper"
-                  className={`relative pt-[20px] sm:pt-[26px] ${comboMotionClass} ${
+                  data-combo-visual-tier={comboVisualSpec.tier}
+                  className={`relative origin-bottom-left pt-[22px] sm:pt-[28px] ${comboMotionClass} ${
                     comboMilestoneShakeKey > 0 && activeComboMilestone && COMBO_MILESTONE_META[activeComboMilestone.milestone].shakesComboBadge
                       ? 'swamp-combo-badge-milestone-shake'
                       : ''
                   }`}
                 >
-                  <HudCuteSwampGhost
-                    variant="peeking"
-                    className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 z-10 w-[40px] h-[27px] sm:w-[52px] sm:h-[34px]"
-                  />
+                  {/* Expanding Ring Behind Combo Card (Tier 4+: 20+) */}
+                  {comboVisualSpec.hasExpandingRing && effectsEnabled && !lowPerformanceMode && (
+                    <span
+                      aria-hidden="true"
+                      data-testid="hud-combo-expand-ring"
+                      className={`swamp-combo-expand-ring pointer-events-none absolute inset-x-[-4px] bottom-[-2px] top-[20px] sm:top-[26px] rounded-xl border-2 ${
+                        comboVisualSpec.isMaxCelebration
+                          ? 'border-[#FFFBEB]/85'
+                          : 'border-[#FDE047]/70'
+                      }`}
+                    />
+                  )}
+
+                  {/* Original Küçük Hayalet Mascot (6 Excited Animation Tiers on Combo Panel ONLY; resets to idle on combo break) */}
+                  <div
+                    data-testid="hud-combo-mascot"
+                    data-mascot-tier={comboVisualSpec.tier}
+                    className={`pointer-events-none absolute top-0 left-1/2 z-10 w-[34px] h-[34px] sm:w-[42px] sm:h-[42px] ${
+                      effectsEnabled ? comboVisualSpec.mascotClass : 'swamp-combo-mascot-idle'
+                    }`}
+                  >
+                    <img
+                      src={COMBO_HUD_MASCOT_SPRITE_SRC}
+                      alt=""
+                      aria-hidden="true"
+                      data-testid="hud-combo-small-ghost"
+                      draggable={false}
+                      decoding="async"
+                      className="h-full w-full object-contain select-none"
+                      style={{
+                        filter:
+                          comboVisualSpec.tier >= 6
+                            ? 'drop-shadow(0 0 8px rgba(254,240,138,0.95)) drop-shadow(0 2px 4px rgba(0,0,0,0.85))'
+                            : comboVisualSpec.tier >= 4
+                            ? 'drop-shadow(0 0 6px rgba(250,204,21,0.8)) drop-shadow(0 2px 4px rgba(0,0,0,0.85))'
+                            : comboVisualSpec.tier >= 3
+                            ? 'drop-shadow(0 0 4px rgba(192,132,252,0.75)) drop-shadow(0 2px 3px rgba(0,0,0,0.85))'
+                            : 'drop-shadow(0 2px 3px rgba(0,0,0,0.8))',
+                      }}
+                    />
+                    {/* Brief mascot sparkles for Tier 3+ and golden celebratory sparkles for Tier 5-6 */}
+                    {comboVisualSpec.tier >= 3 && effectsEnabled && !lowPerformanceMode && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className={`swamp-combo-gold-sparkle absolute -top-1 -left-1 h-1.5 w-1.5 rounded-full ${
+                            comboVisualSpec.hasGoldenSparkles
+                              ? 'bg-[#FEF08A] shadow-[0_0_6px_#FACC15]'
+                              : 'bg-[#E9D5FF] shadow-[0_0_5px_#C084FC]'
+                          }`}
+                        />
+                        <span
+                          aria-hidden="true"
+                          style={{ animationDelay: '280ms' }}
+                          className={`swamp-combo-gold-sparkle absolute -top-0.5 -right-1 h-1.5 w-1.5 rounded-full ${
+                            comboVisualSpec.hasGoldenSparkles
+                              ? 'bg-[#FDE047] shadow-[0_0_6px_#F59E0B]'
+                              : 'bg-[#FEF08A] shadow-[0_0_5px_#FDE047]'
+                          }`}
+                        />
+                        {comboVisualSpec.isMaxCelebration && (
+                          <span
+                            aria-hidden="true"
+                            style={{ animationDelay: '140ms' }}
+                            className="swamp-combo-gold-sparkle absolute -top-2.5 left-1/2 -translate-x-1/2 h-2 w-2 rounded-full bg-[#FFFBEB] shadow-[0_0_8px_#FDE047]"
+                          />
+                        )}
+                      </>
+                    )}
+                  </div>
+
                   <div
                     data-testid="hud-combo"
                     data-combo-tier={comboTier}
+                    data-combo-visual-tier={comboVisualSpec.tier}
                     data-combo-mult={hud.comboMultiplier}
                     aria-live="polite"
-                    className={`swamp-ref-combo-card ${comboTierClass} relative rounded-lg px-1.5 py-1.5 sm:px-2.5 sm:py-1.5 flex items-center gap-1 sm:gap-2`}
+                    className={`swamp-ref-combo-card ${comboTierClass} ${
+                      effectsEnabled ? comboVisualSpec.cardClass : ''
+                    } relative overflow-hidden rounded-lg px-1.5 py-1.5 sm:px-2.5 sm:py-1.5 flex items-center gap-1 sm:gap-2`}
                   >
+                    {/* Light Sweep Overlay (Tier 2+: 5+) */}
+                    {comboVisualSpec.hasLightSweep && effectsEnabled && !lowPerformanceMode && (
+                      <span
+                        aria-hidden="true"
+                        data-testid="hud-combo-light-sweep"
+                        className="swamp-combo-sweep-bar pointer-events-none absolute inset-y-0 left-0 w-7 bg-gradient-to-r from-transparent via-[#FEF08A]/45 to-transparent"
+                      />
+                    )}
                     {/* Tiny glowing corner fireflies */}
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -top-1 -left-0.5 h-1.5 w-1.5 rounded-full bg-[#9FFFB2] shadow-[0_0_5px_#9FFFB2]"
+                      className={`pointer-events-none absolute -top-1 -left-0.5 h-1.5 w-1.5 rounded-full ${
+                        comboVisualSpec.hasGoldenSparkles
+                          ? 'bg-[#FEF08A] shadow-[0_0_6px_#FACC15]'
+                          : 'bg-[#9FFFB2] shadow-[0_0_5px_#9FFFB2]'
+                      }`}
                     />
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -top-1 -right-0.5 h-1.5 w-1.5 rounded-full bg-[#9FFFB2] shadow-[0_0_5px_#9FFFB2]"
+                      className={`pointer-events-none absolute -top-1 -right-0.5 h-1.5 w-1.5 rounded-full ${
+                        comboVisualSpec.hasGoldenSparkles
+                          ? 'bg-[#FEF08A] shadow-[0_0_6px_#FACC15]'
+                          : 'bg-[#9FFFB2] shadow-[0_0_5px_#9FFFB2]'
+                      }`}
                     />
-                    <div className="flex items-baseline gap-0.5 whitespace-nowrap">
+                    <div
+                      className={`relative z-10 flex items-baseline gap-0.5 whitespace-nowrap ${
+                        effectsEnabled ? comboVisualSpec.textClass : ''
+                      }`}
+                    >
                       <span
                         data-testid="hud-combo-label"
                         className={`text-[8px] sm:text-[9.5px] font-black tracking-[0.03em] uppercase leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
-                          hud.comboMultiplier >= 4 ? 'text-[#FEF08A]' : 'text-[#F4EEFF]'
+                          comboVisualSpec.tier >= 4 || hud.comboMultiplier >= 4
+                            ? 'text-[#FEF08A]'
+                            : comboVisualSpec.tier >= 2
+                            ? 'text-[#FDE68A]'
+                            : 'text-[#F4EEFF]'
                         }`}
                       >
                         COMBO
@@ -1151,9 +1260,9 @@ export function GameHud({
                       <span
                         data-testid="hud-combo-value"
                         className={`font-mono-num text-[10px] sm:text-[12px] font-black leading-none tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] ${
-                          hud.comboMultiplier >= 4
+                          comboVisualSpec.tier >= 5 || hud.comboMultiplier >= 4
                             ? 'text-[#FFF7B2]'
-                            : hud.comboMultiplier >= 2
+                            : comboVisualSpec.tier >= 2 || hud.comboMultiplier >= 2
                             ? 'text-[#FFE699]'
                             : 'text-[#FFFFFF]'
                         }`}
@@ -1162,7 +1271,7 @@ export function GameHud({
                       </span>
                     </div>
 
-                    <div className="flex flex-col items-end gap-0.5 min-w-[26px] sm:min-w-[36px]">
+                    <div className="relative z-10 flex flex-col items-end gap-0.5 min-w-[26px] sm:min-w-[36px]">
                       <span
                         data-testid="hud-combo-progress"
                         className={`font-mono-num text-[7.5px] sm:text-[9px] font-extrabold leading-none whitespace-nowrap tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
@@ -1223,6 +1332,7 @@ export function GameHud({
                       const hasStock = hud.isAdminTest || charges > 0;
                       const canTrigger = hasStock && !isActive && !onCooldown && !capReached;
                       const isGuided = guidedAbilityId === abilityId && canTrigger && !isTargeting;
+                      const anotherAbilityGuided = Boolean(guidedAbilityId) && !isGuided;
 
                       return (
                         <button
@@ -1244,18 +1354,30 @@ export function GameHud({
                           }}
                           title={`${def.name} (${def.durationSec} sn) · Stok: ${charges}`}
                           aria-label={`${def.name}, stok ${charges}`}
-                          className={`swamp-ref-ability-slot relative flex h-[38px] w-[38px] min-[400px]:h-[42px] min-[400px]:w-[42px] sm:h-[50px] sm:w-[50px] shrink-0 items-center justify-center rounded-xl p-[2.5px] sm:p-[3px] transition-transform cursor-pointer select-none ${
+                          className={`swamp-ref-ability-slot relative flex h-[38px] w-[38px] min-[400px]:h-[42px] min-[400px]:w-[42px] sm:h-[50px] sm:w-[50px] shrink-0 items-center justify-center rounded-xl p-[2.5px] sm:p-[3px] transition-all duration-200 cursor-pointer select-none ${
                             isTargeting
-                              ? 'swamp-ability-guided-pulse !border-[#4ADE80] ring-2 ring-[#86EFAC]/85 scale-105'
+                              ? 'swamp-ability-guided-pulse z-20 !border-[#4ADE80] ring-2 ring-[#86EFAC]/85 scale-105'
                               : isActive
                               ? '!border-[#FDE047] ring-2 ring-[#FDE047]/70 scale-105'
                               : isGuided
-                              ? 'swamp-ability-guided-pulse !border-[#FDE047]'
+                              ? 'swamp-ability-guided-pulse z-20 !border-[#FEF08A] ring-[3px] ring-[#FDE047]/95 scale-[1.13] shadow-[0_0_24px_rgba(253,224,71,0.95),0_0_40px_rgba(250,204,21,0.55)]'
+                              : anotherAbilityGuided
+                              ? 'opacity-50 scale-[0.95]'
                               : canTrigger
                               ? 'hover:brightness-110 active:scale-95'
                               : 'opacity-80'
                           }`}
                         >
+                          {/* Prominent expanding golden spotlight aura ONLY for the active tutorial item */}
+                          {isGuided && (
+                            <span
+                              aria-hidden="true"
+                              data-testid="guided-ability-halo"
+                              className="pointer-events-none absolute -inset-2 rounded-2xl border-2 border-[#FEF08A]/90 bg-[#FDE047]/20 animate-ping"
+                              style={{ animationDuration: '1.35s' }}
+                            />
+                          )}
+
                           {/* Purple crystal glint on top-right corner */}
                           <span
                             aria-hidden="true"
@@ -1263,7 +1385,13 @@ export function GameHud({
                           />
 
                           {/* Recessed Dark Inner Icon Well */}
-                          <div className="swamp-ref-ability-slot-well flex h-full w-full items-center justify-center rounded-lg overflow-hidden">
+                          <div
+                            className={`swamp-ref-ability-slot-well relative z-10 flex h-full w-full items-center justify-center rounded-lg overflow-hidden ${
+                              isGuided
+                                ? 'bg-[radial-gradient(circle_at_50%_45%,rgba(254,240,138,0.42),rgba(42,20,76,0.9)_75%)]'
+                                : ''
+                            }`}
+                          >
                             <ShopItemArt
                               itemId={abilityId}
                               dimmed={!hasStock || capReached}
@@ -1273,7 +1401,7 @@ export function GameHud({
 
                           {/* Circular Stock Badge (Bottom-Right, Matching Reference) */}
                           <span
-                            className={`pointer-events-none absolute -bottom-1.5 -right-1.5 flex h-[17px] min-w-[17px] sm:h-[20px] sm:min-w-[20px] items-center justify-center rounded-full border-[1.6px] border-[#1A100A] px-1 font-mono-num text-[9px] sm:text-[10.5px] font-black leading-none shadow-[0_2px_3px_rgba(0,0,0,0.7)] ${
+                            className={`pointer-events-none absolute -bottom-1.5 -right-1.5 z-20 flex h-[17px] min-w-[17px] sm:h-[20px] sm:min-w-[20px] items-center justify-center rounded-full border-[1.6px] border-[#1A100A] px-1 font-mono-num text-[9px] sm:text-[10.5px] font-black leading-none shadow-[0_2px_3px_rgba(0,0,0,0.7)] ${
                               hasStock
                                 ? 'bg-gradient-to-b from-[#FFCE4B] to-[#E68A1E] text-[#221004]'
                                 : 'bg-gradient-to-b from-[#454D61] to-[#282D3B] text-[#E5E7EB]'
@@ -1286,27 +1414,27 @@ export function GameHud({
                           {isTargeting ? (
                             <span
                               data-testid="net-targeting-tag"
-                              className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-[#4ADE80] border border-[#143324] px-1 py-0.5 font-mono-num text-[8px] font-black uppercase leading-none text-[#0F291D] whitespace-nowrap shadow"
+                              className="pointer-events-none absolute -top-2.5 left-1/2 z-30 -translate-x-1/2 rounded bg-[#4ADE80] border border-[#143324] px-1 py-0.5 font-mono-num text-[8px] font-black uppercase leading-none text-[#0F291D] whitespace-nowrap shadow"
                             >
                               HEDEF
                             </span>
                           ) : isActive ? (
-                            <span className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 rounded bg-[#FDE047] border border-[#26180E] px-1 font-mono-num text-[9px] font-black leading-tight text-[#26180E] whitespace-nowrap shadow">
+                            <span className="pointer-events-none absolute -top-2 left-1/2 z-30 -translate-x-1/2 rounded bg-[#FDE047] border border-[#26180E] px-1 font-mono-num text-[9px] font-black leading-tight text-[#26180E] whitespace-nowrap shadow">
                               {activeSec.toFixed(1)}s
                             </span>
                           ) : isGuided ? (
                             <span
                               data-testid="guided-ability-tag"
-                              className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-[#FDE047] border border-[#26180E] px-1 py-0.5 font-mono-num text-[8px] font-black uppercase leading-none text-[#26180E] whitespace-nowrap shadow"
+                              className="pointer-events-none absolute -top-5 left-1/2 z-30 -translate-x-1/2 animate-bounce rounded-md bg-gradient-to-b from-[#FEF08A] to-[#F59E0B] border border-[#26180E] px-1.5 py-0.5 font-mono-num text-[8.5px] font-black uppercase leading-none text-[#26180E] whitespace-nowrap shadow-[0_2px_10px_rgba(253,224,71,0.9)]"
                             >
-                              KULLAN
+                              KULLAN ▼
                             </span>
                           ) : onCooldown ? (
-                            <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[10px] bg-[#0B1612]/76 font-mono-num text-xs font-black text-[#FDE68A]">
+                            <span className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-[10px] bg-[#0B1612]/76 font-mono-num text-xs font-black text-[#FDE68A]">
                               {Math.ceil(cooldownSec)}s
                             </span>
                           ) : capReached ? (
-                            <span className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 rounded bg-[#374151] border border-[#111827] px-1 font-mono-num text-[8px] font-extrabold leading-tight text-[#D1D5DB] whitespace-nowrap">
+                            <span className="pointer-events-none absolute -top-2 left-1/2 z-30 -translate-x-1/2 rounded bg-[#374151] border border-[#111827] px-1 font-mono-num text-[8px] font-extrabold leading-tight text-[#D1D5DB] whitespace-nowrap">
                               LİMİT
                             </span>
                           ) : null}
@@ -1316,229 +1444,212 @@ export function GameHud({
                   </div>
                 )}
 
-              {/* BOTTOM RIGHT: Reserved Distinct Companion Pedestal Slot (Empty when no helper equipped) */}
+              {/* BOTTOM RIGHT: Distinct Helper Companion Slot + Real-Time Live Counter & Helper Switcher */}
               <div
                 data-testid="hud-helper-right-slot"
-                className="relative flex w-[48px] min-[400px]:w-[52px] sm:w-[60px] shrink-0 flex-col items-end justify-end pb-0.5"
+                className="relative flex shrink-0 flex-col items-end justify-end pb-0.5"
               >
-                {/* Non-blocking Helper Control Popover Anchored Above Bottom-Right Frame */}
-                {helperMenuOpen && showHelperCompanion && hud.helperCompanion && (
-                  <div
-                    data-testid="hud-helper-popover"
-                    onClick={(e) => e.stopPropagation()}
-                    className="pointer-events-auto absolute bottom-full right-0 mb-2 z-40 w-60 rounded-xl border-2 border-[#E6B856]/80 bg-[#140F28]/96 p-2.5 shadow-2xl backdrop-blur-sm"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-extrabold text-[#F8E7B9] truncate">
-                          {hud.helperCompanion.name}
+                {/* Helper Ghost Switcher Screen ONLY (Zero Açık/Kapalı toggle) */}
+                {helperMenuOpen && showHelperCompanion && hud.helperCompanion && (() => {
+                  const switchableHelpers: HelperId[] =
+                    ownedHelperIds.length > 0
+                      ? [...ownedHelperIds]
+                      : [hud.helperCompanion.helperId];
+                  return (
+                    <div
+                      data-testid="hud-helper-switcher"
+                      onClick={(e) => e.stopPropagation()}
+                      className="pointer-events-auto absolute bottom-full right-0 mb-7 z-40 w-[256px] max-w-[calc(100vw-24px)] rounded-2xl border-2 border-[#E6B856]/85 bg-gradient-to-b from-[#231644]/97 to-[#120A26]/98 p-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.8)] backdrop-blur-sm"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#4B3476]/70">
+                        <div className="min-w-0">
+                          <div className="font-display text-[12px] font-black tracking-[0.02em] text-[#FEF08A] truncate">
+                            Yardımcı Hayalet Değiştir
+                          </div>
+                          <div className="text-[9.5px] font-semibold text-[#C4B5FD] truncate">
+                            Aktif: {hud.helperCompanion.name}
+                          </div>
                         </div>
-                        <div className="text-[9.5px] font-semibold text-[#9FC2B6] leading-tight">
-                          {hud.helperCompanion.attackMode === 'timed_real_attack'
-                            ? hud.helperCompanion.tagline
-                            : `${hud.helperCompanion.validTapCount}/${hud.helperCompanion.effectiveTapInterval} dokunuş · Sv.${hud.helperCompanion.level}`}
-                        </div>
+                        <SwampIconButton
+                          variant="close"
+                          sizePx={30}
+                          data-testid="hud-helper-switcher-close"
+                          aria-label="Yardımcı seçimini kapat"
+                          onClick={() => setHelperMenuOpen(false)}
+                        />
                       </div>
+
+                      <div className="mt-2 grid grid-cols-2 gap-1.5 max-h-[210px] overflow-y-auto pr-0.5">
+                        {switchableHelpers.map((hid) => {
+                          const selected = hud.helperCompanion?.helperId === hid;
+                          const levelVal =
+                            helperLevels?.[hid] ??
+                            (hid === 'helper_dragon'
+                              ? dragonEvolutionLevel
+                              : selected
+                                ? hud.helperCompanion?.level ?? 1
+                                : 1);
+                          return (
+                            <button
+                              key={hid}
+                              type="button"
+                              data-testid={`hud-helper-switch-${hid}`}
+                              aria-pressed={selected}
+                              onClick={() => {
+                                if (!selected) {
+                                  onSelectActiveHelper?.(hid);
+                                }
+                                setHelperMenuOpen(false);
+                              }}
+                              title={HELPER_DISPLAY_NAMES[hid]}
+                              className={`relative flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left transition cursor-pointer ${
+                                selected
+                                  ? 'border-[#FACC15] bg-gradient-to-b from-[#452472] to-[#261242] shadow-[0_0_10px_rgba(250,204,21,0.35)]'
+                                  : 'border-[#4A3670] bg-[#191230]/90 hover:border-[#5EEAD4]'
+                              }`}
+                            >
+                              <div className="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg bg-[#0E091E]/75 border border-[#5B3E8C]/50">
+                                {hid === PHOENIX_HELPER_ID ? (
+                                  <PhoenixGhostArt className="w-7 h-7" />
+                                ) : (
+                                  <img
+                                    src={getHelperSpritePath(hid, levelVal)}
+                                    alt={HELPER_DISPLAY_NAMES[hid]}
+                                    className="w-7 h-7 object-contain"
+                                  />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[10px] font-extrabold text-[#FFF6D6] truncate leading-tight">
+                                  {HELPER_SHORT_NAMES[hid]}
+                                </div>
+                                <div className="text-[8.5px] font-bold text-[#9FC2B6] leading-tight">
+                                  Sv.{levelVal}
+                                </div>
+                              </div>
+                              {selected && (
+                                <span
+                                  aria-hidden="true"
+                                  className="shrink-0 flex h-4 w-4 items-center justify-center rounded-full bg-[#FACC15] text-[#281104]"
+                                >
+                                  <Check className="h-2.5 w-2.5 stroke-[3.5]" />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {hud.helperCompanion.helperId === PHOENIX_HELPER_ID && (
+                        <div
+                          data-testid="hud-phoenix-quota-popover"
+                          className={`mt-2 rounded-lg border px-2 py-1 text-[9px] leading-snug ${
+                            hud.helperCompanion.phoenixQuotaExhausted
+                              ? 'border-[#FCA5A5]/60 bg-[#3B1219]/85 text-[#FECACA]'
+                              : 'border-[#FBBF24]/50 bg-[#2A1909]/85 text-[#FDE68A]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 font-extrabold">
+                            <span>Günlük Anka Süresi</span>
+                            <span className="font-mono-num">
+                              {formatPhoenixQuotaCompact(
+                                hud.helperCompanion.phoenixQuotaRemainingSec
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Active Helper Companion + Real-Time Remaining Seconds / Taps Counter Anchored Above Icon */}
+                {showHelperCompanion && hud.helperCompanion && (() => {
+                  const helperLiveCounter = formatHelperLiveCounter(hud.helperCompanion);
+                  return (
+                    <div className="relative flex items-end justify-end">
+                      {helperLiveCounter.visible && (
+                        <span
+                          data-testid="hud-helper-live-counter"
+                          data-counter-kind={helperLiveCounter.kind}
+                          data-counter-value={helperLiveCounter.value}
+                          aria-live="off"
+                          className="pointer-events-none absolute bottom-full right-0 mb-1 z-20 rounded-full border-[1.5px] border-[#FACC15]/90 bg-gradient-to-b from-[#33195C]/95 to-[#180C32]/95 px-2 py-0.5 font-mono-num text-[9.5px] sm:text-[10.5px] font-black leading-tight text-[#FEF08A] whitespace-nowrap shadow-[0_3px_10px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,235,175,0.4)] tabular-nums"
+                        >
+                          {helperLiveCounter.text}
+                        </span>
+                      )}
+
                       <button
                         type="button"
-                        data-testid="hud-helper-toggle-btn"
-                        aria-pressed={hud.helperCompanion.enabled}
-                        onClick={() => {
-                          onToggleHelperEnabled?.();
+                        tabIndex={-1}
+                        data-testid="hud-helper-companion"
+                        data-helper-id={hud.helperCompanion.helperId}
+                        data-helper-level={hud.helperCompanion.level}
+                        data-helper-enabled={hud.helperCompanion.enabled ? 'true' : 'false'}
+                        data-helper-mode={hud.helperCompanion.attackMode}
+                        data-helper-taps={hud.helperCompanion.validTapCount}
+                        data-helper-interval={hud.helperCompanion.effectiveTapInterval}
+                        data-helper-catches={hud.helperCompanion.autoCatchCount}
+                        aria-label={`${hud.helperCompanion.name} · Yardımcı hayalet değiştirmek için dokun`}
+                        aria-expanded={helperMenuOpen}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.blur();
+                          setHelperMenuOpen((prev) => !prev);
                         }}
-                        className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-black transition cursor-pointer ${
-                          hud.helperCompanion.enabled
-                            ? 'border-[#34D399]/75 bg-[#0C362C] text-[#A7F3D0]'
-                            : 'border-[#64748B]/70 bg-[#1E293B] text-[#CBD5E1]'
+                        className={`pointer-events-auto relative shrink-0 h-[48px] w-[48px] min-[400px]:h-[52px] min-[400px]:w-[52px] sm:h-[58px] sm:w-[58px] flex items-center justify-center rounded-full border-[2.5px] border-[#FACC15] bg-[radial-gradient(circle_at_50%_36%,#4B247C_0%,#241242_62%,#120B24_100%)] shadow-[0_0_16px_rgba(192,132,252,0.5),0_4px_10px_rgba(0,0,0,0.7),inset_0_2px_4px_rgba(254,240,138,0.4)] transition-transform duration-150 cursor-pointer select-none ${
+                          hud.helperCompanion.flashActive
+                            ? 'scale-110 ring-2 ring-[#5EEAD4]'
+                            : 'hover:scale-105 active:scale-95'
                         }`}
                       >
-                        <Power className="w-3 h-3" />
-                        <span>{hud.helperCompanion.enabled ? 'AÇIK' : 'KAPALI'}</span>
-                      </button>
-                    </div>
+                        {hud.helperCompanion.helperId === PHOENIX_HELPER_ID ? (
+                          <PhoenixGhostArt
+                            className="w-10 h-10 sm:w-12 sm:h-12 drop-shadow-lg"
+                            dimmed={hud.helperCompanion.phoenixQuotaExhausted}
+                            attacking={hud.helperCompanion.flashActive}
+                          />
+                        ) : (
+                          <img
+                            src={hud.helperCompanion.spritePath}
+                            alt={hud.helperCompanion.name}
+                            draggable={false}
+                            className="w-9 h-9 sm:w-11 sm:h-11 object-contain select-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]"
+                          />
+                        )}
 
-                    {hud.helperCompanion.helperId === PHOENIX_HELPER_ID && (
-                      <div
-                        data-testid="hud-phoenix-quota-popover"
-                        className={`mt-1.5 rounded-lg border px-2 py-1 text-[9.5px] leading-snug ${
-                          hud.helperCompanion.phoenixQuotaExhausted
-                            ? 'border-[#FCA5A5]/60 bg-[#3B1219]/85 text-[#FECACA]'
-                            : 'border-[#FBBF24]/50 bg-[#2A1909]/85 text-[#FDE68A]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 font-extrabold">
-                          <span>Günlük Anka Süresi</span>
-                          <span className="font-mono-num">
+                        {hud.helperCompanion.helperId === PHOENIX_HELPER_ID && (
+                          <span
+                            data-testid="hud-phoenix-quota"
+                            data-quota-remaining={hud.helperCompanion.phoenixQuotaRemainingSec}
+                            data-quota-exhausted={
+                              hud.helperCompanion.phoenixQuotaExhausted ? 'true' : 'false'
+                            }
+                            className={`pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 rounded-full border px-1.5 py-[1px] font-mono-num text-[7.5px] font-black leading-none whitespace-nowrap shadow ${
+                              hud.helperCompanion.phoenixQuotaExhausted
+                                ? 'bg-[#450A0A] border-[#F87171] text-[#FECACA]'
+                                : 'bg-[#2E1405]/95 border-[#FBBF24] text-[#FEF08A]'
+                            }`}
+                          >
                             {formatPhoenixQuotaCompact(
                               hud.helperCompanion.phoenixQuotaRemainingSec
                             )}
                           </span>
-                        </div>
-                        <div className="mt-0.5 text-[8.5px] font-semibold opacity-90">
-                          {hud.helperCompanion.phoenixQuotaExhausted
-                            ? 'Bugünkü 2 saatlik kullanım doldu. Sahipliğin kalıcıdır; 00:00 (TR) yenilenir.'
-                            : 'Sadece aktif oynanışta azalır · 00:00 (TR) yenilenir.'}
-                        </div>
-                      </div>
-                    )}
-
-                    {ownedHelperIds.length > 1 && onSelectActiveHelper && (
-                      <div className="mt-2 pt-1.5 border-t border-[#3B2A5A]">
-                        <div className="text-[9px] font-bold uppercase tracking-wider text-[#C4B5FD] mb-1">
-                          Yardımcı Değiştir (Tek Aktif)
-                        </div>
-                        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                          {ownedHelperIds.map((hid) => {
-                            const selected = hud.helperCompanion?.helperId === hid;
-                            return (
-                              <button
-                                key={hid}
-                                type="button"
-                                data-testid={`hud-helper-switch-${hid}`}
-                                onClick={() => {
-                                  onSelectActiveHelper(hid);
-                                  setHelperMenuOpen(false);
-                                }}
-                                title={HELPER_DISPLAY_NAMES[hid]}
-                                className={`shrink-0 flex flex-col items-center gap-0.5 rounded-lg border px-1.5 py-1 transition cursor-pointer ${
-                                  selected
-                                    ? 'border-[#FACC15] bg-[#2D2212]'
-                                    : 'border-[#4A3670] bg-[#191230] hover:border-[#5EEAD4]'
-                                }`}
-                              >
-                                <div className="w-7 h-7 flex items-center justify-center">
-                                  {hid === PHOENIX_HELPER_ID ? (
-                                    <PhoenixGhostArt className="w-7 h-7" />
-                                  ) : (
-                                    <img
-                                      src={getHelperSpritePath(
-                                        hid,
-                                        helperLevels?.[hid] ??
-                                          (hid === 'helper_dragon' ? dragonEvolutionLevel : 1)
-                                      )}
-                                      alt={HELPER_DISPLAY_NAMES[hid]}
-                                      className="w-7 h-7 object-contain"
-                                    />
-                                  )}
-                                </div>
-                                <span className="text-[8.5px] font-extrabold text-[#F8E7B9] leading-none">
-                                  {HELPER_SHORT_NAMES[hid]}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Active Helper Companion inside its own prominent ornate frame (distinct from the 5 item slots) */}
-                {showHelperCompanion && hud.helperCompanion && (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    data-testid="hud-helper-companion"
-                    data-helper-id={hud.helperCompanion.helperId}
-                    data-helper-level={hud.helperCompanion.level}
-                    data-helper-enabled={hud.helperCompanion.enabled ? 'true' : 'false'}
-                    data-helper-mode={hud.helperCompanion.attackMode}
-                    data-helper-taps={hud.helperCompanion.validTapCount}
-                    data-helper-interval={hud.helperCompanion.effectiveTapInterval}
-                    data-helper-catches={hud.helperCompanion.autoCatchCount}
-                    aria-label={`${hud.helperCompanion.name} (${hud.helperCompanion.enabled ? 'Açık' : 'Kapalı'}) · Kontrol etmek için dokun`}
-                    aria-expanded={helperMenuOpen}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      e.currentTarget.blur();
-                      setHelperMenuOpen((prev) => !prev);
-                    }}
-                    className={`pointer-events-auto relative shrink-0 h-[48px] w-[48px] min-[400px]:h-[52px] min-[400px]:w-[52px] sm:h-[58px] sm:w-[58px] flex items-center justify-center rounded-full border-[2.5px] border-[#FACC15] bg-[radial-gradient(circle_at_50%_36%,#4B247C_0%,#241242_62%,#120B24_100%)] shadow-[0_0_16px_rgba(192,132,252,0.5),0_4px_10px_rgba(0,0,0,0.7),inset_0_2px_4px_rgba(254,240,138,0.4)] transition-transform duration-150 cursor-pointer select-none ${
-                      hud.helperCompanion.flashActive
-                        ? 'scale-110 ring-2 ring-[#5EEAD4]'
-                        : 'hover:scale-105 active:scale-95'
-                    }`}
-                  >
-                    {hud.helperCompanion.helperId === PHOENIX_HELPER_ID ? (
-                      <PhoenixGhostArt
-                        className="w-10 h-10 sm:w-12 sm:h-12 drop-shadow-lg"
-                        dimmed={
-                          !hud.helperCompanion.enabled ||
-                          hud.helperCompanion.phoenixQuotaExhausted
-                        }
-                        attacking={hud.helperCompanion.flashActive}
-                      />
-                    ) : (
-                      <img
-                        src={hud.helperCompanion.spritePath}
-                        alt={hud.helperCompanion.name}
-                        draggable={false}
-                        className={`w-9 h-9 sm:w-11 sm:h-11 object-contain select-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-all ${
-                          !hud.helperCompanion.enabled ? 'opacity-40 grayscale' : ''
-                        }`}
-                      />
-                    )}
-
-                    {hud.helperCompanion.helperId === PHOENIX_HELPER_ID && (
-                      <span
-                        data-testid="hud-phoenix-quota"
-                        data-quota-remaining={hud.helperCompanion.phoenixQuotaRemainingSec}
-                        data-quota-exhausted={
-                          hud.helperCompanion.phoenixQuotaExhausted ? 'true' : 'false'
-                        }
-                        className={`pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 rounded-full border px-1.5 py-[1px] font-mono-num text-[7.5px] font-black leading-none whitespace-nowrap shadow ${
-                          hud.helperCompanion.phoenixQuotaExhausted
-                            ? 'bg-[#450A0A] border-[#F87171] text-[#FECACA]'
-                            : 'bg-[#2E1405]/95 border-[#FBBF24] text-[#FEF08A]'
-                        }`}
-                      >
-                        {formatPhoenixQuotaCompact(
-                          hud.helperCompanion.phoenixQuotaRemainingSec
                         )}
-                      </span>
-                    )}
 
-                    <span
-                      data-testid="hud-helper-progress-text"
-                      className={`pointer-events-none absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-full border px-1.5 py-[1px] font-mono-num text-[7.5px] font-black leading-none whitespace-nowrap shadow ${
-                        !hud.helperCompanion.enabled
-                          ? 'bg-[#1E293B] border-[#64748B] text-[#CBD5E1]'
-                          : hud.helperCompanion.helperId === PHOENIX_HELPER_ID &&
-                            hud.helperCompanion.phoenixQuotaExhausted
-                          ? 'bg-[#450A0A] border-[#F87171] text-[#FECACA]'
-                          : hud.helperCompanion.isLegendary
-                          ? 'bg-[#3B1707] border-[#FBBF24] text-[#FDE68A]'
-                          : hud.helperCompanion.attackMode === 'timed_real_attack'
-                          ? 'bg-[#102636] border-[#38BDF8] text-[#BAE6FD]'
-                          : 'bg-[#10222A] border-[#52A894] text-[#D8F3EA]'
-                      }`}
-                    >
-                      {!hud.helperCompanion.enabled
-                        ? 'KAPALI'
-                        : hud.helperCompanion.helperId === PHOENIX_HELPER_ID &&
-                          hud.helperCompanion.phoenixQuotaExhausted
-                        ? 'SÜRE DOLDU'
-                        : hud.helperCompanion.isContinuousAttack
-                        ? 'SÜREKLİ'
-                        : hud.helperCompanion.attackMode === 'timed_real_attack'
-                        ? `${Math.max(
-                            0.1,
-                            hud.helperCompanion.autoAttackIntervalSec -
-                              hud.helperCompanion.autoAttackTimerSec
-                          ).toFixed(1)}s`
-                        : `${hud.helperCompanion.validTapCount}/${hud.helperCompanion.effectiveTapInterval}`}
-                    </span>
-
-                    {hud.helperCompanion.autoCatchCount > 0 && (
-                      <span
-                        data-testid="hud-helper-catch-count"
-                        className="pointer-events-none absolute -top-0.5 -right-0.5 rounded-full bg-[#F59E0B] border border-[#26180E] px-1 py-[1px] font-mono-num text-[7.5px] font-black leading-none text-[#1C1005] shadow"
-                      >
-                        +{hud.helperCompanion.autoCatchCount}
-                      </span>
-                    )}
-                  </button>
-                )}
+                        {hud.helperCompanion.autoCatchCount > 0 && (
+                          <span
+                            data-testid="hud-helper-catch-count"
+                            className="pointer-events-none absolute -top-0.5 -right-0.5 rounded-full bg-[#F59E0B] border border-[#26180E] px-1 py-[1px] font-mono-num text-[7.5px] font-black leading-none text-[#1C1005] shadow"
+                          >
+                            +{hud.helperCompanion.autoCatchCount}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -1607,6 +1718,8 @@ export function GameHud({
           dealsBadgeCount={dealsBadgeCount}
           shopBadgeCount={shopBadgeCount}
           dailyLoginAvailable={dailyLoginAvailable}
+          animationsActive={!worldMapOpen && !shopOpen && !progressionOpen && !settingsOpen && !dailyLoginOpen && !tutorialGuideOpen && !parentalGateOpen && !goldOptionsOpen}
+          lowPerformanceMode={lowPerformanceMode}
           onSelectDifficulty={onSelectDifficulty}
           onStart={onStart}
           onOpenAvatarCollection={() => {
@@ -1664,202 +1777,245 @@ export function GameHud({
         !tutorialGuideOpen &&
         !parentalGateOpen &&
         !startConfirmOpen && (
-        <div className="pointer-events-auto">
-          <SwampOrnateModalShell
-            ariaLabelledBy="pause-title"
-            testId="pause-modal"
-            zIndexClass="z-40"
-            maxWidthClass="max-w-[min(94vw,416px)]"
-            ribbonTopSpacingClass="pt-12"
-            topRightControls={
-              <>
-                <button
-                  type="button"
-                  data-testid="pause-sound-toggle"
-                  aria-label={muted ? 'Sesi Aç' : 'Sesi Kapat'}
+        <div
+          data-testid="pause-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pause-title"
+          className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#070B18]/78 backdrop-blur-[3px] select-none pointer-events-auto"
+        >
+          {/* Compact, balanced mobile Pause popup (never stretches fullscreen) */}
+          <div
+            data-testid="pause-popup-card"
+            className="relative w-full max-w-[326px] rounded-[24px] border-[2.5px] border-[#E4B355] bg-gradient-to-b from-[#2F1C50] via-[#22143D] to-[#150C2A] px-4 pt-4 pb-4 shadow-[0_22px_54px_rgba(0,0,0,0.82),0_0_0_2px_rgba(24,12,8,0.92),inset_0_1px_0_rgba(255,232,170,0.38)] swamp-modal-enter"
+          >
+            {/* Crisp inner gold hairline rim */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-[5px] rounded-[18px] border border-[#E4B355]/30"
+            />
+
+            {/* Proportional purple-gold diamond corner ornaments */}
+            {[
+              '-top-[5px] -left-[5px]',
+              '-top-[5px] -right-[5px]',
+              '-bottom-[5px] -left-[5px]',
+              '-bottom-[5px] -right-[5px]',
+            ].map((corner, idx) => (
+              <span
+                key={idx}
+                aria-hidden="true"
+                className={`pointer-events-none absolute ${corner} z-20 h-3 w-3 rotate-45 rounded-[2px] border border-[#FDE68A] bg-gradient-to-br from-[#F5D0FE] via-[#9333EA] to-[#4C1D95] shadow-[0_0_8px_rgba(192,132,252,0.75)]`}
+              />
+            ))}
+
+            {/* Top-right compact audio & settings icons */}
+            <div className="relative z-20 flex items-center justify-end gap-1.5 -mt-1 mb-1">
+              <SwampIconButton
+                variant="round"
+                sizePx={34}
+                data-testid="pause-sound-toggle"
+                aria-label={muted ? 'Sesi Aç' : 'Sesi Kapat'}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleMute();
+                }}
+              >
+                {muted ? (
+                  <VolumeX className="w-4 h-4 text-[#FCA5A5]" aria-hidden="true" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-[#FDE68A]" aria-hidden="true" />
+                )}
+              </SwampIconButton>
+              {onOpenSettings && (
+                <SwampIconButton
+                  variant="round"
+                  sizePx={34}
+                  data-testid="pause-open-settings-btn"
+                  aria-label="Ayarlar"
                   onClick={(e) => {
                     e.currentTarget.blur();
-                    onToggleMute();
+                    onOpenSettings();
                   }}
-                  className="w-9 h-9 rounded-full border-2 border-[#e5b55c] bg-gradient-to-b from-[#7a35be] via-[#592194] to-[#3a1368] text-[#fde68a] shadow-[0_3px_10px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,232,163,0.42)] flex items-center justify-center cursor-pointer"
                 >
-                  {muted ? (
-                    <VolumeX className="w-4 h-4 text-[#fca5a5]" aria-hidden="true" />
-                  ) : (
-                    <Volume2 className="w-4 h-4 text-[#fde68a]" aria-hidden="true" />
-                  )}
-                </button>
-                {onOpenSettings && (
-                  <button
-                    type="button"
-                    data-testid="pause-open-settings-btn"
-                    aria-label="Ayarlar"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      onOpenSettings();
-                    }}
-                    className="w-9 h-9 rounded-full border-2 border-[#e5b55c] bg-gradient-to-b from-[#7a35be] via-[#592194] to-[#3a1368] text-[#fde68a] shadow-[0_3px_10px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,232,163,0.42)] flex items-center justify-center cursor-pointer"
-                  >
-                    <Settings className="w-4 h-4 text-[#fde68a]" aria-hidden="true" />
-                  </button>
-                )}
-              </>
-            }
-            ribbonTitle="OYUN DURAKLATILDI"
-            belowRibbon={
+                  <Settings className="w-4 h-4 text-[#FDE68A]" aria-hidden="true" />
+                </SwampIconButton>
+              )}
+            </div>
+
+            {/* Balanced Purple-Gold Title Header + Difficulty Crest */}
+            <div className="relative z-10 flex flex-col items-center text-center">
+              <div className="inline-flex items-center justify-center rounded-full border-[1.5px] border-[#F4C45B] bg-gradient-to-b from-[#7B35BF] via-[#5E239E] to-[#3E166E] px-5 py-1.5 shadow-[0_5px_14px_rgba(0,0,0,0.48),inset_0_1.5px_0_rgba(255,232,168,0.45)]">
+                <h2
+                  id="pause-title"
+                  className="font-display text-[15px] sm:text-[16px] font-black uppercase tracking-[0.05em] text-[#FFF7DA] drop-shadow-[0_1.5px_2px_rgba(18,4,36,0.9)] whitespace-nowrap"
+                >
+                  OYUN DURAKLATILDI
+                </h2>
+              </div>
+
               <div
                 data-testid="pause-difficulty-badge"
-                className="relative inline-flex items-center gap-2 px-5 py-1.5 rounded-xl border-[1.5px] border-[#e5b55c] bg-gradient-to-b from-[#45246b] via-[#31194f] to-[#221039] shadow-[0_4px_12px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,228,168,0.28)]"
+                className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[#E5B55C]/75 bg-[#2A1748]/95 px-3 py-0.5 shadow-sm"
               >
                 <Crown
-                  className="w-4 h-4 text-[#fbbf24] fill-[#fbbf24]/30 shrink-0"
+                  className="w-3.5 h-3.5 text-[#FBBF24] fill-[#FBBF24]/30 shrink-0"
                   aria-hidden="true"
                 />
-                <span className="font-display text-[14px] sm:text-[15px] font-black tracking-[0.1em] uppercase text-[#fff5d2]">
+                <span className="font-display text-[11.5px] font-black tracking-[0.08em] uppercase text-[#FFF5D2]">
                   {activeDiffProfile.label}
                 </span>
               </div>
-            }
-            bottomFooter={
-              <button
-                type="button"
-                data-testid="pause-return-title-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  setConfirmRestartOpen(false);
-                  onReturnToTitle();
-                }}
-                className="inline-flex min-h-[42px] min-w-[170px] items-center justify-center gap-2 rounded-full border-2 border-[#d8a556] bg-gradient-to-b from-[#6930a6] via-[#4c2080] to-[#34135c] px-6 py-1.5 font-display text-[14px] sm:text-[15px] font-black text-[#fff6d6] shadow-[0_5px_14px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,228,168,0.34)] cursor-pointer whitespace-nowrap"
-              >
-                <Home className="w-4 h-4 text-[#fde68a] shrink-0" aria-hidden="true" />
-                <span>Ana Ekran</span>
-              </button>
-            }
-          >
-            {/* Row 1: LEVEL & KALAN SÜRE */}
-            <div className="grid grid-cols-2 gap-2.5 text-center">
-              <SwampOrnateCard testId="pause-level-card" className="px-3 py-2.5">
-                <div className="text-[10.5px] font-black uppercase tracking-[0.12em] text-[#d8c4f4]">
-                  LEVEL
-                </div>
-                <div className="mt-0.5 font-display text-[25px] sm:text-[28px] font-black leading-none text-[#fff7dc] tabular-nums">
-                  {hud.level}
-                </div>
-              </SwampOrnateCard>
-
-              <SwampOrnateCard testId="pause-timer-card" className="px-3 py-2.5">
-                <div className="inline-flex items-center justify-center gap-1 text-[10.5px] font-black uppercase tracking-[0.1em] text-[#d8c4f4]">
-                  <Clock className="w-3.5 h-3.5 text-[#fde68a] shrink-0" aria-hidden="true" />
-                  <span>KALAN SÜRE</span>
-                </div>
-                <div
-                  data-testid="pause-time-remaining"
-                  className="mt-0.5 font-display text-[25px] sm:text-[28px] font-black leading-none text-[#fff7dc] tabular-nums"
-                >
-                  {hud.timeRemaining}s
-                </div>
-              </SwampOrnateCard>
             </div>
 
-            {/* Row 2: SEVİYE PUANI */}
-            <SwampOrnateCard testId="pause-xp-card" className="px-3.5 py-2.5 text-center">
-              <div className="inline-flex items-center justify-center gap-1.5 text-[10.5px] font-black uppercase tracking-[0.12em] text-[#e5d5fb]">
-                <Star className="w-3.5 h-3.5 text-[#facc15] fill-[#facc15] shrink-0" aria-hidden="true" />
-                <span>SEVİYE PUANI</span>
-              </div>
-              <div className="mt-1 font-display text-[22px] sm:text-[25px] font-black leading-tight text-[#fff7dc] tabular-nums">
-                {hud.isMaxLevel
-                  ? 'SON SEVİYE'
-                  : `${formatScore(hud.levelXp)} / ${formatScore(hud.levelRequiredXp)}`}
-              </div>
-            </SwampOrnateCard>
+            {/* Compact, Balanced Stats Block */}
+            <div className="relative z-10 mt-3 space-y-2">
+              <div className="grid grid-cols-2 gap-2 text-center">
+                <div
+                  data-testid="pause-level-card"
+                  className="rounded-xl border border-[#C8964C]/70 bg-gradient-to-b from-[#332250]/95 to-[#211538]/95 px-2.5 py-2 shadow-[inset_0_1px_0_rgba(255,228,162,0.18)]"
+                >
+                  <div className="flex h-4 items-center justify-center text-[9.5px] font-black uppercase tracking-[0.11em] text-[#D8C4F4]">
+                    SEVİYE
+                  </div>
+                  <div className="mt-1 font-display text-[21px] font-black leading-none text-[#FFF7DC] tabular-nums">
+                    {hud.level}
+                  </div>
+                </div>
 
-            {/* Primary Glowing Golden Action: Devam Et */}
-            <div className="pt-1 flex flex-col gap-2.5">
-              <button
-                type="button"
+                <div
+                  data-testid="pause-timer-card"
+                  className="rounded-xl border border-[#C8964C]/70 bg-gradient-to-b from-[#332250]/95 to-[#211538]/95 px-2.5 py-2 shadow-[inset_0_1px_0_rgba(255,228,162,0.18)]"
+                >
+                  <div className="flex h-4 items-center justify-center gap-1 text-[9.5px] font-black uppercase tracking-[0.1em] text-[#D8C4F4]">
+                    <Clock className="w-3 h-3 text-[#FDE68A] shrink-0" aria-hidden="true" />
+                    <span>KALAN SÜRE</span>
+                  </div>
+                  <div
+                    data-testid="pause-time-remaining"
+                    className="mt-1 font-display text-[21px] font-black leading-none text-[#FFF7DC] tabular-nums"
+                  >
+                    {hud.timeRemaining}s
+                  </div>
+                </div>
+              </div>
+
+              <div
+                data-testid="pause-xp-card"
+                className="rounded-xl border border-[#C8964C]/70 bg-gradient-to-b from-[#332250]/95 to-[#211538]/95 px-3 py-2 text-center shadow-[inset_0_1px_0_rgba(255,228,162,0.18)]"
+              >
+                <div className="inline-flex items-center justify-center gap-1 text-[9.5px] font-black uppercase tracking-[0.11em] text-[#E5D5FB]">
+                  <Star className="w-3 h-3 text-[#FACC15] fill-[#FACC15] shrink-0" aria-hidden="true" />
+                  <span>SEVİYE PUANI</span>
+                </div>
+                <div className="mt-0.5 font-display text-[18px] font-black leading-tight text-[#FFF7DC] tabular-nums">
+                  {hud.isMaxLevel
+                    ? 'SON SEVİYE'
+                    : `${formatScore(hud.levelXp)} / ${formatScore(hud.levelRequiredXp)}`}
+                </div>
+              </div>
+            </div>
+
+            {/* Uniform-Width Aligned Purple-Gold Action Buttons (Zero Horizontal Stretching) */}
+            <div className="relative z-10 mt-3.5 flex flex-col items-center gap-2">
+              <SwampButton
+                variant="large"
                 data-testid="pause-resume-btn"
                 onClick={(e) => {
                   e.currentTarget.blur();
                   setConfirmRestartOpen(false);
                   onResume();
                 }}
-                className="relative w-full min-h-[56px] rounded-2xl border-2 border-[#fde68a] bg-gradient-to-b from-[#fcd34d] via-[#eab308] to-[#b45309] px-5 py-2.5 shadow-[0_0_22px_rgba(250,204,21,0.46),0_6px_16px_rgba(0,0,0,0.52),inset_0_2px_0_rgba(255,253,230,0.78)] flex items-center justify-center gap-3 cursor-pointer"
+                className="w-[228px] !min-w-0 !h-[48px]"
+                textClassName="!text-[14.5px] !px-4"
               >
-                <span className="w-9 h-9 rounded-full border-2 border-[#fef08a] bg-gradient-to-b from-[#78350f] to-[#451a03] shadow-[0_0_12px_rgba(253,224,71,0.65)] flex items-center justify-center shrink-0">
-                  <Play className="w-4 h-4 text-[#fef08a] fill-[#fef08a] ml-0.5" aria-hidden="true" />
-                </span>
-                <span className="font-display text-[20px] sm:text-[22px] font-black tracking-wide text-[#fffbe6] drop-shadow-[0_2px_3px_rgba(72,28,2,0.9)]">
-                  Devam Et
-                </span>
-              </button>
+                <Play className="w-4 h-4 text-[#FEF08A] fill-[#FEF08A] shrink-0" aria-hidden="true" />
+                <span>DEVAM ET</span>
+              </SwampButton>
 
-              {/* Secondary Ornate Purple Action: Yeniden Başlat (with inline confirmation guard) */}
               {!confirmRestartOpen ? (
-                <button
-                  type="button"
+                <SwampButton
+                  variant="medium"
                   data-testid="pause-restart-btn"
                   onClick={(e) => {
                     e.currentTarget.blur();
                     setConfirmRestartOpen(true);
                   }}
-                  className="w-full min-h-[48px] rounded-2xl border-2 border-[#d8a556] bg-gradient-to-b from-[#6d2fb0] via-[#511f89] to-[#371360] px-5 py-2.5 font-display text-[16.5px] sm:text-[17.5px] font-black text-[#fff7dc] shadow-[0_5px_14px_rgba(0,0,0,0.5),inset_0_1.5px_0_rgba(255,228,168,0.34)] flex items-center justify-center gap-2.5 cursor-pointer"
+                  className="w-[228px] !min-w-0 !h-[44px]"
+                  textClassName="!text-[13.5px] !px-4"
                 >
-                  <RotateCcw className="w-4.5 h-4.5 text-[#fde68a] stroke-[2.6] shrink-0" aria-hidden="true" />
-                  <span>Yeniden Başlat</span>
-                </button>
+                  <RotateCcw className="w-4 h-4 text-[#FDE68A] stroke-[2.5] shrink-0" aria-hidden="true" />
+                  <span>YENİDEN BAŞLAT</span>
+                </SwampButton>
               ) : (
                 <div
                   data-testid="pause-restart-confirm-box"
-                  className="rounded-2xl border-2 border-[#f59e0b]/85 bg-[#2a153d]/96 px-3.5 py-2.5 text-center shadow-[0_6px_16px_rgba(0,0,0,0.5)]"
+                  className="w-[228px] rounded-xl border-[1.5px] border-[#F59E0B]/85 bg-[#2A153D]/98 px-2.5 py-2 text-center shadow-[0_6px_14px_rgba(0,0,0,0.45)]"
                 >
-                  <p className="text-[12px] font-bold text-[#fef3c7] leading-snug">
+                  <p className="text-[11px] font-bold text-[#FEF3C7] leading-snug">
                     Bölümü baştan başlatmak istediğine emin misin?
                   </p>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
+                  <div className="mt-2 grid grid-cols-2 gap-1.5">
+                    <SwampButton
+                      variant="small"
                       data-testid="pause-restart-cancel-btn"
                       onClick={(e) => {
                         e.currentTarget.blur();
                         setConfirmRestartOpen(false);
                       }}
-                      className="min-h-[38px] rounded-xl border border-[#c8964c]/75 bg-[#3b2357] px-3 py-1.5 text-[12px] font-bold text-[#ede2ff] cursor-pointer"
+                      className="w-full !min-w-0 !h-[36px]"
+                      textClassName="!text-[11px] !px-2"
                     >
                       Vazgeç
-                    </button>
-                    <button
-                      type="button"
+                    </SwampButton>
+                    <SwampButton
+                      variant="small"
                       data-testid="pause-restart-confirm-btn"
                       onClick={(e) => {
                         e.currentTarget.blur();
                         setConfirmRestartOpen(false);
                         onRestart();
                       }}
-                      className="min-h-[38px] rounded-xl border border-[#fde68a] bg-gradient-to-b from-[#f59e0b] to-[#b45309] px-3 py-1.5 text-[12px] font-black text-[#2c1303] cursor-pointer"
+                      className="w-full !min-w-0 !h-[36px]"
+                      textClassName="!text-[11px] !px-2"
                     >
                       Evet, Başlat
-                    </button>
+                    </SwampButton>
                   </div>
                 </div>
               )}
 
-              {/* Secondary Ornate Purple Action: Haritaya Dön */}
               {onReturnToMap && !hud.isAdminTest && (
-                <button
-                  type="button"
+                <SwampButton
+                  variant="medium"
                   data-testid="pause-return-map-btn"
                   onClick={(e) => {
                     e.currentTarget.blur();
                     setConfirmRestartOpen(false);
                     onReturnToMap();
                   }}
-                  className="w-full min-h-[48px] rounded-2xl border-2 border-[#d8a556] bg-gradient-to-b from-[#6d2fb0] via-[#511f89] to-[#371360] px-5 py-2.5 font-display text-[16.5px] sm:text-[17.5px] font-black text-[#fff7dc] shadow-[0_5px_14px_rgba(0,0,0,0.5),inset_0_1.5px_0_rgba(255,228,168,0.34)] flex items-center justify-center gap-2.5 cursor-pointer"
+                  className="w-[228px] !min-w-0 !h-[44px]"
+                  textClassName="!text-[13.5px] !px-4"
                 >
-                  <MapIcon className="w-4.5 h-4.5 text-[#fde68a] shrink-0" aria-hidden="true" />
-                  <span>Haritaya Dön</span>
-                </button>
+                  <MapIcon className="w-4 h-4 text-[#FDE68A] shrink-0" aria-hidden="true" />
+                  <span>HARİTAYA DÖN</span>
+                </SwampButton>
               )}
+
+              <SwampButton
+                variant="medium"
+                data-testid="pause-return-title-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setConfirmRestartOpen(false);
+                  onReturnToTitle();
+                }}
+                className="w-[228px] !min-w-0 !h-[44px]"
+                textClassName="!text-[13.5px] !px-4"
+              >
+                <Home className="w-4 h-4 text-[#FDE68A] shrink-0" aria-hidden="true" />
+                <span>ANA EKRAN</span>
+              </SwampButton>
 
               {canAccessAdmin && onOpenAdminPanel && (
                 <button
@@ -1869,218 +2025,253 @@ export function GameHud({
                     e.currentTarget.blur();
                     onOpenAdminPanel();
                   }}
-                  className="w-full min-h-[38px] rounded-xl border border-[#c8964c]/70 bg-[#2b1942]/92 px-4 py-1.5 text-[12px] font-bold text-[#fde68a] flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-[228px] min-h-[36px] rounded-xl border border-[#C8964C]/70 bg-[#2B1942]/92 px-3 py-1.5 text-[11.5px] font-bold text-[#FDE68A] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Admin Test Paneli</span>
                 </button>
               )}
             </div>
-          </SwampOrnateModalShell>
+          </div>
         </div>
       )}
 
-      {/* GAME OVER & LEVEL 50 COMPLETION MODAL — Minimalist, flat matte, strictly within the Swamp Ghost palette */}
+      {/* GAME OVER & COMPLETION MODAL — Compact ornate purple-gold card matching Pause screen design */}
       {hud.phase === 'gameover' && hud.summary && (
         <div
-          className="fixed inset-0 flex items-center justify-center p-4 sm:p-5 pointer-events-auto"
+          className="fixed inset-0 z-40 flex items-center justify-center p-3.5 sm:p-4 bg-[#070B18]/78 backdrop-blur-[3px] select-none pointer-events-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="gameover-title"
         >
           <div
             data-testid={isCompletedSummary ? 'game-completed-modal' : 'gameover-modal'}
-            className="swamp-panel w-full max-w-[400px] max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-2xl px-5 py-5 sm:px-7 sm:py-6 text-center"
+            className="relative w-full max-w-[346px] max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[24px] border-[2.5px] border-[#E4B355] bg-gradient-to-b from-[#2F1C50] via-[#22143D] to-[#150C2A] px-4 py-4 shadow-[0_22px_54px_rgba(0,0,0,0.82),0_0_0_2px_rgba(24,12,8,0.92),inset_0_1px_0_rgba(255,232,170,0.38)] swamp-modal-enter text-center"
           >
-            {isCompletedSummary && (
-              <div className="mx-auto mb-2 inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-cream)] text-[var(--color-dark)] px-3 py-1 font-mono-num text-[11px] font-extrabold uppercase tracking-[0.14em]">
-                <Crown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>
-                  {hud.summary.levelReached <= MAX_PLAYABLE_RELEASE_LEVEL
-                    ? `LEVEL ${MAX_PLAYABLE_RELEASE_LEVEL} TAMAMLANDI`
-                    : 'LEVEL 50 TAMAMLANDI'}
-                </span>
+            {/* Crisp inner gold hairline rim (matching Pause modal) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-[5px] rounded-[18px] border border-[#E4B355]/30"
+            />
+
+            {/* Proportional purple-gold diamond corner ornaments (matching Pause modal) */}
+            {[
+              '-top-[5px] -left-[5px]',
+              '-top-[5px] -right-[5px]',
+              '-bottom-[5px] -left-[5px]',
+              '-bottom-[5px] -right-[5px]',
+            ].map((corner, idx) => (
+              <span
+                key={idx}
+                aria-hidden="true"
+                className={`pointer-events-none absolute ${corner} z-20 h-3 w-3 rotate-45 rounded-[2px] border border-[#FDE68A] bg-gradient-to-br from-[#F5D0FE] via-[#9333EA] to-[#4C1D95] shadow-[0_0_8px_rgba(192,132,252,0.75)]`}
+              />
+            ))}
+
+            {/* Balanced Purple-Gold Pill Header + Difficulty Crown Crest (matching Pause modal) */}
+            <div className="relative z-10 flex flex-col items-center text-center">
+              {isCompletedSummary && (
+                <div className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-[#FDE68A]/80 bg-gradient-to-b from-[#F59E0B] to-[#B45309] px-2.5 py-0.5 font-mono-num text-[9.5px] font-black uppercase tracking-[0.1em] text-[#FFFBEB] shadow-sm">
+                  <Crown className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>
+                    {hud.summary.levelReached <= MAX_PLAYABLE_RELEASE_LEVEL
+                      ? `LEVEL ${MAX_PLAYABLE_RELEASE_LEVEL} TAMAMLANDI`
+                      : 'LEVEL 50 TAMAMLANDI'}
+                  </span>
+                </div>
+              )}
+
+              <div className="inline-flex items-center justify-center rounded-full border-[1.5px] border-[#F4C45B] bg-gradient-to-b from-[#7B35BF] via-[#5E239E] to-[#3E166E] px-5 py-1.5 shadow-[0_5px_14px_rgba(0,0,0,0.48),inset_0_1.5px_0_rgba(255,232,168,0.45)]">
+                <h2
+                  id="gameover-title"
+                  className="font-display text-[15px] sm:text-[16px] font-black uppercase tracking-[0.05em] text-[#FFF7DA] drop-shadow-[0_1.5px_2px_rgba(18,4,36,0.9)] whitespace-nowrap"
+                >
+                  {isCompletedSummary ? 'OYUN TAMAMLANDI!' : 'OYUN BİTTİ'}
+                </h2>
               </div>
-            )}
 
-            <h2
-              id="gameover-title"
-              className="font-display text-2xl sm:text-3xl font-bold text-[var(--color-light)] tracking-tight"
-            >
-              {isCompletedSummary ? 'Oyun Tamamlandı!' : 'Oyun Bitti'}
-            </h2>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5B55C]/75 bg-[#2A1748]/95 px-2.5 py-0.5 shadow-sm">
+                  <Crown
+                    className="w-3 h-3 text-[#FBBF24] fill-[#FBBF24]/30 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span
+                    data-testid="summary-difficulty"
+                    className="font-display text-[11px] font-black tracking-[0.08em] uppercase text-[#FFF5D2]"
+                  >
+                    {DIFFICULTY_PROFILES[hud.summary.difficulty].label}
+                  </span>
+                </div>
 
-            {/* Selected Difficulty Pill */}
-            <div className="mt-2 inline-flex items-center gap-2 rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] px-3 py-1 font-mono-num text-xs font-bold">
-              <span data-testid="summary-difficulty" className="text-[var(--color-light)]">
-                {DIFFICULTY_PROFILES[hud.summary.difficulty].label}
-              </span>
+                {hud.summary.isNewBest && !hud.summary.isAdminTest && (
+                  <span
+                    data-testid="summary-new-best"
+                    className="inline-flex items-center rounded-lg border border-[#FDE047]/80 bg-[#5B21B6]/80 px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.08em] text-[#FEF08A]"
+                  >
+                    Yeni En İyi
+                  </span>
+                )}
+              </div>
+
+              <p
+                data-testid="summary-reason"
+                className={`mt-1.5 text-[11px] font-bold leading-snug ${
+                  isCompletedSummary ? 'text-[#FDE68A]' : 'text-[#FCA5A5]'
+                }`}
+              >
+                {isCompletedSummary
+                  ? hud.summary.levelReached <= MAX_PLAYABLE_RELEASE_LEVEL
+                    ? 'Dev Hayalet Boss Yenildi · İlk 20 Seviye Tamamlandı!'
+                    : 'Bataklık Canavarı Yenildi · Tüm 50 Seviye Tamamlandı!'
+                  : hud.summary.gameOverReason === 'escaped_limit'
+                  ? `Kaçan Hayalet Limiti Doldu (${hud.summary.missedCount} / ${hud.summary.maxEscapedGhosts})`
+                  : 'Seviye Süresi Doldu'}
+              </p>
+
+              {hud.summary.isAdminTest && (
+                <p
+                  data-testid="summary-admin-isolation"
+                  className="mt-1 rounded-lg border border-[#E5B55C]/60 bg-[#23143D] px-2.5 py-0.5 text-[10px] font-mono-num font-bold text-[#FDE68A]"
+                >
+                  Admin Test Modu · Oyuncu verileri değiştirilmedi
+                </p>
+              )}
             </div>
 
-            {/* Clear Game Over / Victory Reason */}
-            <p
-              data-testid="summary-reason"
-              className={`mt-1.5 text-xs font-semibold ${
-                isCompletedSummary ? 'text-[var(--color-cream)]' : 'text-[var(--color-accent)]'
-              }`}
-            >
-              {isCompletedSummary
-                ? hud.summary.levelReached <= MAX_PLAYABLE_RELEASE_LEVEL
-                  ? 'Dev Hayalet Boss Yenildi · İlk 20 Seviye Tamamlandı! Yeni seviyeler çok yakında.'
-                  : 'Bataklık Canavarı Yenildi · Tüm 50 Seviye Tamamlandı!'
-                : hud.summary.gameOverReason === 'escaped_limit'
-                ? `Kaçan Hayalet Limiti Doldu (${hud.summary.missedCount} / ${hud.summary.maxEscapedGhosts})`
-                : 'Seviye Süresi Doldu'}
-            </p>
-
-            {hud.summary.isAdminTest && (
-              <p
-                data-testid="summary-admin-isolation"
-                className="mt-1.5 rounded-lg bg-[var(--color-background)] border border-[var(--color-cream)]/60 px-2.5 py-1 text-[11px] font-mono-num font-bold text-[var(--color-cream)]"
-              >
-                Admin Test Modu · Oyuncu verileri değiştirilmedi
-              </p>
-            )}
-
-            {hud.summary.isNewBest && !hud.summary.isAdminTest && (
-              <p
-                data-testid="summary-new-best"
-                className="mt-1.5 text-[11px] font-bold tracking-[0.18em] uppercase text-[var(--color-cream)]"
-              >
-                Yeni En İyi Skor
-              </p>
-            )}
-
-            {/* Hero Metric: Toplam Skor */}
-            <div className="mt-3 pb-4 border-b-2 border-[var(--color-swamp)]">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--color-muted)]">
-                Toplam Skor
+            {/* Compact Score Hero Card (Pause modal purple-gold tile palette) */}
+            <div className="relative z-10 mt-2.5 rounded-xl border border-[#C8964C]/75 bg-gradient-to-b from-[#352254]/95 to-[#211538]/95 px-3 py-2 shadow-[inset_0_1px_0_rgba(255,228,162,0.2)]">
+              <div className="text-[9.5px] font-black uppercase tracking-[0.14em] text-[#D8C4F4]">
+                TOPLAM SKOR
               </div>
               <div
                 data-testid="summary-score"
-                className="mt-1 font-mono-num text-5xl font-bold leading-none text-[var(--color-cream)]"
+                className="mt-0.5 font-mono-num text-[32px] font-black leading-none text-[#FEF08A] tabular-nums drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]"
               >
                 {formatScore(hud.summary.score)}
               </div>
-              <div className="mt-1.5 text-xs font-mono-num text-[var(--color-muted)]">
+              <div className="mt-1 font-mono-num text-[10.5px] font-bold text-[#CAB7E8]">
                 En İyi: {formatScore(hud.summary.bestScore)}
               </div>
             </div>
 
-            {/* Minimalist 2x2 Stat Breakdown */}
-            <div className="grid grid-cols-2 border-b-2 border-[var(--color-swamp)] font-mono-num">
-              <div className="py-3 pr-3 border-r-2 border-b-2 border-[var(--color-swamp)]">
-                <div className="text-[10px] uppercase tracking-[0.14em] text-[var(--color-muted)]">
-                  Ulaşılan Level
+            {/* Compact 2x2 Stat Breakdown matching Pause modal stat cells */}
+            <div className="relative z-10 mt-2 grid grid-cols-2 gap-1.5 font-mono-num">
+              <div className="rounded-xl border border-[#C8964C]/65 bg-gradient-to-b from-[#332250]/95 to-[#211538]/95 px-2.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,228,162,0.16)]">
+                <div className="text-[9px] font-black uppercase tracking-[0.1em] text-[#D8C4F4]">
+                  ULAŞILAN LEVEL
                 </div>
                 <div
                   data-testid="summary-level"
-                  className="mt-0.5 text-xl sm:text-2xl font-bold text-[var(--color-light)]"
+                  className="mt-0.5 font-display text-[18px] font-black leading-none text-[#FFF7DC] tabular-nums"
                 >
                   {hud.summary.levelReached}
                 </div>
               </div>
-              <div className="py-3 pl-3 border-b-2 border-[var(--color-swamp)]">
-                <div className="text-[10px] uppercase tracking-[0.14em] text-[var(--color-muted)]">
-                  En Yüksek Combo
+
+              <div className="rounded-xl border border-[#C8964C]/65 bg-gradient-to-b from-[#332250]/95 to-[#211538]/95 px-2.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,228,162,0.16)]">
+                <div className="text-[9px] font-black uppercase tracking-[0.1em] text-[#D8C4F4]">
+                  EN YÜKSEK COMBO
                 </div>
                 <div
                   data-testid="summary-max-combo"
-                  className="mt-0.5 text-xl sm:text-2xl font-bold text-[var(--color-cream)]"
+                  className="mt-0.5 font-display text-[18px] font-black leading-none text-[#FDE68A] tabular-nums"
                 >
                   {hud.summary.maxCombo > 0
                     ? `${formatComboMultiplier(hud.summary.maxCombo)}x`
                     : '0x'}
                   {hud.summary.maxCombo > 0 && (
-                    <span className="ml-1 text-xs font-medium text-[var(--color-muted)]">
+                    <span className="ml-1 text-[10.5px] font-bold text-[#CAB7E8]">
                       ({hud.summary.maxCombo})
                     </span>
                   )}
                 </div>
               </div>
-              <div className="py-3 pr-3 border-r-2 border-[var(--color-swamp)]">
-                <div className="text-[10px] uppercase tracking-[0.14em] text-[var(--color-muted)]">
-                  Yakalanan
+
+              <div className="rounded-xl border border-[#C8964C]/65 bg-gradient-to-b from-[#332250]/95 to-[#211538]/95 px-2.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,228,162,0.16)]">
+                <div className="text-[9px] font-black uppercase tracking-[0.1em] text-[#D8C4F4]">
+                  YAKALANAN
                 </div>
                 <div
                   data-testid="summary-caught"
-                  className="mt-0.5 text-xl sm:text-2xl font-bold text-[var(--color-light)]"
+                  className="mt-0.5 font-display text-[18px] font-black leading-none text-[#FFF7DC] tabular-nums"
                 >
                   {hud.summary.caughtCount}
                 </div>
               </div>
-              <div className="py-3 pl-3">
-                <div className="text-[10px] uppercase tracking-[0.14em] text-[var(--color-muted)]">
-                  Kaçan Hayalet
+
+              <div className="rounded-xl border border-[#C8964C]/65 bg-gradient-to-b from-[#332250]/95 to-[#211538]/95 px-2.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,228,162,0.16)]">
+                <div className="text-[9px] font-black uppercase tracking-[0.1em] text-[#D8C4F4]">
+                  KAÇAN HAYALET
                 </div>
                 <div
                   data-testid="summary-missed"
-                  className="mt-0.5 text-xl sm:text-2xl font-bold text-[var(--color-accent)]"
+                  className="mt-0.5 font-display text-[18px] font-black leading-none text-[#FCA5A5] tabular-nums"
                 >
                   {hud.summary.missedCount}{' '}
-                  <span className="text-xs font-semibold text-[var(--color-muted)]">
+                  <span className="text-[11px] font-bold text-[#CAB7E8]">
                     / {hud.summary.maxEscapedGhosts}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Independent XP, Coin & Rare Life Rewards Earned (strictly separate from Score) */}
+            {/* Compact Reward Strip (XP, Coin & Rare Life) */}
             <div
-              className={`mt-3 grid ${
+              className={`relative z-10 mt-1.5 grid ${
                 hud.summary.earnedLives > 0 ? 'grid-cols-3' : 'grid-cols-2'
-              } gap-2 font-mono-num`}
+              } gap-1.5 font-mono-num`}
             >
-              <div className="rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] px-2.5 py-2 flex items-center justify-between gap-1">
-                <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider text-[var(--color-muted)]">
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--color-cream)] shrink-0" aria-hidden="true" />
+              <div className="rounded-lg border border-[#C8964C]/55 bg-[#24153E]/95 px-2.5 py-1.5 flex items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-wider text-[#D8C4F4]">
+                  <Sparkles className="w-3 h-3 text-[#FDE68A] shrink-0" aria-hidden="true" />
                   Puan
                 </span>
-                <span data-testid="summary-xp" className="text-sm font-extrabold text-[var(--color-light)]">
+                <span data-testid="summary-xp" className="text-[12.5px] font-black text-[#FFF7DC]">
                   +{formatScore(hud.summary.earnedXp)}
                 </span>
               </div>
-              <div className="rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] px-2.5 py-2 flex items-center justify-between gap-1">
-                <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider text-[var(--color-muted)]">
-                  <Coins className="w-3.5 h-3.5 text-[#FACC15] shrink-0" aria-hidden="true" />
+              <div className="rounded-lg border border-[#C8964C]/55 bg-[#24153E]/95 px-2.5 py-1.5 flex items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-wider text-[#D8C4F4]">
+                  <Coins className="w-3 h-3 text-[#FACC15] shrink-0" aria-hidden="true" />
                   Coin
                 </span>
-                <span data-testid="summary-coins" className="text-sm font-extrabold text-[#FACC15]">
+                <span data-testid="summary-coins" className="text-[12.5px] font-black text-[#FACC15]">
                   +{formatScore(hud.summary.earnedCoins)}
                 </span>
               </div>
               {hud.summary.earnedLives > 0 && (
-                <div className="rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] px-2.5 py-2 flex items-center justify-between gap-1">
-                  <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider text-[var(--color-muted)]">
-                    <Heart className="w-3.5 h-3.5 text-[#FB7185] fill-[#FB7185] shrink-0" aria-hidden="true" />
+                <div className="rounded-lg border border-[#C8964C]/55 bg-[#24153E]/95 px-2.5 py-1.5 flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-wider text-[#D8C4F4]">
+                    <Heart className="w-3 h-3 text-[#FB7185] fill-[#FB7185] shrink-0" aria-hidden="true" />
                     Can
                   </span>
-                  <span data-testid="summary-lives" className="text-sm font-extrabold text-[#FDA4AF]">
+                  <span data-testid="summary-lives" className="text-[12.5px] font-black text-[#FDA4AF]">
                     +{formatScore(hud.summary.earnedLives)}
                   </span>
                 </div>
               )}
             </div>
 
-            {/* Online Leaderboard Status & Rank Readout */}
+            {/* Streamlined Compact Online Rank Bar */}
             <div
               data-testid="summary-online-status"
-              className="mt-3 rounded-xl bg-[var(--color-background)] border border-[var(--color-swamp)] px-3.5 py-2.5 text-left"
+              className="relative z-10 mt-1.5 rounded-lg border border-[#C8964C]/45 bg-[#1D1033]/92 px-2.5 py-1.5 text-left"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--color-cream)]">
+                <span className="text-[9.5px] font-black uppercase tracking-[0.12em] text-[#FDE68A]">
                   Online Sıralama
                 </span>
                 {submitFeedback.rank !== null && (
                   <span
                     data-testid="summary-online-rank"
-                    className="font-mono-num text-xs font-extrabold px-2 py-0.5 rounded bg-[var(--color-cream)] text-[var(--color-dark)]"
+                    className="font-mono-num text-[11px] font-black px-1.5 py-0.5 rounded bg-[#FDE047] text-[#241305]"
                   >
                     #{submitFeedback.rank}
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-xs text-[var(--color-light)] leading-snug">
+              <p className="mt-0.5 text-[11px] text-[#E9DDFB] leading-snug">
                 {submitFeedback.status === 'submitting'
                   ? 'Skorun doğrulanıyor ve sıralamaya kaydediliyor...'
                   : submitFeedback.message || 'Oyun özeti hazır.'}
@@ -2090,7 +2281,7 @@ export function GameHud({
                 <button
                   type="button"
                   onClick={() => void onSignIn()}
-                  className="swamp-btn-secondary mt-2 w-full py-1.5 px-3 rounded-lg text-xs font-bold cursor-pointer"
+                  className="mt-1.5 w-full rounded-lg border border-[#E4B355]/75 bg-[#3B1E66] py-1 px-2.5 text-[11px] font-bold text-[#FFF4CC] hover:brightness-110 cursor-pointer"
                 >
                   Google ile Giriş Yap ve Sıralamaya Katıl
                 </button>
@@ -2100,115 +2291,163 @@ export function GameHud({
                 <button
                   type="button"
                   onClick={() => void onRetryPending()}
-                  className="swamp-btn-secondary mt-2 w-full py-1.5 px-3 rounded-lg text-xs font-bold cursor-pointer"
+                  className="mt-1.5 w-full rounded-lg border border-[#E4B355]/75 bg-[#3B1E66] py-1 px-2.5 text-[11px] font-bold text-[#FFF4CC] hover:brightness-110 cursor-pointer"
                 >
                   Skoru Şimdi Gönder
                 </button>
               )}
             </div>
 
-            {/* Game Over / Completion Primary Actions */}
-            <div className="mt-4 flex flex-col gap-2">
+            {/* Clean Purple-Gold Action Buttons matching Pause modal */}
+            <div className="relative z-10 mt-3 flex flex-col gap-2">
               {!isCompletedSummary && (
                 <>
-                  <button
-                    type="button"
-                    data-testid="revive-ad-btn"
-                    disabled={reviveBusy || hud.summary.reviveUsedInSession || !rewardedAdAvailable}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      void onReviveWithAd();
-                    }}
-                    className="swamp-btn-primary w-full min-h-[48px] px-5 py-2.5 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
-                  >
-                    <Tv className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{reviveBusy ? 'REKLAM YÜKLENİYOR...' : 'REKLAM İZLE +1 CAN'}</span>
-                  </button>
+                  {(!hud.summary.reviveUsedInSession && rewardedAdAvailable) ||
+                  liveExtraLives > 0 ? (
+                    <div className="flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="revive-ad-btn"
+                        disabled={reviveBusy || hud.summary.reviveUsedInSession || !rewardedAdAvailable}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          void onReviveWithAd();
+                        }}
+                        className="w-full min-h-[40px] rounded-xl border border-[#F4C45B]/85 bg-gradient-to-b from-[#6C2CB2] to-[#3F1670] px-4 py-1.5 font-display text-[12.5px] font-black uppercase tracking-[0.04em] text-[#FFF7DA] shadow-md flex items-center justify-center gap-1.5 hover:brightness-110 cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+                      >
+                        <Tv className="w-3.5 h-3.5 text-[#FEF08A] shrink-0" aria-hidden="true" />
+                        <span>{reviveBusy ? 'REKLAM YÜKLENİYOR...' : 'REKLAM İZLE +1 CAN'}</span>
+                      </button>
 
-                  {hud.summary.reviveUsedInSession ? (
-                    <p
-                      data-testid="revive-ad-status"
-                      className="text-[11px] font-medium text-[var(--color-muted)]"
+                      {liveExtraLives > 0 && (
+                        <button
+                          type="button"
+                          data-testid="revive-life-btn"
+                          disabled={reviveBusy}
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            void onReviveWithExtraLife();
+                          }}
+                          className="w-full min-h-[38px] rounded-xl border border-[#E4B355]/75 bg-[#2A184A] px-4 py-1.5 font-display text-[12px] font-black uppercase tracking-[0.04em] text-[#FFF4CC] flex items-center justify-center gap-1.5 hover:brightness-110 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                        >
+                          <Heart className="w-3.5 h-3.5 text-[#FB7185] fill-[#FB7185] shrink-0" aria-hidden="true" />
+                          <span>EKSTRA CAN KULLAN ({formatScore(liveExtraLives)})</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="revive-ad-btn"
+                      disabled={true}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        void onReviveWithAd();
+                      }}
+                      className="hidden"
+                      aria-hidden="true"
                     >
-                      Bu oyunda reklam ile devam hakkı zaten kullanıldı.
-                    </p>
-                  ) : !rewardedAdAvailable ? (
-                    <p
-                      data-testid="revive-ad-status"
-                      className="text-[11px] font-medium text-[var(--color-muted)]"
-                    >
-                      Ödüllü reklam şu anda bu ortamda aktif değil.
-                    </p>
-                  ) : null}
+                      REKLAM İZLE +1 CAN
+                    </button>
+                  )}
 
                   {reviveNotice && (
                     <p
                       data-testid="revive-notice"
                       role="alert"
-                      className="text-xs font-semibold text-[#FDA4AF]"
+                      className="text-[11px] font-semibold text-[#FDA4AF]"
                     >
                       {reviveNotice}
                     </p>
                   )}
-
-                  {liveExtraLives > 0 && (
-                    <button
-                      type="button"
-                      data-testid="revive-life-btn"
-                      disabled={reviveBusy}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        void onReviveWithExtraLife();
-                      }}
-                      className="swamp-btn-secondary w-full min-h-[46px] px-5 py-2 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                    >
-                      <Heart className="w-4 h-4 text-[#FB7185] fill-[#FB7185] shrink-0" aria-hidden="true" />
-                      <span>EKSTRA CAN KULLAN ({formatScore(liveExtraLives)})</span>
-                    </button>
-                  )}
                 </>
               )}
 
-              <button
-                type="button"
-                data-start="true"
-                data-testid="play-again-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onRestart();
-                }}
-                className={`${
-                  !isCompletedSummary && !hud.summary.reviveUsedInSession && rewardedAdAvailable
-                    ? 'swamp-btn-secondary'
-                    : 'swamp-btn-primary'
-                } w-full min-h-[48px] px-6 py-2.5 rounded-xl font-bold text-base flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap`}
+              <div
+                data-testid="gameover-primary-actions"
+                className="grid grid-cols-[minmax(0,0.86fr)_minmax(0,1.42fr)_minmax(0,0.86fr)] gap-1.5 sm:gap-2"
               >
-                <RestartIcon />
-                <span>{isCompletedSummary ? 'YENİDEN OYNA' : 'YENİDEN BAŞLA'}</span>
-              </button>
+                <SwampButton
+                  variant="small"
+                  data-testid="gameover-next-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    if (onReturnToMap) {
+                      onReturnToMap();
+                    } else {
+                      onReturnToTitle();
+                    }
+                  }}
+                  className="w-full !h-[46px] !min-w-0"
+                  textClassName="!px-1 !gap-1 !text-[10px] sm:!text-[11.5px] whitespace-nowrap"
+                >
+                  <PlayIcon />
+                  <span>İleri</span>
+                </SwampButton>
 
-              <button
-                type="button"
-                data-testid="gameover-leaderboard-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenLeaderboard(hud.summary?.difficulty);
-                }}
-                className="swamp-btn-secondary w-full min-h-[44px] px-5 py-2 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
-              >
-                <Trophy className="w-4 h-4 text-[var(--color-cream)]" aria-hidden="true" />
-                <span>Sıralamayı Gör</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onReturnToTitle();
-                }}
-                className="w-full min-h-[40px] px-4 py-1.5 rounded-xl text-sm font-semibold text-[var(--color-cream)] hover:text-[var(--color-light)] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Zorluk Değiştir / Ana Ekran
-              </button>
+                <SwampButton
+                  variant="small"
+                  data-start="true"
+                  data-testid="play-again-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onRestart();
+                  }}
+                  className="w-full !h-[46px] !min-w-0"
+                  textClassName="!px-1 !gap-1 !text-[9.5px] sm:!text-[11px] whitespace-nowrap"
+                >
+                  <RestartIcon />
+                  <span>Tekrar Oyna</span>
+                </SwampButton>
+
+                <SwampButton
+                  variant="small"
+                  data-testid="gameover-map-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    if (onReturnToMap) {
+                      onReturnToMap();
+                    } else {
+                      onReturnToTitle();
+                    }
+                  }}
+                  className="w-full !h-[46px] !min-w-0"
+                  textClassName="!px-1 !gap-1 !text-[10px] sm:!text-[11.5px] whitespace-nowrap"
+                >
+                  <MapIcon className="w-3.5 h-3.5 text-[#FEF08A] shrink-0" aria-hidden="true" />
+                  <span>Harita</span>
+                </SwampButton>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <SwampButton
+                  variant="mini"
+                  data-testid="gameover-leaderboard-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onOpenLeaderboard(hud.summary?.difficulty);
+                  }}
+                  className="w-full !h-[36px]"
+                  textClassName="!text-[10.5px]"
+                >
+                  <Trophy className="w-3 h-3 text-[#FEF08A] shrink-0" aria-hidden="true" />
+                  <span>Sıralama</span>
+                </SwampButton>
+
+                <SwampButton
+                  variant="mini"
+                  data-testid="gameover-home-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onReturnToTitle();
+                  }}
+                  className="w-full !h-[36px]"
+                  textClassName="!text-[10.5px]"
+                >
+                  <Home className="w-3 h-3 text-[#FEF08A] shrink-0" aria-hidden="true" />
+                  <span>Ana Ekran</span>
+                </SwampButton>
+              </div>
             </div>
           </div>
         </div>
@@ -2216,3 +2455,6 @@ export function GameHud({
     </div>
   );
 }
+
+export const GameHud = React.memo(GameHudInner);
+

@@ -347,6 +347,7 @@ test('D. Player Settings clamp volumes, persist cleanly, and expose valid visual
       sfxVolume: -15, // should clamp to 0
       vibrationEnabled: false,
       visualEffectIntensity: 'low',
+      performanceMode: 'auto',
       showHelperCompanion: false,
       parentalPurchaseProtection: true,
     },

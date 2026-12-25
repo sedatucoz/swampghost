@@ -18,8 +18,10 @@ import {
   PHOENIX_HELPER_ID,
 } from './helperCompanion';
 import {
+  consumeAbilityCharge,
   createInitialGoldWallet,
   creditGoldToWallet,
+  getAbilityChargeBreakdown,
   grantAbilityChargeToWallet,
   grantPurchasedCatalogHelperToWallet,
   grantVerifiedDragonEvolution,
@@ -28,6 +30,7 @@ import {
   normalizeGoldWallet,
   purchaseAbilityPack,
   purchaseCatalogHelperWithGold,
+  purchaseCatalogItem,
   saveGoldWallet,
   selectActiveHelper,
   setWalletHelperEnabled,
@@ -254,11 +257,17 @@ test('Inventories, helpers, helper levels, equipped helper, and silhouette unloc
   assert.equal(wallet.equippedHelperId, 'helper_candle');
   assert.equal(wallet.helperEnabled, false);
 
-  // Switch to Usta (master): MUST start with a clean empty inventory & zero helpers!
+  // Switch to Usta (master): earned items & helpers MUST stay isolated on Bebek,
+  // while Gold-purchased ability charges (2 magic_lantern bought for 10 Gold) remain shared!
   wallet = switchGoldWalletDifficulty(wallet, 'master', { persist: true, storage });
   assert.equal(wallet.activeDifficulty, 'master');
   assert.equal(wallet.abilityCharges.ability_hourglass, 0);
-  assert.equal(wallet.abilityCharges.ability_magic_lantern, 0);
+  assert.equal(wallet.abilityCharges.ability_magic_lantern, 2);
+  assert.deepEqual(getAbilityChargeBreakdown(wallet, 'ability_magic_lantern'), {
+    total: 2,
+    difficultyEarned: 0,
+    sharedPurchased: 2,
+  });
   assert.equal(wallet.ownedItemIds.includes('helper_candle'), false);
   assert.equal(wallet.ownedItemIds.includes(DRAGON_HELPER_ID), false);
   assert.equal(wallet.helperLevels['helper_candle'], undefined);
@@ -386,6 +395,117 @@ test('Crystal helper purchase via grantPurchasedCatalogHelperToWallet stays isol
     }).wallet.ownedItemIds.includes('helper_electric'),
     true
   );
+});
+
+test('Gameplay-earned items stay strictly per difficulty while Gold-purchased items are shared across Kolay/Normal/Usta and consumed earned-first', () => {
+  const storage = createMemoryStorage();
+  let wallet = createInitialGoldWallet(2000, 'easy');
+
+  // 1) Earn 2 Hourglass on Kolay (level gift / chest) -> strictly Kolay-only
+  wallet = grantAbilityChargeToWallet(wallet, 'ability_hourglass', 2, {
+    sourceLabel: 'Seviye 2 Hediyesi',
+  }).wallet;
+  assert.deepEqual(getAbilityChargeBreakdown(wallet, 'ability_hourglass'), {
+    total: 2,
+    difficultyEarned: 2,
+    sharedPurchased: 0,
+  });
+
+  // 2) Buy 1 Hourglass via Gold in Shop (purchaseCatalogItem) + 2 Magic Net pack via Gold (purchaseAbilityPack)
+  const singleBuy = purchaseCatalogItem(wallet, 'ability_hourglass', {
+    storage,
+    persist: true,
+  });
+  assert.equal(singleBuy.ok, true);
+  wallet = singleBuy.wallet;
+
+  const packBuy = purchaseAbilityPack(wallet, 'ability_magic_net', 2, 120, {
+    storage,
+    idempotencyKey: 'sec18_gold_pack_net',
+  });
+  assert.equal(packBuy.ok, true);
+  wallet = packBuy.wallet;
+
+  // On Kolay: Hourglass = 2 earned + 1 shared = 3; Magic Net = 0 earned + 2 shared = 2
+  assert.deepEqual(getAbilityChargeBreakdown(wallet, 'ability_hourglass'), {
+    total: 3,
+    difficultyEarned: 2,
+    sharedPurchased: 1,
+  });
+  assert.deepEqual(getAbilityChargeBreakdown(wallet, 'ability_magic_net'), {
+    total: 2,
+    difficultyEarned: 0,
+    sharedPurchased: 2,
+  });
+
+  // 3) Switch to Normal -> Kolay's earned Hourglass is NOT available, ONLY Gold-purchased shared charges are!
+  wallet = switchGoldWalletDifficulty(wallet, 'normal', { persist: true, storage });
+  assert.deepEqual(getAbilityChargeBreakdown(wallet, 'ability_hourglass'), {
+    total: 1,
+    difficultyEarned: 0,
+    sharedPurchased: 1,
+  });
+  assert.deepEqual(getAbilityChargeBreakdown(wallet, 'ability_magic_net'), {
+    total: 2,
+    difficultyEarned: 0,
+    sharedPurchased: 2,
+  });
+
+  // 4) Earn 1 Magic Net on Normal -> Normal has 1 earned + 2 shared = 3
+  wallet = grantAbilityChargeToWallet(wallet, 'ability_magic_net', 1, {
+    sourceLabel: 'Normal Sandık',
+  }).wallet;
+  assert.deepEqual(getAbilityChargeBreakdown(wallet, 'ability_magic_net'), {
+    total: 3,
+    difficultyEarned: 1,
+    sharedPurchased: 2,
+  });
+
+  // 5) Use 1 Magic Net on Normal -> consumes Normal's difficulty-earned charge FIRST, preserving 2 shared!
+  const use1 = consumeAbilityCharge(wallet, 'ability_magic_net', { persist: true, storage });
+  assert.equal(use1.ok, true);
+  wallet = use1.wallet;
+  assert.deepEqual(getAbilityChargeBreakdown(wallet, 'ability_magic_net'), {
+    total: 2,
+    difficultyEarned: 0,
+    sharedPurchased: 2,
+  });
+
+  // 6) Use 1 more Magic Net on Normal -> now consumes 1 shared charge -> 1 shared left globally
+  const use2 = consumeAbilityCharge(wallet, 'ability_magic_net', { persist: true, storage });
+  assert.equal(use2.ok, true);
+  wallet = use2.wallet;
+  assert.deepEqual(getAbilityChargeBreakdown(wallet, 'ability_magic_net'), {
+    total: 1,
+    difficultyEarned: 0,
+    sharedPurchased: 1,
+  });
+
+  // 7) Switch to Usta -> sees 1 shared Hourglass & 1 shared Magic Net, 0 earned
+  wallet = switchGoldWalletDifficulty(wallet, 'master', { persist: true, storage });
+  assert.deepEqual(getAbilityChargeBreakdown(wallet, 'ability_hourglass'), {
+    total: 1,
+    difficultyEarned: 0,
+    sharedPurchased: 1,
+  });
+  assert.deepEqual(getAbilityChargeBreakdown(wallet, 'ability_magic_net'), {
+    total: 1,
+    difficultyEarned: 0,
+    sharedPurchased: 1,
+  });
+
+  // 8) Reload from storage back into Kolay -> Kolay STILL has its 2 earned Hourglass + 1 shared = 3!
+  const reloadedEasy = loadGoldWallet(0, storage, 'easy');
+  assert.deepEqual(getAbilityChargeBreakdown(reloadedEasy, 'ability_hourglass'), {
+    total: 3,
+    difficultyEarned: 2,
+    sharedPurchased: 1,
+  });
+  assert.deepEqual(getAbilityChargeBreakdown(reloadedEasy, 'ability_magic_net'), {
+    total: 1,
+    difficultyEarned: 0,
+    sharedPurchased: 1,
+  });
 });
 
 // ============================================================================

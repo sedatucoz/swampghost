@@ -13,6 +13,28 @@ export const MAX_CINEMATIC_AUTO_RETRIES = 2;
 export const CINEMATIC_LOAD_TIMEOUT_MS = 12000;
 export const CINEMATIC_RETRY_DELAYS_MS: readonly number[] = [500, 1100];
 
+/**
+ * Resolves a relative path under `public/` (e.g. `assets/ui/buttons/button_primary_large.png`)
+ * safely across Vite root dev server, subpath previews, and Capacitor Android WebView builds.
+ */
+export function resolvePublicAssetUrl(
+  relativePath: string,
+  baseUrlOverride?: string
+): string {
+  const cleaned = relativePath.replace(/^\/+/, '');
+  const rawBase =
+    baseUrlOverride !== undefined
+      ? baseUrlOverride
+      : (import.meta as unknown as { env?: { BASE_URL?: string } })?.env?.BASE_URL ?? '/';
+  const normalizedBase =
+    typeof rawBase === 'string' && rawBase.length > 0
+      ? rawBase.endsWith('/')
+        ? rawBase
+        : `${rawBase}/`
+      : '/';
+  return `${normalizedBase}${cleaned}`;
+}
+
 export type VideoFailureKind =
   | 'autoplay_blocked'
   | 'media_error'

@@ -970,3 +970,72 @@ export function buildHelperCompanionHudInfo(
     flashActive: companion.lastAutoCatchFlashTimer > 0,
   };
 }
+
+export interface HelperLiveCounterDisplay {
+  readonly visible: boolean;
+  readonly kind: 'seconds' | 'taps' | 'none';
+  readonly value: number;
+  readonly text: string;
+}
+
+/**
+ * Formats the live remaining countdown beside the HUD helper ghost icon:
+ * - Timed helpers -> remaining seconds until next attack (e.g. "8 sn")
+ * - Tap-assisted helpers -> remaining player taps until next activation (e.g. "12 dokunuş")
+ * - Continuous helpers (e.g. Dragon) or exhausted/inactive state -> hidden (no unnecessary counter)
+ */
+export function formatHelperLiveCounter(
+  info:
+    | Pick<
+        HelperCompanionHudInfo,
+        | 'helperId'
+        | 'enabled'
+        | 'isContinuousAttack'
+        | 'attackMode'
+        | 'autoAttackTimerSec'
+        | 'autoAttackIntervalSec'
+        | 'validTapCount'
+        | 'effectiveTapInterval'
+        | 'phoenixQuotaExhausted'
+      >
+    | null
+    | undefined
+): HelperLiveCounterDisplay {
+  if (!info || !info.enabled) {
+    return { visible: false, kind: 'none', value: 0, text: '' };
+  }
+  if (info.isContinuousAttack) {
+    return { visible: false, kind: 'none', value: 0, text: '' };
+  }
+  if (info.helperId === PHOENIX_HELPER_ID && info.phoenixQuotaExhausted) {
+    return { visible: false, kind: 'none', value: 0, text: '' };
+  }
+  if (info.attackMode === 'timed_real_attack' && info.autoAttackIntervalSec > 0) {
+    const remainingSec = Math.max(
+      0,
+      Math.ceil(info.autoAttackIntervalSec - info.autoAttackTimerSec)
+    );
+    if (remainingSec <= 0) {
+      return { visible: false, kind: 'none', value: 0, text: '' };
+    }
+    return {
+      visible: true,
+      kind: 'seconds',
+      value: remainingSec,
+      text: `${remainingSec} sn`,
+    };
+  }
+  if (info.attackMode === 'tap_assisted' && info.effectiveTapInterval > 0) {
+    const remainingTaps = Math.max(0, info.effectiveTapInterval - info.validTapCount);
+    if (remainingTaps <= 0) {
+      return { visible: false, kind: 'none', value: 0, text: '' };
+    }
+    return {
+      visible: true,
+      kind: 'taps',
+      value: remainingTaps,
+      text: `${remainingTaps} dokunuş`,
+    };
+  }
+  return { visible: false, kind: 'none', value: 0, text: '' };
+}

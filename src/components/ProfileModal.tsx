@@ -15,7 +15,6 @@ import {
   Star,
   UploadCloud,
   User as UserIcon,
-  X,
 } from 'lucide-react';
 import {
   createInitialGoldWallet,
@@ -33,6 +32,7 @@ import {
 import { validateUsername } from '../game/username';
 import type { PlayerProfileData } from '../services/leaderboardService';
 import { ShopItemArt } from './ShopItemArt';
+import { SwampButton, SwampIconButton } from './SwampButton';
 
 interface ProfileModalProps {
   open: boolean;
@@ -194,14 +194,12 @@ export function ProfileModal({
               </div>
             </div>
           </div>
-          <button
-            type="button"
+          <SwampIconButton
+            variant="close"
+            sizePx={38}
             onClick={onClose}
             aria-label="Profili Kapat"
-            className="swamp-icon-btn w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          />
         </div>
 
         <div className="p-4 sm:p-5 space-y-5">
@@ -218,8 +216,8 @@ export function ProfileModal({
               </div>
             </div>
             {isSignedIn ? (
-              <button
-                type="button"
+              <SwampButton
+                variant="small"
                 disabled={authBusy}
                 onClick={async () => {
                   setAuthBusy(true);
@@ -229,14 +227,15 @@ export function ProfileModal({
                     setAuthBusy(false);
                   }
                 }}
-                className="swamp-btn-secondary px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="!h-[40px] !min-w-[112px]"
+                textClassName="!px-3 !text-[11.5px]"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-3.5 h-3.5 text-[#FEF08A]" />
                 <span>Çıkış Yap</span>
-              </button>
+              </SwampButton>
             ) : (
-              <button
-                type="button"
+              <SwampButton
+                variant="small"
                 disabled={authBusy}
                 onClick={async () => {
                   setAuthBusy(true);
@@ -246,11 +245,12 @@ export function ProfileModal({
                     setAuthBusy(false);
                   }
                 }}
-                className="swamp-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="!h-[40px] !min-w-[156px]"
+                textClassName="!px-3.5 !text-[11.5px] !normal-case"
               >
-                <LogIn className="w-3.5 h-3.5" />
+                <LogIn className="w-3.5 h-3.5 text-[#FEF08A]" />
                 <span>{authBusy ? 'Bağlanıyor...' : 'Google ile Giriş Yap'}</span>
-              </button>
+              </SwampButton>
             )}
           </div>
 
@@ -355,14 +355,15 @@ export function ProfileModal({
                 placeholder="Örn: Bataklik_Avcisi"
                 className="flex-1 min-w-0 rounded-xl bg-[var(--color-background)] border-2 border-[var(--color-swamp)] focus:border-[var(--color-cream)] focus:outline-none px-3.5 py-2.5 text-sm font-semibold text-[var(--color-light)] select-text"
               />
-              <button
+              <SwampButton
                 type="submit"
+                variant="confirm"
                 disabled={saving || !liveCheck.valid}
-                className="swamp-btn-primary px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                className="!h-[44px] !min-w-[120px] shrink-0"
+                textClassName="!text-[12px] sm:!text-[13px]"
               >
-                <Check className="w-4 h-4" />
                 <span>{saving ? 'Kaydediliyor' : 'Kaydet'}</span>
-              </button>
+              </SwampButton>
             </div>
             {!liveCheck.valid && nameInput.length > 0 && !feedback && (
               <p className="text-xs text-[var(--color-cream)]" role="alert">

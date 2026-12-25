@@ -20,8 +20,14 @@ import {
 import { MAX_PLAYABLE_RELEASE_LEVEL } from './levels';
 import {
   getDifficultyMapProgress,
+  getHighestCompletedLevelFromProgress,
   type WorldMapProgressStore,
 } from './mapProgress';
+import {
+  DEFAULT_PERFORMANCE_MODE,
+  normalizePerformanceProfileMode,
+  type PerformanceProfileMode,
+} from './performanceProfile';
 import {
   COLLECTION_CATALOG,
   isCollectionEntryDiscovered,
@@ -142,18 +148,17 @@ function getBestScoreByDifficulty(
 }
 
 /**
- * Derives a clear, kid-friendly Player Level (1..50) from cumulative account EXP
- * and highest completed level across the 5 difficulties.
+ * Derives Player Level strictly from the highest successfully completed level
+ * across difficulties (0 before Level 1 is cleared, 1 after Level 1, 5 after Level 5, 20 after Level 20).
+ * Never counts XP inflation, unlocked-but-unfinished levels, or abandoned runs.
  */
 export function computePlayerAccountLevel(
-  totalXp: number,
-  highestUnlockedAcrossDifficulties: number
+  _totalXp: number,
+  highestCompletedAcrossDifficulties: number
 ): { readonly level: number; readonly title: string } {
-  const safeXp = Math.max(0, Math.floor(totalXp));
-  const xpLevel = 1 + Math.floor(Math.sqrt(safeXp / 450));
   const level = Math.max(
-    1,
-    Math.min(50, Math.max(xpLevel, Math.floor(highestUnlockedAcrossDifficulties)))
+    0,
+    Math.min(50, Math.floor(Number.isFinite(highestCompletedAcrossDifficulties) ? highestCompletedAcrossDifficulties : 0))
   );
 
   let title = 'Bataklık Çırağı';
@@ -176,7 +181,7 @@ export function buildPlayerProfileOverview(params: {
   let totalMapXp = 0;
   let totalCompletedLevels = 0;
   let totalStars = 0;
-  let highestUnlockedAcross = 1;
+  let highestCompletedAcross = 0;
   let level10BossDefeatedAny = false;
   let level20BossDefeatedAny = false;
   let distinctDifficultyBossClears = 0;
@@ -218,9 +223,9 @@ export function buildPlayerProfileOverview(params: {
     totalMapXp += diffXp;
     totalCompletedLevels += completedCount;
     totalStars += earnedStars;
-    highestUnlockedAcross = Math.max(
-      highestUnlockedAcross,
-      Math.max(1, Math.min(MAX_PLAYABLE_RELEASE_LEVEL, mapProg.highestUnlockedLevel || 1))
+    highestCompletedAcross = Math.max(
+      highestCompletedAcross,
+      getHighestCompletedLevelFromProgress(mapProg)
     );
 
     const bestScore = Math.max(getBestScoreByDifficulty(profile, diffId), bestMapScore);
@@ -247,7 +252,7 @@ export function buildPlayerProfileOverview(params: {
   const totalXp = Math.max(Math.max(0, Math.floor(profile.totalXp || 0)), totalMapXp);
   const { level: playerLevel, title: playerTitle } = computePlayerAccountLevel(
     totalXp,
-    highestUnlockedAcross
+    highestCompletedAcross
   );
 
   // Total catches across Stage 9 progression stats + collection catches
@@ -1006,6 +1011,8 @@ export interface PlayerSettingsState {
   readonly vibrationEnabled: boolean;
   /** Visual effect intensity level */
   readonly visualEffectIntensity: VisualEffectIntensity;
+  /** Visual performance profile mode ('auto' default or manual lock) */
+  readonly performanceMode: PerformanceProfileMode;
   /** Whether the active Helper Companion widget is displayed during gameplay */
   readonly showHelperCompanion: boolean;
   /** Optional parental purchase lock requiring Parental Gate before shop/store purchases */
@@ -1018,6 +1025,7 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettingsState = Object.freeze({
   sfxVolume: 85,
   vibrationEnabled: true,
   visualEffectIntensity: 'normal',
+  performanceMode: DEFAULT_PERFORMANCE_MODE,
   showHelperCompanion: true,
   parentalPurchaseProtection: false,
 });
@@ -1049,6 +1057,7 @@ export function normalizePlayerSettings(raw: unknown): PlayerSettingsState {
         ? obj.vibrationEnabled
         : DEFAULT_PLAYER_SETTINGS.vibrationEnabled,
     visualEffectIntensity: normalizeIntensity(obj.visualEffectIntensity),
+    performanceMode: normalizePerformanceProfileMode(obj.performanceMode),
     showHelperCompanion:
       typeof obj.showHelperCompanion === 'boolean'
         ? obj.showHelperCompanion

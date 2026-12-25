@@ -239,7 +239,7 @@ test('Item 4: New ghost intros appear only inside OYUNA BAŞLA? on first unlock 
   assert.ok(startModalSrc.includes('start-confirm-ghost-intro-skip'), 'StartConfirmModal must include ATLA skip button');
 });
 
-test('Item 12: Multi-tap badge sits beside ghost outside silhouette and partial hits emit zero DOKUNUŞ KALDI text', () => {
+test('Item 12: Multi-tap badge centers directly above ghost silhouette and partial hits emit zero DOKUNUŞ KALDI text', () => {
   const centerPlacement = computeMultiHitBadgePlacement({
     minX: 155,
     maxX: 235,
@@ -249,8 +249,9 @@ test('Item 12: Multi-tap badge sits beside ghost outside silhouette and partial 
     viewportWidth: 390,
     viewportHeight: 844,
   });
-  assert.equal(centerPlacement.side, 'right');
-  assert.ok(centerPlacement.cx > 235, 'Badge must sit outside ghost body on right');
+  assert.equal(centerPlacement.side, 'top');
+  assert.equal(centerPlacement.cx, 195, 'Badge must be horizontally centered above ghost');
+  assert.ok(centerPlacement.cy + centerPlacement.radius < 440, 'Badge must sit cleanly above ghost head');
 
   const nearRightPlacement = computeMultiHitBadgePlacement({
     minX: 310,
@@ -261,8 +262,9 @@ test('Item 12: Multi-tap badge sits beside ghost outside silhouette and partial 
     viewportWidth: 390,
     viewportHeight: 844,
   });
-  assert.equal(nearRightPlacement.side, 'left', 'Badge must flip to left near right edge');
-  assert.ok(nearRightPlacement.cx < 310, 'Flipped badge must sit outside ghost body on left');
+  assert.equal(nearRightPlacement.side, 'top', 'Badge stays centered above ghost near right edge');
+  assert.equal(nearRightPlacement.cx, 345, 'Badge remains horizontally centered on near-edge ghost');
+  assert.ok(nearRightPlacement.cy + nearRightPlacement.radius < 440, 'Badge stays cleanly above ghost head');
 
   // Verify partial tap on 2-tap Tall Ghost decrements HP cleanly without DOKUNUŞ KALDI text
   const rng = makeSeededRng(20261201);

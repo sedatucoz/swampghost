@@ -1,0 +1,215 @@
+{
+  "atlas": "assets/ui/buttons/buttons_atlas.png",
+  "width": 1024,
+  "height": 480,
+  "frames": {
+    "button_primary_large": {
+      "file": "assets/ui/buttons/button_primary_large.png",
+      "x": 8,
+      "y": 8,
+      "w": 290,
+      "h": 104,
+      "kind": "capsule_normal"
+    },
+    "button_primary_medium": {
+      "file": "assets/ui/buttons/button_primary_medium.png",
+      "x": 306,
+      "y": 8,
+      "w": 240,
+      "h": 84,
+      "kind": "capsule_normal"
+    },
+    "button_primary_small": {
+      "file": "assets/ui/buttons/button_primary_small.png",
+      "x": 554,
+      "y": 8,
+      "w": 180,
+      "h": 64,
+      "kind": "capsule_normal"
+    },
+    "button_primary_mini": {
+      "file": "assets/ui/buttons/button_primary_mini.png",
+      "x": 742,
+      "y": 8,
+      "w": 136,
+      "h": 48,
+      "kind": "capsule_normal"
+    },
+    "button_primary_large_pressed": {
+      "file": "assets/ui/buttons/button_primary_large_pressed.png",
+      "x": 8,
+      "y": 120,
+      "w": 290,
+      "h": 104,
+      "kind": "capsule_pressed"
+    },
+    "button_primary_medium_pressed": {
+      "file": "assets/ui/buttons/button_primary_medium_pressed.png",
+      "x": 306,
+      "y": 120,
+      "w": 240,
+      "h": 84,
+      "kind": "capsule_pressed"
+    },
+    "button_primary_small_pressed": {
+      "file": "assets/ui/buttons/button_primary_small_pressed.png",
+      "x": 554,
+      "y": 120,
+      "w": 180,
+      "h": 64,
+      "kind": "capsule_pressed"
+    },
+    "button_primary_mini_pressed": {
+      "file": "assets/ui/buttons/button_primary_mini_pressed.png",
+      "x": 742,
+      "y": 120,
+      "w": 136,
+      "h": 48,
+      "kind": "capsule_pressed"
+    },
+    "button_icon_back": {
+      "file": "assets/ui/buttons/button_icon_back.png",
+      "x": 886,
+      "y": 120,
+      "w": 56,
+      "h": 56,
+      "kind": "icon"
+    },
+    "button_icon_close": {
+      "file": "assets/ui/buttons/button_icon_close.png",
+      "x": 950,
+      "y": 120,
+      "w": 48,
+      "h": 48,
+      "kind": "icon"
+    },
+    "button_icon_round": {
+      "file": "assets/ui/buttons/button_icon_round.png",
+      "x": 8,
+      "y": 232,
+      "w": 56,
+      "h": 56,
+      "kind": "icon"
+    },
+    "button_icon_round_pressed": {
+      "file": "assets/ui/buttons/button_icon_round_pressed.png",
+      "x": 72,
+      "y": 232,
+      "w": 56,
+      "h": 56,
+      "kind": "icon_pressed"
+    },
+    "button_icon_square": {
+      "file": "assets/ui/buttons/button_icon_square.png",
+      "x": 136,
+      "y": 232,
+      "w": 56,
+      "h": 56,
+      "kind": "icon"
+    },
+    "button_icon_square_pressed": {
+      "file": "assets/ui/buttons/button_icon_square_pressed.png",
+      "x": 200,
+      "y": 232,
+      "w": 56,
+      "h": 56,
+      "kind": "icon_pressed"
+    },
+    "button_tab_active": {
+      "file": "assets/ui/buttons/button_tab_active.png",
+      "x": 264,
+      "y": 232,
+      "w": 150,
+      "h": 56,
+      "kind": "tab_active"
+    },
+    "button_tab_inactive": {
+      "file": "assets/ui/buttons/button_tab_inactive.png",
+      "x": 422,
+      "y": 232,
+      "w": 150,
+      "h": 56,
+      "kind": "tab_inactive"
+    },
+    "button_tab_small_active": {
+      "file": "assets/ui/buttons/button_tab_small_active.png",
+      "x": 580,
+      "y": 232,
+      "w": 110,
+      "h": 44,
+      "kind": "tab_active"
+    },
+    "button_tab_small_inactive": {
+      "file": "assets/ui/buttons/button_tab_small_inactive.png",
+      "x": 698,
+      "y": 232,
+      "w": 110,
+      "h": 44,
+      "kind": "tab_inactive"
+    },
+    "button_action_buy": {
+      "file": "assets/ui/buttons/button_action_buy.png",
+      "x": 8,
+      "y": 296,
+      "w": 240,
+      "h": 84,
+      "kind": "action"
+    },
+    "button_action_reward": {
+      "file": "assets/ui/buttons/button_action_reward.png",
+      "x": 256,
+      "y": 296,
+      "w": 240,
+      "h": 84,
+      "kind": "action"
+    },
+    "button_action_equip": {
+      "file": "assets/ui/buttons/button_action_equip.png",
+      "x": 504,
+      "y": 296,
+      "w": 240,
+      "h": 84,
+      "kind": "action"
+    },
+    "button_action_detail": {
+      "file": "assets/ui/buttons/button_action_detail.png",
+      "x": 752,
+      "y": 296,
+      "w": 240,
+      "h": 84,
+      "kind": "action"
+    },
+    "button_action_confirm": {
+      "file": "assets/ui/buttons/button_action_confirm.png",
+      "x": 8,
+      "y": 388,
+      "w": 240,
+      "h": 84,
+      "kind": "action"
+    },
+    "button_action_cancel": {
+      "file": "assets/ui/buttons/button_action_cancel.png",
+      "x": 256,
+      "y": 388,
+      "w": 240,
+      "h": 84,
+      "kind": "action"
+    },
+    "button_state_locked": {
+      "file": "assets/ui/buttons/button_state_locked.png",
+      "x": 504,
+      "y": 388,
+      "w": 240,
+      "h": 84,
+      "kind": "locked"
+    },
+    "button_state_disabled": {
+      "file": "assets/ui/buttons/button_state_disabled.png",
+      "x": 752,
+      "y": 388,
+      "w": 240,
+      "h": 84,
+      "kind": "disabled"
+    }
+  }
+}

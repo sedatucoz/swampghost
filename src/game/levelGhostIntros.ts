@@ -5,8 +5,10 @@ import type { GhostKind } from './types';
 
 export const LEVEL_GHOST_INTRO_STORAGE_KEY = 'swamp_ghost_level_intros_v1';
 
-/** Strictly scoped to Levels 1–20 ONLY (Levels 21–30 are intentionally untouched) */
-export const LEVEL_GHOST_INTRO_MAX_LEVEL = 20;
+/** Covers all real ghost unlocks (Levels 1–5, 11–15) and all 5 real milestone Bosses (Levels 10, 20, 30, 40, 50). */
+export const LEVEL_GHOST_INTRO_MAX_LEVEL = 50;
+
+export type GhostIntroCategory = 'ghost' | 'boss';
 
 export interface LevelGhostIntroStorageLike {
   getItem: (key: string) => string | null;
@@ -17,10 +19,13 @@ export interface LevelGhostIntroEntry {
   readonly introId: string;
   readonly level: number;
   readonly kind: GhostKind;
+  readonly category: GhostIntroCategory;
   readonly isBoss: boolean;
   readonly badgeLabel: string;
   readonly name: string;
   readonly description: string;
+  /** Concise highlight of the character's real in-game behavior or Boss attack mechanic */
+  readonly specialAbility: string;
   readonly points: number;
   readonly requiredHits: number;
   readonly statLine: string;
@@ -33,88 +38,135 @@ interface LevelGhostIntroSeed {
   readonly isBoss: boolean;
   readonly displayName?: string;
   readonly description: string;
+  readonly specialAbility: string;
 }
 
 /**
- * Real-data catalog of newly unlocked ghosts & Bosses strictly across Levels 1–20.
- * - Maximum ONE ghost per level.
- * - Levels without a new unlock (6–9, 16–19) have no entry so the intro slot stays empty.
- * - Levels 21+ are deliberately excluded from this catalog.
+ * Real-data catalog of newly unlocked ghosts and milestone Bosses mapped directly
+ * to `CHARACTER_REGISTRY` (`characters.ts`) and `getBossConfig` (`boss.ts`).
+ * - Maximum ONE intro per level.
+ * - Normal ghosts and Bosses are strictly separated by `category: 'ghost' | 'boss'`.
+ * - Non-unlock levels (6–9, 16–19, 21–29, 31–39, 41–49) have no entry so the intro slot stays empty.
  */
-const LEVEL_1_TO_20_INTRO_SEEDS: readonly LevelGhostIntroSeed[] = Object.freeze([
+const ALL_LEVEL_INTRO_SEEDS: readonly LevelGhostIntroSeed[] = Object.freeze([
+  // ---- Map 1: Bataklık Normal Hayaletleri (Levels 1–5) ----
   {
     level: 1,
     kind: 'normal',
     isBoss: false,
-    description: 'Bataklıktan sakinçe yükselir. Tek dokunuşla yakalanır!',
+    description: 'Bataklıktan sakinçe yükselen klasik hayalet. İlk hedefin onu yakalamak!',
+    specialAbility: 'Tek dokunuşla yakalanır; bataklıkta dengeli hızla yükselir.',
   },
   {
     level: 2,
     kind: 'small',
     isBoss: false,
-    description: 'Çevik ve küçük! Ekranda kısa süre kalır, hızlıca yakala.',
+    description: 'Ufak gövdeli, iri gözlü ve son derece çevik zıplayan küçük hayalet.',
+    specialAbility: 'Ekranda çok kısa süre kalır; kaçmadan hızlıca tek dokunuşla yakala!',
   },
   {
     level: 3,
     kind: 'approacher',
     isBoss: false,
-    description: 'Uzak bataklıktan hızla üzerine doğru yaklaşır. Kaçmadan yakala!',
+    description: 'Uzak bataklıktan öne eğilerek hızla üzerine doğru atılan çevik hayalet.',
+    specialAbility: 'Derinlikten öne doğru hızla yaklaşır; sınırına ulaşmadan tek dokunuşla yakala!',
   },
   {
     level: 4,
     kind: 'tall',
     isBoss: false,
-    description: 'Dayanıklı ve uzun gövdeli! Yakalamak için art arda 2 kez dokun.',
+    description: 'İnce uzun gövdesiyle kıvrılarak yükselen dayanıklı bataklık hayaleti.',
+    specialAbility: 'Tek dokunuş yetmez; yakalamak için art arda 2 başarılı dokunuş gerekir.',
   },
   {
     level: 5,
     kind: 'fat',
     isBoss: false,
-    description: 'Tombul ve çok dayanıklı! Bataklığa dönmeden 3 dokunuşla yakala.',
+    description: 'Geniş yuvarlak gövdeli, ağır hareket eden ama oldukça dayanıklı tombul hayalet.',
+    specialAbility: 'Bataklığa geri dönmeden önce tam 3 başarılı dokunuşla yakalanır.',
   },
+
+  // ---- Map 1 Boss (Level 10) ----
   {
     level: 10,
     kind: 'rare',
     isBoss: true,
     displayName: 'Nadir Hayalet Boss',
-    description: 'Büyük Boss karşılaşması! Saldırılarını durdur ve 50 dokunuşla alt et.',
+    description: 'Bataklığın taçlı kralı! İlk büyük Boss savaşında karşına çıkıyor.',
+    specialAbility: 'Ön safta düzenli saldırı yapar; her saldırısı +1 kaçan hayalet sayılır. 50 dokunuşla yen!',
   },
+
+  // ---- Map 2: Gizemli Köy Özel Hayaletleri (Levels 11–15) ----
   {
     level: 11,
     kind: 'scholar',
     isBoss: false,
-    description: 'Kitap okuyan gizemli hayalet! Tek dokunuşta yüksek puan kazandırır.',
+    description: 'Gözlüklü, kepli ve elinde kitabıyla süzülen gizemli bilgin hayalet.',
+    specialAbility: 'Tek dokunuşla yakalanır ve normal hayaletlerden daha yüksek puan kazandırır.',
   },
   {
     level: 12,
     kind: 'scary',
     isBoss: false,
-    description: 'İlk dokunuşta pençe savurur ve geri çekilir. İkinci dokunuşta yakala!',
+    description: 'Sivri dişli ve saldırgan pençeli korkutucu köy hayaleti.',
+    specialAbility: 'İlk dokunuşta pençe savurup geri çekilir; ikinci dokunuşta yakalanır!',
   },
   {
     level: 13,
     kind: 'fiery',
     isBoss: false,
-    description: 'İlk dokunuşta hızla yana kaçar. Kaçışının ardından ikinci dokunuşla yakala!',
+    description: 'Alevli gözleriyle yerinde duramayan çok hareketli ateş hayaleti.',
+    specialAbility: 'İlk dokunuşta hızla sağa veya sola kaçar; kaçışının ardından 2. dokunuşta yakalanır.',
   },
   {
     level: 14,
     kind: 'prankster',
     isBoss: false,
-    description: 'İlk dokunuşta şaka yapıp bataklığa dalar. Tekrar çıktığında yakala!',
+    description: 'Dil çıkaran muzip hayalet! Oyuncuyu şaşırtmayı çok sever.',
+    specialAbility: 'İlk çıkışında şaka yapıp bataklığa dalar; tekrar ortaya çıktığında tek dokunuşla yakala!',
   },
   {
     level: 15,
     kind: 'wealthy',
     isBoss: false,
-    description: 'Altın taçlı hazine hayaleti! Tek dokunuşta yakalanır ve ekstra altın düşürür.',
+    description: 'Altın taçlı, kolyeli ve para kesesi taşıyan nadir hazine hayaleti.',
+    specialAbility: 'Tek dokunuşla yakalanır ve ekstra 1–4 arası altın coin kazandırır!',
   },
+
+  // ---- Map 2 Boss (Level 20) ----
   {
     level: 20,
     kind: 'giant',
     isBoss: true,
     displayName: 'Dev Hayalet Boss',
-    description: '20. seviyenin dev Boss’u! Saldırılarına dikkat et ve 100 dokunuşla yen.',
+    description: 'Gizemli Köy’ün devasa koruyucusu! Ağır ve sarsıcı bir Boss mücadelesi.',
+    specialAbility: 'Yüksek dayanıklılık ve güçlü ileri atılma saldırıları! 100 başarılı dokunuşla alt et.',
+  },
+
+  // ---- Extended Milestone Bosses (Levels 30, 40, 50 — Real Bosses from boss.ts) ----
+  {
+    level: 30,
+    kind: 'angry_boss',
+    isBoss: true,
+    displayName: 'Kızgın Hayalet Boss',
+    description: 'Öfkesiyle bataklığı sarsan yoğun tempolu 30. seviye Boss’u.',
+    specialAbility: 'Sert salınım ve seri saldırılar yapar; temposunu bozmadan 150 dokunuşla yen!',
+  },
+  {
+    level: 40,
+    kind: 'poison_balloon',
+    isBoss: true,
+    displayName: 'Zehirli Balon Boss',
+    description: 'Zehirli dumanlar saçarak süzülen şişkin 40. seviye Boss’u.',
+    specialAbility: 'Ritmik süzülme ve tehlikeli saldırı dalgalarına karşı 200 başarılı dokunuş gerekir.',
+  },
+  {
+    level: 50,
+    kind: 'swamp_monster',
+    isBoss: true,
+    displayName: 'Bataklık Canavarı Boss',
+    description: 'Çoklu parlayan gözleri ve dev çamurlu gövdesiyle bataklığın nihai Final Boss’u!',
+    specialAbility: 'En yüksek cana sahip final canavarı; saldırılarına direnerek 250 dokunuşla alt et!',
   },
 ]);
 
@@ -135,11 +187,12 @@ export function buildLevelGhostIntroEntry(level: number): LevelGhostIntroEntry |
     return null;
   }
 
-  const seed = LEVEL_1_TO_20_INTRO_SEEDS.find((item) => item.level === safeLevel);
+  const seed = ALL_LEVEL_INTRO_SEEDS.find((item) => item.level === safeLevel);
   if (!seed) return null;
 
   const charDef = getCharacterDefinition(seed.kind);
   const bossFlag = seed.isBoss && isBossLevel(safeLevel);
+  const category: GhostIntroCategory = bossFlag ? 'boss' : 'ghost';
   const bossCfg = bossFlag ? getBossConfig(safeLevel) : null;
   const points = bossCfg ? bossCfg.baseRewardPoints : charDef.points;
   const requiredHits = bossCfg ? getBossMaxHp(safeLevel) : charDef.requiredHits;
@@ -150,13 +203,17 @@ export function buildLevelGhostIntroEntry(level: number): LevelGhostIntroEntry |
     introId,
     level: safeLevel,
     kind: seed.kind,
+    category,
     isBoss: bossFlag,
     badgeLabel: bossFlag ? 'BOSS KARŞILAŞMASI' : 'YENİ HAYALET',
     name: seed.displayName ?? charDef.name,
     description: seed.description,
+    specialAbility: seed.specialAbility,
     points,
     requiredHits,
-    statLine: `${points} PUAN · ${requiredHits} BAŞARILI DOKUNUŞ`,
+    statLine: bossFlag
+      ? `${requiredHits} HP (${requiredHits} DOKUNUŞ) · ${points} PUAN`
+      : `${points} PUAN · ${requiredHits} DOKUNUŞ`,
     spriteUrl,
   };
 }
@@ -202,9 +259,9 @@ export function markLevelGhostIntroSeen(
 }
 
 /**
- * Returns at most ONE newly unlocked ghost/Boss introduction for Levels 1–20
- * that the player has not yet seen. Returns null for levels without a new unlock,
- * already-introduced ghosts, or levels above 20 (leaving the intro area completely empty).
+ * Returns at most ONE newly unlocked ghost or Boss introduction for `level`
+ * that the player has not yet seen. Returns null for levels without a new unlock
+ * or already-introduced characters (leaving the intro area completely empty).
  */
 export function getPendingLevelGhostIntro(
   level: number,
@@ -216,8 +273,24 @@ export function getPendingLevelGhostIntro(
   return entry;
 }
 
+/** Preserved backwards-compatible helper returning the 12 core Level 1–20 intros (10 ghosts + 2 Bosses). */
 export function listAllLevel1To20GhostIntros(): readonly LevelGhostIntroEntry[] {
-  return LEVEL_1_TO_20_INTRO_SEEDS.map((seed) => buildLevelGhostIntroEntry(seed.level)!);
+  return ALL_LEVEL_INTRO_SEEDS.filter((seed) => seed.level <= 20).map(
+    (seed) => buildLevelGhostIntroEntry(seed.level)!
+  );
+}
+
+/** Returns ALL real ghost & Boss introductions across the project (10 ghosts + 5 milestone Bosses). */
+export function listAllGhostAndBossIntros(): readonly LevelGhostIntroEntry[] {
+  return ALL_LEVEL_INTRO_SEEDS.map((seed) => buildLevelGhostIntroEntry(seed.level)!);
+}
+
+export function listNormalGhostIntros(): readonly LevelGhostIntroEntry[] {
+  return listAllGhostAndBossIntros().filter((entry) => entry.category === 'ghost');
+}
+
+export function listBossIntros(): readonly LevelGhostIntroEntry[] {
+  return listAllGhostAndBossIntros().filter((entry) => entry.category === 'boss');
 }
 
 /** Auto-dismiss timeout for compact Case B in-game new-ghost notification (ms) */
@@ -231,11 +304,11 @@ export interface GhostIntroDisplayResolution {
 }
 
 /**
- * Dual-mode resolver for newly unlocked ghost introductions:
+ * Dual-mode resolver for newly unlocked ghost & Boss introductions:
  * - Case A: When `StartConfirmModal` ("Oyuna Başla") IS open, the intro renders ONLY inside that modal.
  * - Case B: When `StartConfirmModal` IS NOT open (e.g. direct Level 1 -> Level 2 transition),
  *   the intro renders via the compact pause-safe in-game notice.
- * - Never renders for already-seen ghosts, levels without a new unlock, or admin test mode.
+ * - Never renders for already-seen ghosts/Bosses, levels without a new unlock, or admin test mode.
  */
 export function resolveGhostIntroDisplayChannel(params: {
   readonly level: number;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  evaluateChestOpenAudioAction,
   GAMEPLAY_MUSIC_ASSET_FILENAME,
   getAudioAssetCandidateUrls,
   getAudioAssetUrl,
@@ -269,5 +270,49 @@ test('Empty swamp taps and repeated taps on an already-disappearing ghost never 
 
   const secondTap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
   assert.equal(secondTap.hit, false);
+});
+
+test('Sec 14: Chest opening music plays once, never restarts/stacks while playing, replays after ending, and never interrupts menu_map', () => {
+  // Muted / inaudible -> ignore cleanly
+  assert.equal(
+    evaluateChestOpenAudioAction({ isAudible: false, isCurrentlyPlaying: false, hasEnded: true }),
+    'ignore_muted'
+  );
+
+  // 1st chest open while idle -> start fresh
+  assert.equal(
+    evaluateChestOpenAudioAction({ isAudible: true, isCurrentlyPlaying: false, hasEnded: true }),
+    'start_fresh'
+  );
+
+  // 2nd / 3rd consecutive chest opens while chest music is still actively playing -> keep playing (no restart/overlap!)
+  assert.equal(
+    evaluateChestOpenAudioAction({ isAudible: true, isCurrentlyPlaying: true, hasEnded: false }),
+    'keep_playing'
+  );
+
+  // Once the chest music ends (hasEnded -> true), opening a new chest starts fresh again
+  assert.equal(
+    evaluateChestOpenAudioAction({ isAudible: true, isCurrentlyPlaying: true, hasEnded: true }),
+    'start_fresh'
+  );
+  assert.equal(
+    evaluateChestOpenAudioAction({ isAudible: true, isCurrentlyPlaying: false, hasEnded: true }),
+    'start_fresh'
+  );
+
+  // Main menu music remains active when rewardChestOpen is decoupled (false) on the Chest screen
+  assert.deepEqual(
+    resolveActiveMusicState({
+      introPlaying: false,
+      activeDifficultyIntro: null,
+      hudPhase: 'title',
+      worldMapOpen: false,
+      levelCompleteKey: null,
+      rewardChestOpen: false,
+      rewardChestKey: null,
+    }),
+    { track: 'menu_map', triggerKey: null, loop: true }
+  );
 });
 

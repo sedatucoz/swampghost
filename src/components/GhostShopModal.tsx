@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
-  ChevronLeft,
   Clock,
   Crown,
   Flame,
@@ -9,13 +8,13 @@ import {
   Heart,
   Info,
   Lock,
-  Power,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Star,
   X,
 } from 'lucide-react';
+import { SwampIconButton, SwampTabButton } from './SwampButton';
 import {
   ABILITY_DEFINITIONS,
   ABILITY_IDS,
@@ -737,15 +736,13 @@ export function GhostShopModal({
         <header className="relative shrink-0 px-1 sm:px-2 pb-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
+              <SwampIconButton
+                variant="back"
+                sizePx={42}
                 data-testid="shop-close-btn"
                 onClick={onClose}
                 aria-label="Mağazayı Kapat"
-                className="w-10 h-10 rounded-xl border-2 border-[#B98644] bg-gradient-to-b from-[#55317B] via-[#3A2059] to-[#27143D] hover:brightness-110 active:scale-95 text-[#FDE68A] shadow-[0_4px_12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,236,184,0.35)] flex items-center justify-center transition cursor-pointer shrink-0"
-              >
-                <ChevronLeft className="w-5 h-5 stroke-[2.8]" />
-              </button>
+              />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-[#FDE047] shrink-0 drop-shadow-[0_0_6px_rgba(250,204,21,0.65)]" />
@@ -828,27 +825,25 @@ export function GhostShopModal({
                 const hasFreeGiftDot =
                   tab.id === 'daily_deals' && !dailyDeals.freeGift.claimed;
                 return (
-                  <button
+                  <SwampTabButton
                     key={tab.id}
-                    type="button"
+                    active={isActive}
+                    size="small"
                     data-testid={`shop-tab-${tab.id}`}
                     aria-selected={isActive}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative px-1 sm:px-1.5 py-1 min-h-[30px] sm:min-h-[34px] rounded-lg text-[9.5px] sm:text-[11px] font-extrabold tracking-tight leading-none text-center flex items-center justify-center transition-all cursor-pointer border-[1.5px] ${
-                      isActive
-                        ? 'border-[#FDE68A] bg-gradient-to-b from-[#FCD34D] via-[#DC9719] to-[#A4600A] text-[#281302] shadow-[0_2px_8px_rgba(250,204,21,0.32),inset_0_1px_0_rgba(255,252,224,0.75)]'
-                        : 'border-[#9B7242]/70 bg-gradient-to-b from-[#34224A]/92 to-[#201432]/95 text-[#E5D7FA] hover:brightness-110'
-                    }`}
+                    className="w-full !min-w-0 !h-[36px] sm:!h-[40px]"
+                    textClassName="!px-1.5 !text-[9.5px] sm:!text-[11px]"
                   >
                     <span className="hidden sm:inline truncate">{tab.label}</span>
                     <span className="sm:hidden truncate">{tab.shortLabel}</span>
                     {hasFreeGiftDot && (
                       <span
                         aria-label="Ücretsiz günlük hediye hazır"
-                        className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-[#34D399] shadow-[0_0_6px_#34D399]"
+                        className="inline-block w-1.5 h-1.5 shrink-0 rounded-full bg-[#34D399] shadow-[0_0_6px_#34D399]"
                       />
                     )}
-                  </button>
+                  </SwampTabButton>
                 );
               })}
             </nav>
@@ -2295,21 +2290,6 @@ export function GhostShopModal({
                               : 'Detay, gelişim ve seçim için hayalete dokun'}
                           </p>
                         </div>
-                        {onToggleHelperEnabled && (
-                          <button
-                            type="button"
-                            data-testid="shop-helper-enabled-toggle-btn"
-                            onClick={onToggleHelperEnabled}
-                            className={`shrink-0 inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[10.5px] font-black transition cursor-pointer ${
-                              helperEnabled
-                                ? 'border-[#34D399]/70 bg-[#0A2E23] text-[#6EE7B7]'
-                                : 'border-[#64748B]/55 bg-[#18222F] text-[#CBD5E1]'
-                            }`}
-                          >
-                            <Power className="w-3 h-3" />
-                            <span>{helperEnabled ? 'Açık' : 'Kapalı'}</span>
-                          </button>
-                        )}
                       </div>
 
                       {/* Filter Tabs */}
@@ -2327,19 +2307,17 @@ export function GhostShopModal({
                         ).map((f) => {
                           const activeFilter = specialGhostFilter === f.id;
                           return (
-                            <button
+                            <SwampTabButton
                               key={f.id}
-                              type="button"
+                              active={activeFilter}
+                              size="small"
                               data-testid={`special-ghosts-filter-${f.id}`}
                               onClick={() => setSpecialGhostFilter(f.id)}
-                              className={`py-1 px-1.5 rounded-lg text-[9.5px] sm:text-[11px] font-extrabold transition cursor-pointer truncate border ${
-                                activeFilter
-                                  ? 'border-[#FDE68A] bg-gradient-to-b from-[#FCD34D] to-[#C2780C] text-[#281302]'
-                                  : 'border-[#334F5B] bg-[#0D1E29] text-[#CBE2DC] hover:brightness-110'
-                              }`}
+                              className="w-full !min-w-0 !h-[32px]"
+                              textClassName="!px-1.5 !text-[9.5px] sm:!text-[10.5px]"
                             >
                               {f.label}
-                            </button>
+                            </SwampTabButton>
                           );
                         })}
                       </div>
@@ -2466,6 +2444,16 @@ export function GhostShopModal({
                                   : dragonOwned
                                   ? `Sv.${dragonLevel}/5`
                                   : starter.displayPrice}
+                              </span>
+                              <span
+                                data-testid="shop-dragon-level5-price-tag"
+                                className="w-full text-[7px] sm:text-[8.5px] font-extrabold text-[#FDE68A]/90 font-mono-num truncate leading-none"
+                              >
+                                Sv.5:{' '}
+                                {resolvedDragonCatalog.nextSingleUpgrade?.toLevel === 5
+                                  ? resolvedDragonCatalog.nextSingleUpgrade.displayPrice
+                                  : getDragonEvolutionStage(5).upgradeFromPrevious
+                                      ?.defaultTargetPriceTry ?? '239,99 TL'}
                               </span>
                             </button>
                           );

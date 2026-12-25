@@ -2,15 +2,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Gauge,
   Ghost,
   Music,
   RotateCcw,
   Settings,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Volume2,
-  X,
 } from 'lucide-react';
+import { SwampButton, SwampIconButton } from './SwampButton';
 import {
   ACTIVE_DIFFICULTY_ORDER,
   DIFFICULTY_PROFILES,
@@ -21,6 +23,11 @@ import {
   GAME_RESET_CONFIRM_MESSAGE,
   GAME_RESET_CONFIRM_TITLE,
 } from '../game/gameReset';
+import {
+  PERFORMANCE_MODE_META,
+  PERFORMANCE_MODE_ORDER,
+  resolvePerformanceProfile,
+} from '../game/performanceProfile';
 import {
   type PlayerSettingsState,
   VISUAL_EFFECT_INTENSITY_META,
@@ -38,6 +45,10 @@ export interface SettingsModalProps {
   accountEmail?: string | null;
   authBusy?: boolean;
   onGoogleSignIn?: () => void | Promise<void>;
+  canAccessAdmin?: boolean;
+  adminPasscodeConfigured?: boolean;
+  onOpenAdminPanel?: () => void;
+  onVerifyAdminPasscode?: (passcode: string) => Promise<{ ok: boolean; error?: string }>;
   onUpdateSettings: (patch: Partial<PlayerSettingsState>) => void;
   onTestSfx: () => void;
   onResetGame: () => void | Promise<void>;
@@ -57,6 +68,10 @@ export function SettingsModal({
   accountEmail,
   authBusy = false,
   onGoogleSignIn,
+  canAccessAdmin = false,
+  adminPasscodeConfigured = false,
+  onOpenAdminPanel,
+  onVerifyAdminPasscode,
   onUpdateSettings,
   onTestSfx,
   onResetGame,
@@ -65,12 +80,20 @@ export function SettingsModal({
   const activeDifficulty = normalizeActiveDifficultyId(selectedDifficulty);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [showAdminPasscodeForm, setShowAdminPasscodeForm] = useState(false);
+  const [adminPasscodeInput, setAdminPasscodeInput] = useState('');
+  const [adminPasscodeError, setAdminPasscodeError] = useState<string | null>(null);
+  const [adminPasscodeBusy, setAdminPasscodeBusy] = useState(false);
   const resetGuardRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
       setResetConfirmOpen(false);
       setResetting(false);
+      setShowAdminPasscodeForm(false);
+      setAdminPasscodeInput('');
+      setAdminPasscodeError(null);
+      setAdminPasscodeBusy(false);
       resetGuardRef.current = false;
       return;
     }
@@ -92,6 +115,8 @@ export function SettingsModal({
   if (!open) return null;
 
   const intensityInfo = VISUAL_EFFECT_INTENSITY_META[settings.visualEffectIntensity];
+  const perfModeInfo = PERFORMANCE_MODE_META[settings.performanceMode];
+  const resolvedPerfSpec = resolvePerformanceProfile(settings.performanceMode);
 
   const handleConfirmReset = async () => {
     if (resetGuardRef.current || resetting) return;
@@ -141,16 +166,14 @@ export function SettingsModal({
                 </p>
               </div>
             </div>
-            <button
-              type="button"
+            <SwampIconButton
+              variant="close"
+              sizePx={38}
               data-testid="settings-close-btn"
               disabled={resetting}
               onClick={onClose}
               aria-label="Ayarları kapat"
-              className="swamp-theme-close-orange flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white cursor-pointer disabled:opacity-50"
-            >
-              <X className="h-4 w-4 stroke-[3]" aria-hidden="true" />
-            </button>
+            />
           </div>
         </header>
 
@@ -269,13 +292,14 @@ export function SettingsModal({
                   >
                     %{settings.sfxVolume}
                   </span>
-                  <button
-                    type="button"
+                  <SwampButton
+                    variant="mini"
                     onClick={onTestSfx}
-                    className="swamp-theme-btn-purple rounded-lg px-2.5 py-0.5 text-[10px] font-extrabold text-[#FFF6D6] cursor-pointer"
+                    className="!h-[28px] !min-w-[68px]"
+                    textClassName="!px-2.5 !text-[10px]"
                   >
                     Test Et
-                  </button>
+                  </SwampButton>
                 </div>
               </div>
               <input
@@ -412,6 +436,57 @@ export function SettingsModal({
                 {intensityInfo.description}
               </p>
             </div>
+
+            {/* Performance Profile Selector (Otomatik / Yüksek Performans / Dengeli / Tasarruflu) */}
+            <div
+              data-testid="settings-performance-section"
+              className="border-t border-[#7C5AA8]/35 pt-3 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#F8F3FF]">
+                  <Gauge className="h-4 w-4 text-[#5EEAD4]" aria-hidden="true" />
+                  <span>Performans Profili</span>
+                </div>
+                <span
+                  data-testid="setting-performance-label"
+                  className="text-[11px] font-black text-[#5EEAD4]"
+                >
+                  {settings.performanceMode === 'auto'
+                    ? `${perfModeInfo.label} (${resolvedPerfSpec.label})`
+                    : perfModeInfo.label}
+                </span>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Performans profili"
+                className="grid grid-cols-2 gap-1.5"
+              >
+                {PERFORMANCE_MODE_ORDER.map((mode) => {
+                  const active = settings.performanceMode === mode;
+                  const meta = PERFORMANCE_MODE_META[mode];
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-testid={`setting-performance-${mode}`}
+                      onClick={() => onUpdateSettings({ performanceMode: mode })}
+                      className={`min-h-[38px] rounded-xl border-2 px-2 py-1 text-[11px] font-extrabold cursor-pointer transition-all ${
+                        active
+                          ? 'border-[#FEF08A] bg-gradient-to-b from-[#FCD34D] via-[#DC9719] to-[#A4600A] text-[#281302] shadow-[0_0_12px_rgba(250,204,21,0.4)]'
+                          : 'border-[#7E63A6]/65 bg-[#1B122C] text-[#D8CAEE] hover:bg-[#2A1C43]'
+                      }`}
+                    >
+                      {meta.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] font-medium text-[#C8B9E6]">
+                {perfModeInfo.description.replace(/\.$/, '')}. Değişiklik anında uygulanır; oynanış hızı, skor ve zorluk dengesi değişmez.
+              </p>
+            </div>
           </section>
 
           {/* 3. Google Account Connection Section */}
@@ -461,14 +536,15 @@ export function SettingsModal({
                 <p className="text-[11px] font-medium text-[#C8B9E6] leading-snug">
                   Google hesabınla bağlanarak skorlarını, liderlik tablosunu ve oyuncu kaydını güvenceye al.
                 </p>
-                <button
-                  type="button"
+                <SwampButton
+                  variant="medium"
                   data-testid="settings-google-signin-btn"
                   disabled={authBusy || !onGoogleSignIn}
                   onClick={() => {
                     void onGoogleSignIn?.();
                   }}
-                  className="swamp-theme-btn-purple w-full min-h-[42px] rounded-xl px-3.5 py-2 text-xs font-black text-[#FFF6D6] cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
+                  className="w-full !h-[46px]"
+                  textClassName="!text-[12.5px] !normal-case"
                 >
                   <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path
@@ -489,10 +565,102 @@ export function SettingsModal({
                     />
                   </svg>
                   <span>{authBusy ? 'Bağlanıyor...' : 'Google ile Bağlan'}</span>
-                </button>
+                </SwampButton>
               </>
             )}
           </section>
+
+          {/* Authorized-Only Admin Test Panel Access (Completely invisible to normal players) */}
+          {canAccessAdmin && onOpenAdminPanel && (
+            <section
+              data-testid="settings-admin-section"
+              className="rounded-2xl border-[1.5px] border-[#F59E0B]/75 bg-gradient-to-b from-[#3A1E4E]/95 to-[#221036]/98 p-3.5 space-y-2 shadow-[inset_0_1px_0_rgba(254,240,138,0.2)]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-[0.14em] text-[#FDE68A]">
+                  <ShieldCheck className="h-4 w-4 text-[#FBBF24]" aria-hidden="true" />
+                  <span>Yetkili Yönetici Paneli</span>
+                </h3>
+                <span className="rounded-md border border-[#F59E0B]/50 bg-[#2C1408]/80 px-1.5 py-0.5 text-[9.5px] font-black text-[#FDE68A]">
+                  İZOLE TEST
+                </span>
+              </div>
+              <p className="text-[11px] font-medium text-[#D8C7F4] leading-snug">
+                Oyuncu kayıtlarına, altına veya zorluk ilerlemesine dokunmadan izole test araçlarını aç.
+              </p>
+              <button
+                type="button"
+                data-testid="settings-open-admin-panel-btn"
+                onClick={() => {
+                  onClose();
+                  onOpenAdminPanel();
+                }}
+                className="w-full min-h-[42px] rounded-xl border-2 border-[#FEF08A]/75 bg-gradient-to-b from-[#F59E0B] via-[#D97706] to-[#92400E] px-4 py-2 text-xs sm:text-sm font-black text-[#261103] shadow-[0_3px_0_#451A03] hover:brightness-110 active:translate-y-0.5 cursor-pointer flex items-center justify-center gap-2"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Admin Test Panelini Aç</span>
+              </button>
+            </section>
+          )}
+
+          {!canAccessAdmin && adminPasscodeConfigured && onVerifyAdminPasscode && (
+            <section className="rounded-2xl border border-[#7E63A6]/45 bg-[#1A102D]/80 p-3 space-y-2">
+              {!showAdminPasscodeForm ? (
+                <button
+                  type="button"
+                  data-testid="settings-admin-passcode-toggle"
+                  onClick={() => setShowAdminPasscodeForm(true)}
+                  className="text-[11px] font-bold text-[#B9A7D6] hover:text-[#FDE68A] underline-offset-2 hover:underline cursor-pointer"
+                >
+                  Yönetici Erişimi Doğrula
+                </button>
+              ) : (
+                <form
+                  className="flex flex-col gap-2"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!adminPasscodeInput.trim() || adminPasscodeBusy) return;
+                    setAdminPasscodeBusy(true);
+                    setAdminPasscodeError(null);
+                    try {
+                      const res = await onVerifyAdminPasscode(adminPasscodeInput.trim());
+                      if (res.ok) {
+                        setShowAdminPasscodeForm(false);
+                        setAdminPasscodeInput('');
+                        onClose();
+                        onOpenAdminPanel?.();
+                      } else {
+                        setAdminPasscodeError(res.error ?? 'Geçersiz yönetici kodu.');
+                      }
+                    } finally {
+                      setAdminPasscodeBusy(false);
+                    }
+                  }}
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="password"
+                      value={adminPasscodeInput}
+                      onChange={(e) => setAdminPasscodeInput(e.target.value)}
+                      placeholder="Yönetici kodu"
+                      aria-label="Yönetici kodu"
+                      className="flex-1 min-w-0 rounded-lg border border-[#C8964C]/60 bg-[#120A22] px-2.5 py-1.5 text-xs font-bold text-[#F5ECFF] outline-none focus:border-[#FDE047]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={adminPasscodeBusy}
+                      className="rounded-lg border border-[#FDE047]/70 bg-[#5B21B6] px-3 py-1.5 text-xs font-black text-[#FEF08A] cursor-pointer disabled:opacity-50"
+                    >
+                      {adminPasscodeBusy ? '...' : 'Doğrula'}
+                    </button>
+                  </div>
+                  {adminPasscodeError && (
+                    <p className="text-[10.5px] font-bold text-[#FCA5A5]">{adminPasscodeError}</p>
+                  )}
+                </form>
+              )}
+            </section>
+          )}
 
           {/* 4. Visually Separated Game Reset Section (Bottom of Settings) */}
           <div className="pt-2 border-t border-dashed border-[#C8964C]/40">
@@ -561,15 +729,16 @@ export function SettingsModal({
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-              <button
-                type="button"
+              <SwampButton
+                variant="cancel"
                 data-testid="reset-game-cancel-btn"
                 disabled={resetting}
                 onClick={() => setResetConfirmOpen(false)}
-                className="swamp-theme-btn-purple min-h-[44px] rounded-xl px-4 py-2 text-xs sm:text-sm font-black text-[#FFF6D6] cursor-pointer disabled:opacity-50"
+                className="w-full !min-w-0 !h-[46px]"
+                textClassName="!text-[12.5px] sm:!text-[13.5px]"
               >
                 Vazgeç
-              </button>
+              </SwampButton>
               <button
                 type="button"
                 data-testid="reset-game-confirm-btn"

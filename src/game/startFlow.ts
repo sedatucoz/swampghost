@@ -11,14 +11,22 @@ export interface PendingArenaLaunch {
 
 export type MainMenuStartDecision =
   | { readonly action: 'play_difficulty_intro'; readonly difficulty: DifficultyId }
-  | { readonly action: 'open_start_confirm'; readonly difficulty: DifficultyId; readonly level: number };
+  | { readonly action: 'open_world_map'; readonly difficulty: DifficultyId; readonly level: number };
+
+export type PostOpeningIntroDecision = { readonly action: 'enter_main_menu' };
 
 export type PostDifficultyIntroDecision = {
-  readonly action: 'launch_level_direct';
+  readonly action: 'open_world_map';
   readonly difficulty: DifficultyId;
   readonly level: number;
-  readonly showStartConfirm: false;
   readonly returnToMainMenu: false;
+};
+
+export type MapLevelSelectDecision = {
+  readonly action: 'open_start_confirm';
+  readonly difficulty: DifficultyId;
+  readonly level: number;
+  readonly showStartConfirm: true;
 };
 
 export type PostLevelContinueFlowDecision =
@@ -35,9 +43,23 @@ export type PostLevelContinueFlowDecision =
     };
 
 /**
- * Resolves what happens when the player presses BAŞLA on the Main Menu.
- * - If the per-difficulty 2nd intro video must play, play it first.
- * - Otherwise open the single session-entry OYUNA BAŞLA? confirmation over the frozen arena.
+ * Resolves what happens immediately when the 1st opening video finishes on first install.
+ * Rule: Video 1 ALWAYS transitions directly to the Main Screen and NEVER auto-starts Video 2.
+ * Video 2 is exclusively triggered when the player clicks the BAŞLAT button on the Main Screen.
+ */
+export function resolvePostOpeningIntroAction(_params?: {
+  difficulty?: DifficultyId;
+  shouldPlaySecondIntroVideo?: boolean;
+  highestCompletedLevel?: number;
+  autostart?: boolean;
+}): PostOpeningIntroDecision {
+  return { action: 'enter_main_menu' };
+}
+
+/**
+ * Resolves what happens when the player presses BAŞLAT on the Main Menu.
+ * - If the per-difficulty 2nd intro video has not been watched yet, play it once (sole trigger).
+ * - Otherwise open the World Map directly without replaying Video 2.
  */
 export function resolveMainMenuStartAction(params: {
   difficulty: DifficultyId;
@@ -52,16 +74,16 @@ export function resolveMainMenuStartAction(params: {
     };
   }
   return {
-    action: 'open_start_confirm',
+    action: 'open_world_map',
     difficulty: params.difficulty,
     level: safeLevel,
   };
 }
 
 /**
- * Resolves what happens immediately when the 2nd intro video (DifficultyIntroPlayer) ends.
- * Enters the next playable level directly without bouncing back to the Main Menu
- * and without requiring a second BAŞLA -> OYUNA BAŞLA? -> DEVAM ET cycle.
+ * Resolves what happens immediately AFTER the 2nd intro video (DifficultyIntroPlayer)
+ * finishes completely:
+ * ALWAYS opens the World Map directly (never jumping straight into gameplay and never replaying).
  */
 export function resolvePostDifficultyIntroAction(params: {
   difficulty: DifficultyId;
@@ -69,18 +91,34 @@ export function resolvePostDifficultyIntroAction(params: {
 }): PostDifficultyIntroDecision {
   const safeLevel = Math.max(1, Math.floor(params.nextPlayableLevel));
   return {
-    action: 'launch_level_direct',
+    action: 'open_world_map',
     difficulty: params.difficulty,
     level: safeLevel,
-    showStartConfirm: false,
     returnToMainMenu: false,
   };
 }
 
 /**
+ * Resolves entering any unlocked level from the World Map:
+ * ALWAYS opens the existing OYUNA BAŞLA? confirmation modal for the chosen level
+ * (displaying that level's newly unlocked ghost if unseen) without changing any other entry flows.
+ */
+export function resolveMapLevelSelectAction(params: {
+  difficulty: DifficultyId;
+  level: number;
+}): MapLevelSelectDecision {
+  return {
+    action: 'open_start_confirm',
+    difficulty: params.difficulty,
+    level: Math.max(1, Math.floor(params.level)),
+    showStartConfirm: true,
+  };
+}
+
+/**
  * Resolves whether OYUNA BAŞLA? should appear during level-to-level continuation.
- * Rule: OYUNA BAŞLA? is strictly a Main Menu session-entry confirmation and MUST NEVER
- * repeat between levels when pressing DEVAM ET on LevelCompleteModal or launching from the Map.
+ * Rule: OYUNA BAŞLA? MUST NEVER repeat automatically between levels when pressing DEVAM ET
+ * on LevelCompleteModal.
  */
 export function shouldShowStartConfirmBetweenLevels(): false {
   return false;

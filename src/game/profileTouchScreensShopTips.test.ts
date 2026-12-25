@@ -41,10 +41,11 @@ test('Pause, Level Complete, and Shared Gold Wallet screens are independent, omi
   assert.ok(fs.existsSync(path.join(ROOT, 'public/assets/swamp_modal_ambient_bg.jpg')));
 
   const hudSrc = fs.readFileSync(path.join(ROOT, 'src/components/GameHud.tsx'), 'utf8');
-  const pauseStart = hudSrc.indexOf('testId="pause-modal"');
+  const pauseStart = hudSrc.indexOf('data-testid="pause-modal"');
   assert.ok(pauseStart > 0, 'Pause modal must exist');
   const pauseSlice = hudSrc.slice(pauseStart, pauseStart + 12000);
   assert.ok(pauseSlice.includes('OYUN DURAKLATILDI'));
+  assert.ok(pauseSlice.includes('pause-popup-card'), 'Pause must render compact centered popup card');
   assert.ok(pauseSlice.includes('pause-restart-confirm-box'), 'Pause Restart must include confirmation step');
   assert.ok(pauseSlice.includes('pause-resume-btn'));
   assert.ok(pauseSlice.includes('pause-return-map-btn'));
@@ -52,10 +53,9 @@ test('Pause, Level Complete, and Shared Gold Wallet screens are independent, omi
   assert.ok(!pauseSlice.includes('activeDiffProfile.shortTag'), 'Pause screen must NEVER display score multiplier shortTag');
 
   const lcSrc = fs.readFileSync(path.join(ROOT, 'src/components/LevelCompleteModal.tsx'), 'utf8');
-  assert.ok(lcSrc.includes('BÖLÜM TAMAMLANDI!'));
-  assert.ok(lcSrc.includes('level-complete-chests'));
-  assert.ok(lcSrc.includes('level-complete-no-chest'), 'Level Complete must render honest zero-chest state when none awarded');
-  assert.ok(lcSrc.includes('Ana Sayfa'));
+  assert.ok(!lcSrc.includes('<video'), 'Level Complete must NEVER render a <video> element');
+  assert.ok(lcSrc.includes('level-complete-popup-card'));
+  assert.ok(lcSrc.includes('level-complete-continue-btn'));
   assert.ok(!lcSrc.includes('diffProfile.shortTag'), 'Level Complete must NEVER display score multiplier shortTag');
 
   const goldSrc = fs.readFileSync(path.join(ROOT, 'src/components/GoldOptionsModal.tsx'), 'utf8');

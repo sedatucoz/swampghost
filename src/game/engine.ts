@@ -4046,14 +4046,8 @@ function handleBossTap(
   if (boss.hp > 0) {
     // Partial boss hits do NOT increment kill-only combo streak and MUST NOT set hitstopTimer,
     // ensuring rapid tapping never pauses or freezes Boss approach movement.
+    // Remaining Boss tap count is shown cleanly by the centered numeric counter directly above the Boss.
     state.shakeTrauma = Math.min(0.42, state.shakeTrauma + 0.12);
-    emitFloatingText(
-      state,
-      bounds.cx,
-      Math.max(78, bounds.hitCy - bounds.ry * 0.62),
-      `${boss.hp} DOKUNUŞ KALDI`,
-      PALETTE.cream
-    );
 
     return {
       hit: true,
@@ -4474,6 +4468,8 @@ export interface HandlePointerTapOptions {
   readonly targetGhostId?: number;
 }
 
+const TAP_SPAWN_LOOKUP_MAP = new Map<number, SpawnPoint>();
+
 export function handlePointerTap(
   state: GameState,
   x: number,
@@ -4493,41 +4489,52 @@ export function handlePointerTap(
   }
 
   // Manual target selection for Sihirli Ağ (`ability_magic_net`):
+  // Build zero-allocation spawn lookup map once for this tap
+  TAP_SPAWN_LOOKUP_MAP.clear();
+  for (let i = 0; i < state.spawnPoints.length; i++) {
+    TAP_SPAWN_LOOKUP_MAP.set(state.spawnPoints[i].id, state.spawnPoints[i]);
+  }
+
   // Player taps the exact normal ghost they want to immobilize; empty swamp or Boss taps
   // NEVER waste a charge, break combo, or exit targeting mode.
   if (!isPhoenixAuto && state.abilities.netTargetingActive) {
     const allowDemoNetTarget =
       state.activeItemDemo?.abilityId === 'ability_magic_net' &&
       (state.activeItemDemo.phase === 'awaiting_use' || state.activeItemDemo.phase === 'staging');
-    const netCandidates = state.ghosts
-      .filter((ghost) => {
-        if (ghost.caught || ghost.ambient || ghost.lifecycle === 'dying' || ghost.lifecycle === 'bubbling') {
-          return false;
-        }
-        if (ghost.isIntroSurgeGhost && !(allowDemoNetTarget && Boolean(ghost.isIntroDemoGhost))) {
-          return false;
-        }
-        if (!ghost.isBoss && ghost.emergeProgress < 0.12) {
-          return false;
-        }
-        return true;
-      })
-      .map((ghost) => {
-        const spawn = state.spawnPoints.find((sp) => sp.id === ghost.spawnId);
-        if (!spawn) return null;
-        const bounds = getGhostVisualBounds(ghost, spawn, state.swampMesh);
-        return { ghost, spawn, bounds };
-      })
-      .filter(
-        (
-          entry
-        ): entry is { ghost: GhostEntity; spawn: SpawnPoint; bounds: GhostVisualBounds } =>
-          entry !== null
-      )
-      .sort((a, b) => b.bounds.waterlineY - a.bounds.waterlineY);
+    const netCandidates: Array<{
+      ghost: GhostEntity;
+      spawn: SpawnPoint;
+      bounds: GhostVisualBounds;
+    }> = [];
+    for (let i = 0; i < state.ghosts.length; i++) {
+      const ghost = state.ghosts[i];
+      if (ghost.caught || ghost.ambient || ghost.lifecycle === 'dying' || ghost.lifecycle === 'bubbling') {
+        continue;
+      }
+      if (ghost.isIntroSurgeGhost && !(allowDemoNetTarget && Boolean(ghost.isIntroDemoGhost))) {
+        continue;
+      }
+      if (!ghost.isBoss && ghost.emergeProgress < 0.12) {
+        continue;
+      }
+      const spawn = TAP_SPAWN_LOOKUP_MAP.get(ghost.spawnId);
+      if (!spawn) continue;
+      const bounds = getGhostVisualBounds(ghost, spawn, state.swampMesh);
+      const rx = bounds.hitRx * 1.12;
+      const ry = bounds.hitRy * 1.12;
+      // Fast AABB early-reject before sorting/ellipse test (mathematically identical to ellipse bounds)
+      if (Math.abs(x - bounds.cx) > rx || Math.abs(y - bounds.hitCy) > ry) {
+        continue;
+      }
+      netCandidates.push({ ghost, spawn, bounds });
+    }
+    if (netCandidates.length > 1) {
+      netCandidates.sort((a, b) => b.bounds.waterlineY - a.bounds.waterlineY);
+    }
 
     let hitBoss = false;
-    for (const { ghost, spawn, bounds } of netCandidates) {
+    for (let i = 0; i < netCandidates.length; i++) {
+      const { ghost, spawn, bounds } = netCandidates[i];
       if (ghost.movementMode !== 'approach' && y > bounds.waterlineY + 26 * spawn.scale) {
         continue;
       }
@@ -4552,8 +4559,8 @@ export function handlePointerTap(
         ) {
           state.activeItemDemo.phase = 'effect_playing';
           state.activeItemDemo.effectElapsedSec = 0;
-          for (let i = 0; i < state.ghosts.length; i++) {
-            const g = state.ghosts[i];
+          for (let j = 0; j < state.ghosts.length; j++) {
+            const g = state.ghosts[j];
             if (g.isIntroDemoGhost || g.isIntroSurgeGhost) {
               g.isIntroDemoGhost = false;
               g.isIntroSurgeGhost = false;
@@ -4613,28 +4620,35 @@ export function handlePointerTap(
   }
 
   // Sort front-to-back by exact visual waterline depth so overlapping ghosts always hit the closest one
-  const candidates = state.ghosts
-    .filter((ghost) => {
-      if (options?.targetGhostId !== undefined && ghost.id !== options.targetGhostId) {
-        return false;
-      }
-      return isGhostTappable(ghost);
-    })
-    .map((ghost) => {
-      const spawn = state.spawnPoints.find((sp) => sp.id === ghost.spawnId);
-      if (!spawn) return null;
-      const bounds = getGhostVisualBounds(ghost, spawn, state.swampMesh);
-      return { ghost, spawn, bounds };
-    })
-    .filter(
-      (
-        entry
-      ): entry is { ghost: GhostEntity; spawn: SpawnPoint; bounds: GhostVisualBounds } =>
-        entry !== null
-    )
-    .sort((a, b) => b.bounds.waterlineY - a.bounds.waterlineY);
+  const candidates: Array<{
+    ghost: GhostEntity;
+    spawn: SpawnPoint;
+    bounds: GhostVisualBounds;
+  }> = [];
+  for (let i = 0; i < state.ghosts.length; i++) {
+    const ghost = state.ghosts[i];
+    if (options?.targetGhostId !== undefined && ghost.id !== options.targetGhostId) {
+      continue;
+    }
+    if (!isGhostTappable(ghost)) continue;
+    const spawn = TAP_SPAWN_LOOKUP_MAP.get(ghost.spawnId);
+    if (!spawn) continue;
+    const bounds = getGhostVisualBounds(ghost, spawn, state.swampMesh);
+    // Fast AABB early-reject for player taps (mathematically exact superset of elliptical hitbox)
+    if (
+      !isPhoenixAuto &&
+      (Math.abs(x - bounds.cx) > bounds.hitRx || Math.abs(y - bounds.hitCy) > bounds.hitRy)
+    ) {
+      continue;
+    }
+    candidates.push({ ghost, spawn, bounds });
+  }
+  if (candidates.length > 1) {
+    candidates.sort((a, b) => b.bounds.waterlineY - a.bounds.waterlineY);
+  }
 
-  for (const { ghost, spawn, bounds } of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const { ghost, spawn, bounds } = candidates[i];
     if (ghost.caught || ghost.lifecycle === 'dying') continue;
 
     if (
