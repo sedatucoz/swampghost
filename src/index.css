@@ -825,6 +825,21 @@
   overflow: visible;
 }
 
+/* Tall mobile portrait framing (e.g. 360x800, 390x844, 412x915):
+   Scale the 1:1 aligned backdrop + Swamp Mage foreground canvas slightly wider so
+   the Swamp Mage stands proportionally closer below the SWAMP GHOST logo and the
+   lower blurred filler strip of the tall illustration is never exposed. */
+@media (max-width: 639px) and (max-aspect-ratio: 3 / 5) {
+  .swamp-home-art-canvas {
+    top: clamp(42px, min(6.6dvh, 14.5vw), 60px);
+    width: clamp(100vw, calc(100dvh * 0.535), 116vw);
+  }
+  .swamp-home-ghost-stage {
+    top: clamp(42px, min(6.6dvh, 14.5vw), 60px);
+    width: 100vw;
+  }
+}
+
 @keyframes swampTitleGhostFloatA {
   0%,
   100% {

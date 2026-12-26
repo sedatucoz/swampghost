@@ -180,3 +180,47 @@ test('New TitleHomeScreen includes all required home sections without hardcoded 
   assert.ok(src.includes('title-player-level'));
   assert.ok(src.includes('SEÇİLDİ'));
 });
+
+test('Profile ghost selection removes Aktif Profil Hayaleti banner, opens confirmation dialog, and never auto-closes Profile modal', () => {
+  const modalSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/components/ProgressionHubModal.tsx'),
+    'utf8'
+  );
+
+  // Old banner & its confirm button must be completely removed
+  assert.equal(
+    modalSrc.includes('Aktif Profil Hayaleti'),
+    false,
+    'Aktif Profil Hayaleti heading/section must be completely removed'
+  );
+  assert.equal(
+    modalSrc.includes('collection-profile-avatar-banner'),
+    false,
+    'collection-profile-avatar-banner must be completely removed'
+  );
+  assert.equal(
+    modalSrc.includes('avatar-picker-confirm-btn'),
+    false,
+    'Old avatar-picker-confirm-btn inside banner must be completely removed'
+  );
+
+  // Confirmation dialog must include exact copy and both buttons
+  assert.ok(modalSrc.includes('data-testid="avatar-confirm-modal"'));
+  assert.ok(modalSrc.includes('Bu hayaleti profil resmin yapmak istiyor musun?'));
+  assert.ok(modalSrc.includes('data-testid="avatar-confirm-cancel-btn"'));
+  assert.ok(modalSrc.includes('Vazgeç'));
+  assert.ok(modalSrc.includes('data-testid="avatar-confirm-ok-btn"'));
+  assert.ok(modalSrc.includes('Tamam'));
+
+  // handleChooseProfileAvatar must NEVER call onClose()
+  const fnStart = modalSrc.indexOf('const handleChooseProfileAvatar');
+  const fnEnd = modalSrc.indexOf('const openAvatarConfirmForCollectionEntry', fnStart);
+  assert.ok(fnStart >= 0 && fnEnd > fnStart, 'handleChooseProfileAvatar must be defined');
+  const handleChooseSlice = modalSrc.slice(fnStart, fnEnd);
+  assert.equal(
+    handleChooseSlice.includes('onClose('),
+    false,
+    'Confirming a profile ghost selection must NEVER close the Profile window'
+  );
+});
+

@@ -469,10 +469,6 @@ class SwampAudioEngine {
 
   private stopAllTracksExcept(keepTrack: ActiveAudioTrack): void {
     for (const key of Object.keys(this.trackSlots) as ManagedAudioTrack[]) {
-      // Keep reward_chest independent when Main Menu / World Map music stays active
-      if (key === 'reward_chest' && keepTrack === 'menu_map') {
-        continue;
-      }
       if (key !== keepTrack) {
         this.stopTrack(key);
       }
@@ -484,18 +480,6 @@ class SwampAudioEngine {
       const slot = this.trackSlots[key];
       const el = slot.el;
       if (!el) continue;
-
-      // Independent reward_chest overlay channel: sync SFX volume without stopping it during menu_map
-      if (key === 'reward_chest' && this.activeTrack !== 'reward_chest') {
-        const chestVol = this.getEffectiveTrackVolume('reward_chest');
-        const chestAudible = chestVol > 0.001;
-        el.volume = chestAudible ? chestVol : 0;
-        el.muted = !chestAudible;
-        if (!chestAudible && !el.paused) {
-          el.pause();
-        }
-        continue;
-      }
 
       if (key !== this.activeTrack) {
         if (!el.paused) {
@@ -657,15 +641,22 @@ class SwampAudioEngine {
   }
 
   /**
-   * Independent Reward Chest opening music trigger (Sec 14):
-   * - Starts ONCE on first chest open (`odul_sandik_sesi_6d53187c.mp3`).
+   * Reward Chest opening music trigger:
+   * - Stops every other music track (including `menu_map`) so chest music never overlaps.
+   * - Starts ONCE on first chest open / visit (`odul_sandik_sesi_6d53187c.mp3`).
    * - While still actively playing, consecutive chest opens do NOT cut off, restart from 0,
    *   or stack a second audio instance.
    * - Once finished, the next chest open starts cleanly from 0.
-   * - Completely independent of Main Menu / World Map music (`menu_map` never pauses,
-   *   restarts, or changes volume).
    */
-  public triggerChestOpenMusic(_triggerKey?: string): boolean {
+  public triggerChestOpenMusic(triggerKey?: string): boolean {
+    // Strictly stop any other track (such as menu_map) so chest and home music never overlap
+    this.stopAllTracksExcept('reward_chest');
+    this.activeTrack = 'reward_chest';
+    this.activeTrackLoop = false;
+    if (triggerKey) {
+      this.activeTriggerKey = triggerKey;
+    }
+
     const slot = this.trackSlots.reward_chest;
     const existingEl = slot.el;
     const isCurrentlyPlaying = Boolean(
@@ -708,11 +699,15 @@ class SwampAudioEngine {
   }
 
   /**
-   * Stops ONLY the independent chest opening track cleanly when leaving the Chest screen.
-   * Never pauses, restarts, or alters volume of Main Menu / World Map music.
+   * Stops the chest opening track cleanly when leaving the Chest screen.
    */
   public stopChestOpenMusic(): void {
     this.stopTrack('reward_chest');
+    if (this.activeTrack === 'reward_chest') {
+      this.activeTrack = 'none';
+      this.activeTrackLoop = false;
+      this.activeTriggerKey = null;
+    }
   }
 
   /**

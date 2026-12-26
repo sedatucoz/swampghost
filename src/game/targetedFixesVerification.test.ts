@@ -33,7 +33,7 @@ test('Fix 1: Video 1 goes directly to Main Screen, Video 2 triggers ONLY from BA
     );
   }
 
-  // BAŞLAT plays Video 2 once when unseen, then opens World Map directly when seen
+  // BAŞLAT plays Video 2 once when unseen, then launches next playable level directly when seen
   assert.deepEqual(
     resolveMainMenuStartAction({
       difficulty: 'easy',
@@ -48,16 +48,16 @@ test('Fix 1: Video 1 goes directly to Main Screen, Video 2 triggers ONLY from BA
       nextPlayableLevel: 1,
       shouldPlayIntroVideo: false,
     }),
-    { action: 'open_world_map', difficulty: 'easy', level: 1 }
+    { action: 'start_level_direct', difficulty: 'easy', level: 1 }
   );
 
-  // Video 2 completion ALWAYS opens World Map directly
+  // Video 2 completion ALWAYS launches the target level directly
   for (const level of [1, 2, 10, 20]) {
     const decision = resolvePostDifficultyIntroAction({
       difficulty: 'normal',
       nextPlayableLevel: level,
     });
-    assert.equal(decision.action, 'open_world_map');
+    assert.equal(decision.action, 'start_level_direct');
     assert.equal(decision.returnToMainMenu, false);
   }
 
@@ -66,8 +66,8 @@ test('Fix 1: Video 1 goes directly to Main Screen, Video 2 triggers ONLY from BA
   assert.ok(appSrc.includes('startButtonBusyRef'), 'handleStart must guard against rapid double clicks');
   assert.ok(appSrc.includes('difficultyIntroHandledRef'), 'Video 2 completion must guard against duplicate callbacks');
   assert.ok(
-    appSrc.includes('openAutomaticWorldMap(decision.difficulty)'),
-    'Video 2 completion and post-seen BAŞLAT must open World Map'
+    appSrc.includes('launchArenaLevelDirect(decision.level, decision.difficulty)'),
+    'Video 2 completion and post-seen BAŞLAT must launch the target level directly'
   );
 });
 

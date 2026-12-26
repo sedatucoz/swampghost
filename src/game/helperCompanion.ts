@@ -149,7 +149,7 @@ export const HELPER_SHORT_NAMES: Readonly<Record<HelperId, string>> = Object.fre
  * Artwork paths for all helper ghosts.
  */
 export const HELPER_SPRITE_PATHS: Readonly<Record<HelperId, string>> = Object.freeze({
-  helper_phoenix: '/assets/aistudio/1797232854168_e80c9d57.jpg',
+  helper_phoenix: '/assets/helpers/helper_phoenix.png',
   helper_mushroom: CATALOG_HELPER_DEFINITIONS.helper_mushroom.portraitSrc,
   helper_pirate: CATALOG_HELPER_DEFINITIONS.helper_pirate.portraitSrc,
   helper_candle: CATALOG_HELPER_DEFINITIONS.helper_candle.portraitSrc,
@@ -979,10 +979,124 @@ export interface HelperLiveCounterDisplay {
 }
 
 /**
- * Formats the live remaining countdown beside the HUD helper ghost icon:
+ * Computes the canvas-space attack origin matching the bottom-right HUD helper ghost logo.
+ * Keeps every helper projectile, beam, flame, lightning, and drone launching cleanly from the
+ * helper's actual bottom-right visual position across desktop and mobile viewports.
+ */
+export function computeHelperDockOrigin(
+  canvasWidth: number,
+  canvasHeight: number
+): { readonly x: number; readonly y: number } {
+  const safeW = Math.max(120, Number.isFinite(canvasWidth) ? canvasWidth : 390);
+  const safeH = Math.max(120, Number.isFinite(canvasHeight) ? canvasHeight : 844);
+  const rightInset = Math.max(36, Math.min(54, safeW * 0.13));
+  return {
+    x: Math.max(40, safeW - rightInset),
+    y: Math.max(84, safeH - 56),
+  };
+}
+
+export interface HelperPanelEntry {
+  readonly helperId: HelperId;
+  readonly level: number;
+  readonly attackMode: HelperAttackMode;
+  readonly powerScore: number;
+}
+
+export interface GroupedHelperPanelLists {
+  readonly tapHelpers: readonly HelperPanelEntry[];
+  readonly timedHelpers: readonly HelperPanelEntry[];
+}
+
+/**
+ * Computes a deterministic power score for sorting owned helper ghosts from strongest to weakest
+ * within their group (Dokunuş Yardımcıları vs Süre Yardımcıları).
+ * Does NOT modify any gameplay stats, intervals, damage, or costs.
+ */
+export function computeHelperPowerScore(helperId: HelperId, level = 1): number {
+  const safeLevel = clampHelperLevel(level);
+  const mode = getHelperAttackMode(helperId);
+
+  if (mode === 'tap_assisted') {
+    // Lower tap interval = attacks much more frequently = stronger (Cosmic -> Nature -> Royal -> Mage -> Explorer -> Basic)
+    const baseInterval = Math.max(1, HELPER_BASE_TAP_INTERVALS[helperId] || 15);
+    const effectiveInterval = getHelperEffectiveTapInterval(helperId, safeLevel, 'normal');
+    const freqScore = 1000 / Math.max(1, effectiveInterval);
+    const baseTierScore = 100 / baseInterval;
+    return Math.round((freqScore * 10 + baseTierScore * 20 + safeLevel * 5) * 100) / 100;
+  }
+
+  // Timed helpers: Dragon (continuous legendary) > Phoenix (3s legendary) > Advanced 5 (crystal) > Basic 6 (gold)
+  if (helperId === DRAGON_HELPER_ID) {
+    const evo = getDragonEvolutionStage(safeLevel);
+    return 10000 + evo.level * 250 + evo.maxTargets * 40 + evo.primaryHits * 30;
+  }
+  if (helperId === PHOENIX_HELPER_ID) {
+    return 8000 + safeLevel * 120;
+  }
+  if (isCatalogHelperId(helperId)) {
+    const def = CATALOG_HELPER_DEFINITIONS[helperId];
+    const stage = getCatalogHelperStage(helperId, safeLevel);
+    const tierBase = def.tier === 'advanced' ? 4000 : 1000;
+    const intervalSec = Math.max(0.5, stage.attackIntervalSec || def.attackIntervalSec || 12);
+    const maxTargets = Math.max(1, stage.maxTargets || def.maxTargets || 1);
+    const hits = Math.max(1, stage.primaryHits || def.hitsPerTarget || 1);
+    const dpsProxy = (maxTargets * hits * 100) / intervalSec;
+    return Math.round((tierBase + def.sortOrder * 65 + safeLevel * 45 + dpsProxy) * 100) / 100;
+  }
+  return safeLevel * 10;
+}
+
+/**
+ * Splits ONLY owned helper ghosts into 2 cleanly separated groups for the HUD switcher panel:
+ * 1. `tapHelpers` ("DOKUNUŞ YARDIMCILARI") — sorted descending by power (strongest first)
+ * 2. `timedHelpers` ("SÜRE YARDIMCILARI") — sorted descending by power (strongest first)
+ */
+export function groupAndSortOwnedHelpersForPanel(
+  ownedHelperIds: readonly HelperId[],
+  helperLevels?: Readonly<Record<string, number>> | null,
+  dragonEvolutionLevel = 1
+): GroupedHelperPanelLists {
+  const uniqueOwned = Array.from(new Set(ownedHelperIds.filter((id): id is HelperId => isHelperId(id))));
+  const tapHelpers: HelperPanelEntry[] = [];
+  const timedHelpers: HelperPanelEntry[] = [];
+
+  for (const helperId of uniqueOwned) {
+    const rawLevel =
+      helperLevels?.[helperId] ?? (helperId === DRAGON_HELPER_ID ? dragonEvolutionLevel : 1);
+    const level = clampHelperLevel(rawLevel);
+    const attackMode: HelperAttackMode = getHelperAttackMode(helperId) ?? 'timed_real_attack';
+    const entry: HelperPanelEntry = {
+      helperId,
+      level,
+      attackMode,
+      powerScore: computeHelperPowerScore(helperId, level),
+    };
+    if (attackMode === 'tap_assisted') {
+      tapHelpers.push(entry);
+    } else {
+      timedHelpers.push(entry);
+    }
+  }
+
+  const compareDesc = (a: HelperPanelEntry, b: HelperPanelEntry): number => {
+    if (b.powerScore !== a.powerScore) return b.powerScore - a.powerScore;
+    if (b.level !== a.level) return b.level - a.level;
+    return HELPER_DISPLAY_NAMES[a.helperId].localeCompare(HELPER_DISPLAY_NAMES[b.helperId], 'tr');
+  };
+
+  tapHelpers.sort(compareDesc);
+  timedHelpers.sort(compareDesc);
+
+  return { tapHelpers, timedHelpers };
+}
+
+/**
+ * Formats the live remaining countdown anchored directly above the HUD helper ghost icon:
  * - Timed helpers -> remaining seconds until next attack (e.g. "8 sn")
- * - Tap-assisted helpers -> remaining player taps until next activation (e.g. "12 dokunuş")
- * - Continuous helpers (e.g. Dragon) or exhausted/inactive state -> hidden (no unnecessary counter)
+ * - Tap-assisted helpers -> ONLY the remaining valid tap digit (e.g. "3", "2", "1");
+ *   NEVER shows text/icons, NEVER shows "0", and stays hidden for 1-tap helpers (`interval <= 1`).
+ * - Continuous helpers (e.g. Dragon) or exhausted/inactive state -> hidden
  */
 export function formatHelperLiveCounter(
   info:
@@ -1025,7 +1139,7 @@ export function formatHelperLiveCounter(
       text: `${remainingSec} sn`,
     };
   }
-  if (info.attackMode === 'tap_assisted' && info.effectiveTapInterval > 0) {
+  if (info.attackMode === 'tap_assisted' && info.effectiveTapInterval > 1) {
     const remainingTaps = Math.max(0, info.effectiveTapInterval - info.validTapCount);
     if (remainingTaps <= 0) {
       return { visible: false, kind: 'none', value: 0, text: '' };
@@ -1034,7 +1148,7 @@ export function formatHelperLiveCounter(
       visible: true,
       kind: 'taps',
       value: remainingTaps,
-      text: `${remainingTaps} dokunuş`,
+      text: String(remainingTaps),
     };
   }
   return { visible: false, kind: 'none', value: 0, text: '' };

@@ -24,6 +24,7 @@ export interface PhoenixOfferModalProps {
   onRestorePurchases: () => void;
   onEquipPhoenix?: () => void;
   isPhoenixEquipped?: boolean;
+  adminSandboxFreeBuy?: boolean;
 }
 
 /**
@@ -50,17 +51,19 @@ export function PhoenixOfferModal({
   onRestorePurchases,
   onEquipPhoenix,
   isPhoenixEquipped = false,
+  adminSandboxFreeBuy = false,
 }: PhoenixOfferModalProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
   if (!open) return null;
 
   const isOwned = phoenixStoreProduct.owned;
-  const priceLabel = phoenixStoreProduct.displayPrice;
+  const priceLabel = adminSandboxFreeBuy ? 'ÜCRETSİZ (ADMİN)' : phoenixStoreProduct.displayPrice;
   const isStoreReady =
-    isAndroidPlayRuntime &&
-    serverVerificationConfigured &&
-    phoenixStoreProduct.availableForPurchase;
+    adminSandboxFreeBuy ||
+    (isAndroidPlayRuntime &&
+      serverVerificationConfigured &&
+      phoenixStoreProduct.availableForPurchase);
 
   return (
     <div

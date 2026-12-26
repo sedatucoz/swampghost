@@ -1827,8 +1827,9 @@ function drawHelperAttackBeams(ctx: CanvasRenderingContext2D, state: GameState):
     const style = theme.particleStyle;
     const isPhoenix = fx.helperId === PHOENIX_HELPER_ID;
 
-    // Gentle upward curve from bottom-left helper dock to target ghost
-    const midX = (fx.fromX + fx.toX) * 0.5 - (style === 'detective_scan' ? 0 : 18);
+    // Gentle upward curve from bottom-right helper dock toward target ghost
+    const curveBias = fx.fromX >= fx.toX ? 18 : -18;
+    const midX = (fx.fromX + fx.toX) * 0.5 + (style === 'detective_scan' ? 0 : curveBias);
     const midY =
       style === 'detective_scan'
         ? (fx.fromY + fx.toY) * 0.5

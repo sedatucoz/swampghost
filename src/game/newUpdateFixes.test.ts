@@ -44,21 +44,21 @@ test('Req 1 & 3: Start flow triggers 2nd intro video only on BAŞLAT, opens Worl
     difficulty: 'normal',
   });
 
-  // When 2nd intro video finishes on Level 1 -> opens World Map directly (NO Main Menu bounce)
+  // When 2nd intro video finishes on Level 1 -> launches Level 1 directly (NO World Map bounce, NO Main Menu bounce)
   const postVideo = resolvePostDifficultyIntroAction({
     difficulty: 'normal',
     nextPlayableLevel: 1,
   });
-  assert.equal(postVideo.action, 'open_world_map');
+  assert.equal(postVideo.action, 'start_level_direct');
   assert.equal(postVideo.level, 1);
   assert.equal(postVideo.returnToMainMenu, false);
 
-  // When 2nd intro video finishes on higher level (>1) -> opens World Map directly (NO Main Menu bounce)
+  // When 2nd intro video finishes on higher level (>1) -> launches that level directly
   const postVideoLv3 = resolvePostDifficultyIntroAction({
     difficulty: 'normal',
     nextPlayableLevel: 3,
   });
-  assert.equal(postVideoLv3.action, 'open_world_map');
+  assert.equal(postVideoLv3.action, 'start_level_direct');
   assert.equal(postVideoLv3.level, 3);
   assert.equal(postVideoLv3.returnToMainMenu, false);
 
@@ -71,14 +71,14 @@ test('Req 1 & 3: Start flow triggers 2nd intro video only on BAŞLAT, opens Worl
     nonce: 1,
   });
 
-  // Subsequent Main Menu BAŞLAT (no 2nd video) -> opens World Map directly without replaying Video 2
+  // Subsequent Main Menu BAŞLAT (no 2nd video) -> launches next playable level directly without replaying Video 2
   const repeatMainMenuStart = resolveMainMenuStartAction({
     difficulty: 'normal',
     nextPlayableLevel: 4,
     shouldPlayIntroVideo: false,
   });
   assert.deepEqual(repeatMainMenuStart, {
-    action: 'open_world_map',
+    action: 'start_level_direct',
     difficulty: 'normal',
     level: 4,
   });

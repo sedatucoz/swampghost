@@ -170,23 +170,23 @@ describe('SWAMP GHOST – Main Development Prompt (Sections 12–15)', () => {
       );
     }
 
-    // 3. Playing Level 1 lights ONLY Level 1; locked levels NEVER light even if tampered in playedLevels
-    assert.equal(isLevelLanternLit(freshProgress, 1, [1, 2, 10, 15]), true);
+    // 3. Only COMPLETED levels light up; unlocked-uncompleted and locked levels stay UNLIT
+    assert.equal(isLevelLanternLit(freshProgress, 1, [1, 2, 10, 15]), false);
     assert.equal(isLevelLanternLit(freshProgress, 2, [1, 2, 10, 15]), false);
     assert.equal(isLevelLanternLit(freshProgress, 10, [1, 2, 10, 15]), false);
     assert.equal(isLevelLanternLit(freshProgress, 15, [1, 2, 10, 15]), false);
 
-    // 4. Completing Levels 1–5 lights ONLY Levels 1–5; newly unlocked unplayed Level 6 stays UNLIT!
+    // 4. Completing Levels 1–14 lights ONLY Levels 1–14; newly unlocked uncompleted Level 15 stays UNLIT!
     let prog = freshProgress;
-    for (let lvl = 1; lvl <= 5; lvl += 1) {
+    for (let lvl = 1; lvl <= 14; lvl += 1) {
       prog = recordLevelCompletion(prog, lvl, 3, 1200).next;
     }
-    for (let lvl = 1; lvl <= 5; lvl += 1) {
+    for (let lvl = 1; lvl <= 14; lvl += 1) {
       assert.equal(isLevelLanternLit(prog, lvl, []), true, `Completed Level ${lvl} must be LIT`);
     }
-    assert.equal(isLevelLanternLit(prog, 6, []), false, 'Unlocked unplayed Level 6 must stay UNLIT');
-    assert.equal(isLevelLanternLit(prog, 6, [6]), true, 'Level 6 lights up once played');
-    assert.equal(isLevelLanternLit(prog, 7, [6, 7]), false, 'Locked Level 7 must stay UNLIT');
+    assert.equal(isLevelLanternLit(prog, 15, []), false, 'Unlocked uncompleted Level 15 must stay UNLIT');
+    assert.equal(isLevelLanternLit(prog, 15, [15]), false, 'Unlocked uncompleted Level 15 stays UNLIT until completed');
+    assert.equal(isLevelLanternLit(prog, 16, [15, 16]), false, 'Locked Level 16 must stay UNLIT');
 
     // 5. Played levels persist cleanly across reload and are included in reset allowlist
     const mem = new Map<string, string>();
@@ -425,7 +425,7 @@ describe('SWAMP GHOST – Main Development Prompt (Sections 12–15)', () => {
     });
     assert.deepEqual(timedMid, { visible: true, kind: 'seconds', value: 6, text: '6 sn' });
 
-    // 2. Tap-assisted helper -> real remaining taps
+    // 2. Tap-assisted helper -> digit-only remaining taps (no text, hidden for 1-tap helpers)
     const tapStart = formatHelperLiveCounter({
       helperId: 'helper_basic',
       enabled: true,
@@ -437,7 +437,7 @@ describe('SWAMP GHOST – Main Development Prompt (Sections 12–15)', () => {
       effectiveTapInterval: 15,
       phoenixQuotaExhausted: false,
     });
-    assert.deepEqual(tapStart, { visible: true, kind: 'taps', value: 12, text: '12 dokunuş' });
+    assert.deepEqual(tapStart, { visible: true, kind: 'taps', value: 12, text: '12' });
 
     // 3. Continuous helper (Dragon) -> no unnecessary counter
     const dragonCounter = formatHelperLiveCounter({

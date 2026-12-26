@@ -49,6 +49,7 @@ export interface HelperEvolutionDetailModalProps {
   ) => void;
   readonly billingRestoring?: boolean;
   readonly onRestorePurchases?: () => void;
+  readonly adminSandboxFreeBuy?: boolean;
   readonly onClose: () => void;
 }
 
@@ -75,6 +76,7 @@ export function HelperEvolutionDetailModal({
   onBuyDragonFullEvolution,
   billingRestoring = false,
   onRestorePurchases,
+  adminSandboxFreeBuy = false,
   onClose,
 }: HelperEvolutionDetailModalProps) {
   const actionLockRef = useRef(false);
@@ -102,16 +104,16 @@ export function HelperEvolutionDetailModal({
 
   const def = profile.definition;
   const isGoldCurrency = def.currency === 'gold';
-  const canAffordBuy = isGoldCurrency
-    ? goldBalance >= def.price
-    : crystalBalance >= def.price;
-  const isPurchaseLocked = Boolean(purchaseLock && !purchaseLock.allowed);
+  const canAffordBuy =
+    adminSandboxFreeBuy || (isGoldCurrency ? goldBalance >= def.price : crystalBalance >= def.price);
+  const isPurchaseLocked = !adminSandboxFreeBuy && Boolean(purchaseLock && !purchaseLock.allowed);
 
   const nextCost = profile.nextUpgradeCost;
   const canAffordUpgrade =
-    nextCost !== null &&
-    goldBalance >= nextCost.gold &&
-    (nextCost.crystal <= 0 || crystalBalance >= nextCost.crystal);
+    adminSandboxFreeBuy ||
+    (nextCost !== null &&
+      goldBalance >= nextCost.gold &&
+      (nextCost.crystal <= 0 || crystalBalance >= nextCost.crystal));
 
   const dragonNextSingle = profile.isDragon ? dragonCatalog?.nextSingleUpgrade ?? null : null;
   const dragonFullPack = profile.isDragon ? dragonCatalog?.fullEvolutionPack ?? null : null;
@@ -593,7 +595,9 @@ export function HelperEvolutionDetailModal({
                   >
                     <ArrowUpCircle className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      {profile.upgradePricingApproved
+                      {adminSandboxFreeBuy
+                        ? `Sv.${nextCost.fromLevel} → Sv.${nextCost.toLevel} Ücretsiz Geliştir (Admin)`
+                        : profile.upgradePricingApproved
                         ? `Sv.${nextCost.fromLevel} → Sv.${nextCost.toLevel} Geliştir`
                         : `Sv.${nextCost.fromLevel} → Sv.${nextCost.toLevel} (Onay Bekliyor)`}
                     </span>

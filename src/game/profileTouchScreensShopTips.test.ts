@@ -46,7 +46,8 @@ test('Pause, Level Complete, and Shared Gold Wallet screens are independent, omi
   const pauseSlice = hudSrc.slice(pauseStart, pauseStart + 12000);
   assert.ok(pauseSlice.includes('OYUN DURAKLATILDI'));
   assert.ok(pauseSlice.includes('pause-popup-card'), 'Pause must render compact centered popup card');
-  assert.ok(pauseSlice.includes('pause-restart-confirm-box'), 'Pause Restart must include confirmation step');
+  assert.ok(!pauseSlice.includes('pause-restart-confirm-box'), 'Pause Restart must trigger immediately without a confirmation dialog');
+  assert.ok(pauseSlice.includes('pause-restart-btn'));
   assert.ok(pauseSlice.includes('pause-resume-btn'));
   assert.ok(pauseSlice.includes('pause-return-map-btn'));
   assert.ok(pauseSlice.includes('pause-return-title-btn'));

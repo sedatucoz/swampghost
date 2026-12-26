@@ -23,6 +23,7 @@ import {
   getAutomaticMapZone,
   getLevelNodeStatus,
   getMapZoneById,
+  getMapZoneForLevel,
   getZoneStarStats,
 } from '../game/mapProgress';
 import { resolveNextPlayableLevel } from '../game/worldMapPath';
@@ -46,6 +47,8 @@ interface WorldMapViewProps {
   /** Real persisted levels started/played by the player on this difficulty (drives lantern lighting) */
   playedLevels?: readonly number[];
   initialZoneId?: MapZoneId;
+  /** Optional explicit focus level (e.g. returning from Level Complete) that overrides stale scroll memory */
+  initialFocusLevel?: number | null;
   difficulty: DifficultyId;
   /** When true, opened from Admin Test Panel — unlocks all 1-20 nodes for preview without mutating real player saves */
   isAdminPreview?: boolean;
@@ -77,6 +80,7 @@ export function WorldMapView({
   progress,
   playedLevels = [],
   initialZoneId,
+  initialFocusLevel = null,
   difficulty,
   isAdminPreview = false,
   showMap1CompletionCeremony = false,
@@ -99,7 +103,9 @@ export function WorldMapView({
   onBackToTitle,
 }: WorldMapViewProps) {
   const resolvedDefaultZone: MapZoneId =
-    initialZoneId ?? getAutomaticMapZone(progress);
+    initialFocusLevel !== null && initialFocusLevel !== undefined
+      ? getMapZoneForLevel(initialFocusLevel).id
+      : initialZoneId ?? getAutomaticMapZone(progress);
 
   const [activeZoneId, setActiveZoneId] = useState<MapZoneId>(resolvedDefaultZone);
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
@@ -192,28 +198,42 @@ export function WorldMapView({
       }
 
       if (!hasInitializedScrollRef.current) {
-        const savedScroll = savedScrollTopByDifficulty.get(difficulty);
-        if (savedScroll !== undefined && !isAdminPreview) {
-          const maxScroll = Math.max(0, content.clientHeight - scroller.clientHeight);
-          const clamped = Math.max(0, Math.min(maxScroll, savedScroll));
-          scroller.scrollTop = clamped;
-          setActiveZoneId(
-            resolveActiveZoneFromScroll(clamped, scroller.clientHeight, content.clientHeight)
-          );
+        if (initialFocusLevel !== null && initialFocusLevel !== undefined) {
+          const clampedFocus = Math.max(1, Math.min(20, Math.floor(initialFocusLevel)));
+          scrollToLevel(clampedFocus, 'auto');
+          setActiveZoneId(getMapZoneForLevel(clampedFocus).id);
         } else {
-          const targetLevel =
-            isAdminPreview && initialZoneId
-              ? getMapZoneById(initialZoneId).levelStart
-              : currentFocusLevel;
-          scrollToLevel(targetLevel, 'auto');
-          setActiveZoneId(targetLevel >= 11 ? 'map2_village' : 'map1_swamp');
+          const savedScroll = savedScrollTopByDifficulty.get(difficulty);
+          if (savedScroll !== undefined && !isAdminPreview) {
+            const maxScroll = Math.max(0, content.clientHeight - scroller.clientHeight);
+            const clamped = Math.max(0, Math.min(maxScroll, savedScroll));
+            scroller.scrollTop = clamped;
+            setActiveZoneId(
+              resolveActiveZoneFromScroll(clamped, scroller.clientHeight, content.clientHeight)
+            );
+          } else {
+            const targetLevel =
+              isAdminPreview && initialZoneId
+                ? getMapZoneById(initialZoneId).levelStart
+                : currentFocusLevel;
+            scrollToLevel(targetLevel, 'auto');
+            setActiveZoneId(getMapZoneForLevel(targetLevel).id);
+          }
         }
         hasInitializedScrollRef.current = true;
       }
     });
 
     return () => window.cancelAnimationFrame(rafId);
-  }, [difficulty, initialZoneId, currentFocusLevel, showMap1CompletionCeremony, scrollToLevel]);
+  }, [
+    difficulty,
+    initialZoneId,
+    initialFocusLevel,
+    currentFocusLevel,
+    isAdminPreview,
+    showMap1CompletionCeremony,
+    scrollToLevel,
+  ]);
 
   useEffect(() => {
     onActiveZoneChange?.(activeZoneId);
@@ -637,7 +657,8 @@ export function WorldMapView({
                         {/* Separate Dynamic Silver-White Level Number Layer Centered Inside Front Glass Pane */}
                         <span
                           data-testid={`map-lantern-dark-num-${spot.level}`}
-                          className="pointer-events-none absolute left-1/2 z-[2] -translate-x-1/2 -translate-y-1/2 font-display font-black leading-none tracking-tight select-none"
+                          data-font-family="Fredoka"
+                          className="pointer-events-none absolute left-1/2 z-[2] -translate-x-1/2 -translate-y-1/2 font-['Fredoka','Plus_Jakarta_Sans',sans-serif] font-bold leading-none tracking-tight select-none"
                           style={{
                             top: spot.isBoss ? '57.5%' : '64%',
                             fontSize: numberFontSize,
@@ -654,7 +675,7 @@ export function WorldMapView({
                         {spot.isBoss && (
                           <span
                             data-testid={`map-lantern-dark-boss-label-${spot.level}`}
-                            className="pointer-events-none absolute left-1/2 top-[76.5%] z-[2] -translate-x-1/2 -translate-y-1/2 font-display font-black uppercase leading-none tracking-[0.04em] select-none"
+                            className="pointer-events-none absolute left-1/2 top-[76.5%] z-[2] -translate-x-1/2 -translate-y-1/2 font-['Fredoka','Plus_Jakarta_Sans',sans-serif] font-bold uppercase leading-none tracking-[0.04em] select-none"
                             style={{
                               fontSize: '14.5cqw',
                               color: '#E7CFA0',

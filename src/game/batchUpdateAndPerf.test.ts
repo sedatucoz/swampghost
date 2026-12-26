@@ -122,12 +122,12 @@ test('Item 3: First install plays Video 1 -> Main Screen, BAŞLAT triggers Video
     difficulty: 'normal',
   });
 
-  // Strictly after Video 2 finishes -> opens World Map directly (never straight to gameplay, never main menu)
+  // Strictly after Video 2 finishes -> launches Level 1 directly (never bounces to World Map or Main Menu)
   const afterVideo2 = resolvePostDifficultyIntroAction({
     difficulty: 'normal',
     nextPlayableLevel: 1,
   });
-  assert.equal(afterVideo2.action, 'open_world_map');
+  assert.equal(afterVideo2.action, 'start_level_direct');
   assert.equal(afterVideo2.level, 1);
   assert.equal(afterVideo2.returnToMainMenu, false);
 
@@ -146,14 +146,14 @@ test('Item 3: First install plays Video 1 -> Main Screen, BAŞLAT triggers Video
   });
   assert.deepEqual(returningAfterV1, { action: 'enter_main_menu' });
 
-  // Main Menu Start when Video 2 is already watched opens World Map directly without replaying Video 2
+  // Main Menu Start when Video 2 is already watched launches next playable level directly without replaying Video 2
   const menuStart = resolveMainMenuStartAction({
     difficulty: 'normal',
     nextPlayableLevel: 4,
     shouldPlayIntroVideo: false,
   });
   assert.deepEqual(menuStart, {
-    action: 'open_world_map',
+    action: 'start_level_direct',
     difficulty: 'normal',
     level: 4,
   });

@@ -173,6 +173,50 @@ export function formatLifeCapacityDisplay(purchasedPackCount: number): LifeCapac
   };
 }
 
+export const HUD_MAX_VISIBLE_HEARTS = 3 as const;
+
+export interface HudHeartsDisplayState {
+  readonly visibleHeartSlots: 3;
+  readonly filledHearts: 0 | 1 | 2 | 3;
+  readonly emptyHearts: 0 | 1 | 2 | 3;
+  readonly currentLives: number;
+  readonly maxLives: number;
+  readonly extraLivesOverflow: number;
+  readonly extraLivesLabel: string | null;
+}
+
+/**
+ * Pure gameplay HUD heart display mapping:
+ * - Always renders at most 3 heart icons (`visibleHeartSlots === 3`).
+ * - Any lives above 3 are displayed compactly next to the 3 hearts as `+N` (e.g. `+1`, `+2`, `+4`, `+5`).
+ * - Purely visual/layout formatting; underlying life purchase, consumption, and capacity math stay untouched.
+ */
+export function computeHudHeartsDisplay(
+  currentLives: number,
+  maxLives: number
+): HudHeartsDisplayState {
+  const safeMax = Math.max(
+    HUD_MAX_VISIBLE_HEARTS,
+    Math.floor(Number.isFinite(maxLives) ? maxLives : HUD_MAX_VISIBLE_HEARTS)
+  );
+  const safeCurrent = Math.max(
+    0,
+    Math.floor(Number.isFinite(currentLives) ? currentLives : 0)
+  );
+  const filledHearts = Math.min(HUD_MAX_VISIBLE_HEARTS, safeCurrent) as 0 | 1 | 2 | 3;
+  const emptyHearts = (HUD_MAX_VISIBLE_HEARTS - filledHearts) as 0 | 1 | 2 | 3;
+  const extraLivesOverflow = Math.max(0, safeCurrent - HUD_MAX_VISIBLE_HEARTS);
+  return {
+    visibleHeartSlots: HUD_MAX_VISIBLE_HEARTS,
+    filledHearts,
+    emptyHearts,
+    currentLives: safeCurrent,
+    maxLives: safeMax,
+    extraLivesOverflow,
+    extraLivesLabel: extraLivesOverflow > 0 ? `+${extraLivesOverflow}` : null,
+  };
+}
+
 export function createInitialPermanentExtraLifeState(
   nowMs = Date.now()
 ): PermanentExtraLifeState {

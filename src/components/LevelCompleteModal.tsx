@@ -29,6 +29,8 @@ export interface LevelCompleteModalData {
   isFirstClearOfLevel?: boolean;
   /** Optional explicit newly-unlocked ghost IDs on this run */
   newlyUnlockedGhostIds?: readonly string[];
+  /** True when this completion originated from an isolated Admin test/replay session */
+  isAdminTest?: boolean;
 }
 
 interface LevelCompleteModalProps {
@@ -605,10 +607,10 @@ export function LevelCompleteModal({
               data-testid="level-complete-replay-btn"
               onClick={onReplay}
               className="w-full !min-w-0 !h-[44px]"
-              textClassName="!text-[12px] sm:!text-[13px] tracking-[0.03em] !px-2"
+              textClassName="!text-[11px] sm:!text-[12px] tracking-[0.02em] !px-1.5 whitespace-nowrap"
             >
               <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>TEKRAR OYNA</span>
+              <span>YENİDEN BAŞLAT</span>
             </SwampButton>
 
             <SwampButton
@@ -616,10 +618,10 @@ export function LevelCompleteModal({
               data-testid="level-complete-map-btn"
               onClick={onReturnToMap}
               className="w-full !min-w-0 !h-[44px]"
-              textClassName="!text-[12px] sm:!text-[13px] tracking-[0.03em] !px-2"
+              textClassName="!text-[11px] sm:!text-[12px] tracking-[0.02em] !px-1.5 whitespace-nowrap"
             >
               <MapIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>HARİTA</span>
+              <span>HARİTAYA DÖN</span>
             </SwampButton>
           </div>
         </div>

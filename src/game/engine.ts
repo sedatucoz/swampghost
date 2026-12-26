@@ -83,6 +83,7 @@ import {
   advanceHelperValidTapCounter,
   advanceMachinistTapSupport,
   buildHelperCompanionHudInfo,
+  computeHelperDockOrigin,
   consumeHelperAutoCatch,
   consumeMachinistTapSupport,
   consumeTimedHelperAttack,
@@ -1322,6 +1323,7 @@ function lerp(a: number, b: number, t: number): number {
 }
 
 let nextEngineInstanceId = 1;
+const ENGINE_SESSION_NONCE = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
 function buildUniqueCompletionId(
   state: GameState,
@@ -1329,7 +1331,7 @@ function buildUniqueCompletionId(
   completedLevel: number
 ): string {
   const instId = state.engineInstanceId ?? 0;
-  return `I${instId}:R${state.runCounter}:${tag}${completedLevel}:${++state.levelCompletionSeq}`;
+  return `S${ENGINE_SESSION_NONCE}:I${instId}:R${state.runCounter}:${tag}${completedLevel}:${++state.levelCompletionSeq}`;
 }
 
 export function createInitialState(
@@ -4313,8 +4315,7 @@ function processHelperValidTap(
       return undefined;
     }
     consumeMachinistTapSupport(state.helperCompanion);
-    const dockOriginX = Math.max(36, Math.min(54, state.width * 0.13));
-    const dockOriginY = Math.max(84, state.height - 56);
+    const { x: dockOriginX, y: dockOriginY } = computeHelperDockOrigin(state.width, state.height);
     pushHelperAttackBeamFx(
       state.helperCompanion,
       'helper_machinist',
@@ -4443,8 +4444,7 @@ function processHelperValidTap(
     'pop'
   );
 
-  const dockOriginX = Math.max(36, Math.min(54, state.width * 0.13));
-  const dockOriginY = Math.max(84, state.height - 56);
+  const { x: dockOriginX, y: dockOriginY } = computeHelperDockOrigin(state.width, state.height);
   pushHelperAttackBeamFx(
     state.helperCompanion,
     helperId,
@@ -6996,8 +6996,7 @@ export function stepGame(
       });
 
     if (helperTargets.length > 0 && activeHelperId) {
-      const dockOriginX = Math.max(36, Math.min(54, state.width * 0.13));
-      const dockOriginY = Math.max(84, state.height - 56);
+      const { x: dockOriginX, y: dockOriginY } = computeHelperDockOrigin(state.width, state.height);
       const visualTheme = HELPER_VISUAL_THEMES[activeHelperId];
       const rippleColor = visualTheme?.primaryColor ?? '#FF9E2C';
 
@@ -7409,7 +7408,7 @@ export function stepGame(
             }
           }
 
-          const droneOriginX = Math.max(46, Math.min(state.width - 46, dockOriginX + 34));
+          const droneOriginX = Math.max(46, Math.min(state.width - 46, dockOriginX - 34));
           const droneOriginY = Math.max(84, dockOriginY - 36);
           const maxMechTargets = stageSpec?.maxTargets ?? catalogSpec?.maxTargets ?? 2;
           let droneStruckAny = false;
@@ -7809,7 +7808,7 @@ export function stepGame(
                 pushHelperAttackBeamFx(
                   state.helperCompanion,
                   activeHelperId,
-                  dockOriginX + 12,
+                  dockOriginX - 12,
                   dockOriginY - 10,
                   followUp.x,
                   followUp.y,

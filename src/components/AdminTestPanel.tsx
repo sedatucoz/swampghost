@@ -57,10 +57,29 @@ import {
   getBestScoreForDifficulty,
   type PlayerProfileData,
 } from '../services/leaderboardService';
+import {
+  CATALOG_HELPER_DEFINITIONS,
+  type CatalogHelperId,
+  getSortedCatalogHelpers,
+  getLegendaryPremiumPackHelpers,
+} from '../game/economyConfig';
+import {
+  HELPER_DISPLAY_NAMES,
+  HELPER_IDS,
+  type HelperId,
+  PHOENIX_HELPER_ID,
+  PHOENIX_TAGLINE,
+  SHOP_HELPER_IDS,
+  getHelperSpritePath,
+} from '../game/helperCompanion';
+import { getShopCatalogItem } from '../game/shopCatalog';
+import { PhoenixGhostArt } from './PhoenixGhostArt';
+import { ShopItemArt } from './ShopItemArt';
 import { SwampGhostSprite } from './SwampGhostSprite';
 
 type AdminTabId =
   | 'levels'
+  | 'helpers'
   | 'bosses'
   | 'ghosts'
   | 'exp_combo'
@@ -88,6 +107,18 @@ interface AdminTestPanelProps {
   onOpenAdminMapPreview?: (zoneId: MapZoneId, showCeremony?: boolean) => void;
   onAdminSetLives?: (lives: number) => void;
   onAdminSpawnLifeDrop?: () => void;
+  /** Full-privilege isolated Admin Sandbox controls (strictly in-memory, never mutates normal player saves) */
+  adminSandboxActive?: boolean;
+  sandboxOwnedHelperIds?: readonly string[];
+  sandboxEquippedHelperId?: string | null;
+  sandboxHelperEnabled?: boolean;
+  sandboxHelperLevels?: Readonly<Record<string, number>>;
+  onToggleAdminSandbox?: (active: boolean) => void;
+  onUnlockAllAdminContent?: (helperLevel?: number) => void;
+  onAdminSelectHelper?: (helperId: HelperId, level?: number) => void;
+  onAdminSetHelperLevel?: (helperId: HelperId, level: number) => void;
+  onAdminToggleHelperEnabled?: (enabled: boolean) => void;
+  onOpenAdminFreeShop?: () => void;
   onClose: () => void;
 }
 
@@ -169,6 +200,7 @@ const ADMIN_TABS: ReadonlyArray<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'levels', label: 'Seviye & Puan', shortLabel: 'Seviye', icon: Layers },
+  { id: 'helpers', label: `Yardımcılar (${HELPER_IDS.length})`, shortLabel: 'Yardımcı', icon: Sparkles },
   { id: 'bosses', label: '5 Boss', shortLabel: 'Boss', icon: Skull },
   { id: 'ghosts', label: 'Hayaletler', shortLabel: 'Hayalet', icon: Ghost },
   { id: 'exp_combo', label: 'Puan & Combo', shortLabel: 'Combo', icon: Flame },
@@ -224,6 +256,17 @@ export function AdminTestPanel({
   onOpenAdminMapPreview,
   onAdminSetLives,
   onAdminSpawnLifeDrop,
+  adminSandboxActive = false,
+  sandboxOwnedHelperIds = [],
+  sandboxEquippedHelperId = null,
+  sandboxHelperEnabled = true,
+  sandboxHelperLevels = {},
+  onToggleAdminSandbox,
+  onUnlockAllAdminContent,
+  onAdminSelectHelper,
+  onAdminSetHelperLevel,
+  onAdminToggleHelperEnabled,
+  onOpenAdminFreeShop,
   onClose,
 }: AdminTestPanelProps) {
   const [activeTab, setActiveTab] = useState<AdminTabId>('levels');
@@ -361,7 +404,7 @@ export function AdminTestPanel({
         <div
           role="tablist"
           aria-label="Admin Test Sekmeleri"
-          className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 px-3 sm:px-5 py-2.5 bg-[var(--color-dark)]/55 border-b border-[var(--color-swamp)] shrink-0"
+          className="grid grid-cols-4 sm:grid-cols-7 gap-1.5 px-3 sm:px-5 py-2.5 bg-[var(--color-dark)]/55 border-b border-[var(--color-swamp)] shrink-0"
         >
           {ADMIN_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -390,26 +433,88 @@ export function AdminTestPanel({
 
         {/* Scrollable Content */}
         <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
-          {/* Strict Isolation Notice */}
+          {/* Strict Isolation & Full-Privilege Sandbox Control Bar */}
           <div
             data-testid="admin-isolation-notice"
-            className="rounded-xl bg-[var(--color-background)] border-2 border-[var(--color-cream)]/60 px-3.5 py-2.5 text-xs text-[var(--color-light)] leading-snug flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+            className="rounded-xl bg-[var(--color-background)] border-2 border-[var(--color-cream)]/60 px-3.5 py-2.5 text-xs text-[var(--color-light)] leading-snug space-y-2.5"
           >
-            <div>
-              <strong className="text-[var(--color-cream)] uppercase tracking-wider text-[10px] block mb-0.5">
-                İzole Test Modu (Kayıt Dışı)
-              </strong>
-              Bu panelden başlatılan hiçbir test gerçek oyuncu skorunu, Puan, coin, ekstra can, Boss kilidi veya sıralamayı değiştirmez.
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <strong className="text-[var(--color-cream)] uppercase tracking-wider text-[10px] block mb-0.5">
+                  Tam Yetkili İzole Yönetici Test Modu (Kayıt Dışı)
+                </strong>
+                Normal oyuncuların ekonomisi ve kalıcı kayıtları tamamen korunur. Tam Yetkili Test Modu aktifken mağaza, altın, elmas, gerçek para ürünleri, 19 yardımcı, 5 boss ve kilitli içerikler ücretsiz test edilir.
+              </div>
+              <label className="sm:hidden inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-cream)] cursor-pointer select-none shrink-0">
+                <input
+                  type="checkbox"
+                  checked={keepPanelOpen}
+                  onChange={(e) => setKeepPanelOpen(e.target.checked)}
+                  className="accent-[var(--color-cream)] w-3.5 h-3.5"
+                />
+                <span>Paneli açık tut</span>
+              </label>
             </div>
-            <label className="sm:hidden inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-cream)] cursor-pointer select-none shrink-0">
-              <input
-                type="checkbox"
-                checked={keepPanelOpen}
-                onChange={(e) => setKeepPanelOpen(e.target.checked)}
-                className="accent-[var(--color-cream)] w-3.5 h-3.5"
-              />
-              <span>Paneli açık tut</span>
-            </label>
+
+            {onToggleAdminSandbox && (
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--color-swamp)]/70">
+                <button
+                  type="button"
+                  data-testid="admin-sandbox-toggle-btn"
+                  aria-pressed={adminSandboxActive}
+                  onClick={() => {
+                    const next = !adminSandboxActive;
+                    onToggleAdminSandbox(next);
+                    finishAction(
+                      next
+                        ? 'Tam Yetkili Admin Test Modu AÇILDI — tüm ürünler ücretsiz, normal kayıtlar korumada.'
+                        : 'Tam Yetkili Admin Test Modu KAPATILDI — gerçek oyuncu verilerine geri dönüldü.',
+                      false
+                    );
+                  }}
+                  className={`h-8 px-3 rounded-lg text-[11px] font-extrabold border transition cursor-pointer ${
+                    adminSandboxActive
+                      ? 'bg-[#10B981] text-[#04241B] border-[#6EE7B7]'
+                      : 'bg-[var(--color-dark)] text-[var(--color-cream)] border-[var(--color-cream)]/70 hover:bg-[var(--color-swamp)]/40'
+                  }`}
+                >
+                  {adminSandboxActive ? 'Tam Yetki Modu: AÇIK ✓' : 'Tam Yetki Modunu Aç'}
+                </button>
+
+                {onUnlockAllAdminContent && (
+                  <button
+                    type="button"
+                    data-testid="admin-unlock-all-content-btn"
+                    onClick={() => {
+                      onUnlockAllAdminContent(5);
+                      finishAction(
+                        'Tüm 19 yardımcı (Sv.5), 5 efekt, 5 sihirli eşya (9/9), tüm sandıklar, koleksiyon avatarları ve kilitli modlar ücretsiz açıldı.',
+                        false
+                      );
+                    }}
+                    className="h-8 px-3 rounded-lg text-[11px] font-extrabold bg-[var(--color-cream)] text-[var(--color-dark)] border border-[var(--color-cream)] hover:brightness-105 transition cursor-pointer"
+                  >
+                    Tüm İçerikleri Ücretsiz Aç (Sv.5)
+                  </button>
+                )}
+
+                {onOpenAdminFreeShop && (
+                  <button
+                    type="button"
+                    data-testid="admin-open-free-shop-btn"
+                    onClick={() => {
+                      if (!adminSandboxActive) {
+                        onToggleAdminSandbox(true);
+                      }
+                      onOpenAdminFreeShop();
+                    }}
+                    className="h-8 px-3 rounded-lg text-[11px] font-extrabold bg-[#12333D] text-[#A7F3D0] border border-[#34D399]/65 hover:brightness-110 transition cursor-pointer"
+                  >
+                    Ücretsiz Mağazayı Aç
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {statusMessage && (
@@ -421,6 +526,247 @@ export function AdminTestPanel({
               {statusMessage}
             </div>
           )}
+
+          {/* TAB 1B: TÜM YARDIMCI HAYALETLER (19 TANIMLI YARDIMCI — KISITLAMASIZ TEST) */}
+          {activeTab === 'helpers' && (() => {
+            const ownedSet = new Set(sandboxOwnedHelperIds);
+            const basicCatalog = getSortedCatalogHelpers('basic');
+            const advancedCatalog = [
+              ...getSortedCatalogHelpers('advanced'),
+              ...getLegendaryPremiumPackHelpers(),
+            ];
+
+            const renderHelperCard = (
+              helperId: HelperId,
+              subtitle: string,
+              renderArt: () => React.ReactNode
+            ) => {
+              const isOwned = ownedSet.has(helperId);
+              const isEquipped = sandboxEquippedHelperId === helperId;
+              const currentLvl = Math.max(1, Math.min(5, sandboxHelperLevels[helperId] ?? 1));
+              const isPhoenix = helperId === PHOENIX_HELPER_ID;
+              return (
+                <div
+                  key={helperId}
+                  data-testid={`admin-helper-card-${helperId}`}
+                  data-helper-equipped={isEquipped ? 'true' : 'false'}
+                  className={`rounded-xl border-2 p-2.5 space-y-2 transition ${
+                    isEquipped
+                      ? 'bg-[#0D2E25] border-[#34D399]'
+                      : 'bg-[var(--color-background)] border-[var(--color-swamp)]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-11 h-11 rounded-lg bg-[var(--color-dark)] border border-[var(--color-swamp)] flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                      {renderArt()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-extrabold text-[var(--color-light)] truncate">
+                          {HELPER_DISPLAY_NAMES[helperId]}
+                        </span>
+                        {isEquipped && (
+                          <span className="rounded bg-[#10B981] px-1.5 py-[1px] text-[9px] font-black text-[#04241B] shrink-0">
+                            AKTİF
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-[var(--color-muted)] truncate mt-0.5">
+                        {subtitle}
+                      </div>
+                      <div className="font-mono-num text-[10px] font-bold text-[var(--color-cream)] mt-0.5">
+                        {isPhoenix
+                          ? 'Efsanevi · 3.0 sn Otomatik'
+                          : `Seviye: Sv.${currentLvl}/5 · ${isOwned ? 'Açık' : 'Ücretsiz Açılabilir'}`}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <button
+                      type="button"
+                      data-testid={`admin-select-helper-${helperId}`}
+                      onClick={() => {
+                        onAdminSelectHelper?.(helperId, currentLvl);
+                        finishAction(
+                          `${HELPER_DISPLAY_NAMES[helperId]} (Sv.${currentLvl}) ücretsiz aktif edildi.`,
+                          false
+                        );
+                      }}
+                      className={`h-7 px-2.5 rounded-lg text-[10.5px] font-extrabold border transition cursor-pointer ${
+                        isEquipped
+                          ? 'bg-[#34D399] text-[#04241B] border-[#6EE7B7]'
+                          : 'bg-[var(--color-cream)] text-[var(--color-dark)] border-[var(--color-cream)] hover:brightness-105'
+                      }`}
+                    >
+                      {isEquipped ? 'Aktif Seçili ✓' : 'Ücretsiz Seç & Aktif Et'}
+                    </button>
+
+                    {!isPhoenix && (
+                      <div className="flex items-center gap-1">
+                        {([1, 2, 3, 4, 5] as const).map((lvl) => (
+                          <button
+                            key={lvl}
+                            type="button"
+                            data-testid={`admin-helper-level-${helperId}-${lvl}`}
+                            onClick={() => {
+                              onAdminSetHelperLevel?.(helperId, lvl);
+                              finishAction(
+                                `${HELPER_DISPLAY_NAMES[helperId]} Sv.${lvl} olarak ayarlandı.`,
+                                false
+                              );
+                            }}
+                            className={`w-6 h-7 rounded-md font-mono-num text-[10px] font-extrabold border cursor-pointer ${
+                              currentLvl === lvl && isOwned
+                                ? 'bg-[#34D399] text-[#04241B] border-[#6EE7B7]'
+                                : 'bg-[var(--color-dark)] text-[var(--color-light)] border-[var(--color-swamp)] hover:border-[var(--color-cream)]'
+                            }`}
+                          >
+                            {lvl}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            };
+
+            return (
+              <div data-testid="admin-helpers-tab-panel" className="space-y-4">
+                <div className="rounded-xl bg-[var(--color-background)] border-2 border-[var(--color-swamp)] p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] uppercase tracking-[0.14em] font-bold text-[var(--color-cream)]">
+                      Tüm Yardımcı Hayaletler ({HELPER_IDS.length} Tanımlı Karakter · Kısıtsız Test)
+                    </div>
+                    <p className="text-[11px] text-[var(--color-muted)] mt-0.5">
+                      Aktif:{' '}
+                      <strong className="text-[var(--color-light)]" data-testid="admin-active-helper-readout">
+                        {sandboxEquippedHelperId && (HELPER_IDS as readonly string[]).includes(sandboxEquippedHelperId)
+                          ? HELPER_DISPLAY_NAMES[sandboxEquippedHelperId as HelperId]
+                          : 'Seçili Değil'}
+                      </strong>{' '}
+                      · Durum:{' '}
+                      <strong className={sandboxHelperEnabled ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'}>
+                        {sandboxHelperEnabled ? 'AÇIK' : 'KAPALI'}
+                      </strong>
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {onAdminToggleHelperEnabled && (
+                      <button
+                        type="button"
+                        data-testid="admin-helper-enabled-toggle"
+                        onClick={() => {
+                          const next = !sandboxHelperEnabled;
+                          onAdminToggleHelperEnabled(next);
+                          finishAction(
+                            next ? 'Yardımcı hayalet saldırıları AÇILDI.' : 'Yardımcı hayalet saldırıları KAPATILDI.',
+                            false
+                          );
+                        }}
+                        className={`h-8 px-3 rounded-lg text-[11px] font-extrabold border cursor-pointer ${
+                          sandboxHelperEnabled
+                            ? 'bg-[#0C362C] text-[#A7F3D0] border-[#34D399]/70'
+                            : 'bg-[#3B1818] text-[#FECACA] border-[#F87171]/60'
+                        }`}
+                      >
+                        {sandboxHelperEnabled ? 'Yardımcı: AÇIK' : 'Yardımcı: KAPALI'}
+                      </button>
+                    )}
+                    {onUnlockAllAdminContent && (
+                      <button
+                        type="button"
+                        data-testid="admin-unlock-all-helpers-btn"
+                        onClick={() => {
+                          onUnlockAllAdminContent(5);
+                          finishAction('19 yardımcı hayaletin tamamı Sv.5 olarak açıldı.', false);
+                        }}
+                        className="h-8 px-3 rounded-lg text-[11px] font-extrabold bg-[var(--color-cream)] text-[var(--color-dark)] border border-[var(--color-cream)] cursor-pointer"
+                      >
+                        19 Yardımcıyı Aç (Sv.5)
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* 1. Efsanevi Anka Hayaleti */}
+                <div>
+                  <h3 className="text-[11px] uppercase tracking-[0.14em] font-bold text-[#FDE68A] mb-2">
+                    Efsanevi Anka Hayaleti (1)
+                  </h3>
+                  <div className="grid grid-cols-1 gap-2">
+                    {renderHelperCard(PHOENIX_HELPER_ID, PHOENIX_TAGLINE, () => (
+                      <PhoenixGhostArt className="w-full h-full" />
+                    ))}
+                  </div>
+                </div>
+
+                {/* 2. 6 Temel Altın Katalog Yardımcıları */}
+                <div>
+                  <h3 className="text-[11px] uppercase tracking-[0.14em] font-bold text-[var(--color-cream)] mb-2">
+                    Temel Altın Yardımcı Hayaletler (6)
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {basicCatalog.map((def) => {
+                      const lvl = Math.max(1, Math.min(5, sandboxHelperLevels[def.id] ?? 1));
+                      return renderHelperCard(
+                        def.id as CatalogHelperId,
+                        def.tagline,
+                        () => (
+                          <img
+                            src={getHelperSpritePath(def.id, lvl)}
+                            alt={def.name}
+                            className="w-full h-full object-contain"
+                          />
+                        )
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. 6 Gelişmiş Kristal & Efsanevi Ejderha Yardımcıları */}
+                <div>
+                  <h3 className="text-[11px] uppercase tracking-[0.14em] font-bold text-[#6EE7B7] mb-2">
+                    Gelişmiş Kristal &amp; Efsanevi Ejderha Yardımcıları (6)
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {advancedCatalog.map((def) => {
+                      const lvl = Math.max(1, Math.min(5, sandboxHelperLevels[def.id] ?? 1));
+                      return renderHelperCard(
+                        def.id as CatalogHelperId,
+                        def.tagline,
+                        () => (
+                          <img
+                            src={getHelperSpritePath(def.id, lvl)}
+                            alt={def.name}
+                            className="w-full h-full object-contain"
+                          />
+                        )
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 4. 6 Klasik Mağaza Yardımcıları */}
+                <div>
+                  <h3 className="text-[11px] uppercase tracking-[0.14em] font-bold text-[#DDD6FE] mb-2">
+                    Klasik Mağaza Yardımcı Hayaletleri (6)
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {SHOP_HELPER_IDS.map((id) => {
+                      const item = getShopCatalogItem(id);
+                      return renderHelperCard(
+                        id,
+                        item?.description ?? 'Dokunuş destekli klasik yardımcı hayalet.',
+                        () => <ShopItemArt itemId={id} className="w-full h-full" />
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* TAB 1: SEVİYE & EXP */}
           {activeTab === 'levels' && (

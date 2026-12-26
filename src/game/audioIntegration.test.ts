@@ -272,7 +272,7 @@ test('Empty swamp taps and repeated taps on an already-disappearing ghost never 
   assert.equal(secondTap.hit, false);
 });
 
-test('Sec 14: Chest opening music plays once, never restarts/stacks while playing, replays after ending, and never interrupts menu_map', () => {
+test('Sec 14: Chest music stops menu_map cleanly, plays once without stacking, and restores menu_map on exit', () => {
   // Muted / inaudible -> ignore cleanly
   assert.equal(
     evaluateChestOpenAudioAction({ isAudible: false, isCurrentlyPlaying: false, hasEnded: true }),
@@ -301,7 +301,21 @@ test('Sec 14: Chest opening music plays once, never restarts/stacks while playin
     'start_fresh'
   );
 
-  // Main menu music remains active when rewardChestOpen is decoupled (false) on the Chest screen
+  // Entering Chest screen from Home screen stops menu_map and plays ONLY reward_chest
+  assert.deepEqual(
+    resolveActiveMusicState({
+      introPlaying: false,
+      activeDifficultyIntro: null,
+      hudPhase: 'title',
+      worldMapOpen: false,
+      levelCompleteKey: null,
+      rewardChestOpen: true,
+      rewardChestKey: 'chest-screen-visit-1',
+    }),
+    { track: 'reward_chest', triggerKey: 'chest-screen-visit-1', loop: false }
+  );
+
+  // Exiting Chest screen back to Home screen stops reward_chest and restores menu_map
   assert.deepEqual(
     resolveActiveMusicState({
       introPlaying: false,

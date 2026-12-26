@@ -447,25 +447,35 @@ export function markDifficultyLevelPlayed(
 
 /**
  * Determines whether a level lantern on the 1–20 World Map should radiate light.
- * - Locked levels are ALWAYS unlit.
- * - Unlocked levels that have NOT been played or completed yet are ALWAYS unlit.
- * - Only levels the player has actually started/played or completed emit the lantern glow.
+ * Consistent single source of truth across Map 1 (1–10) and Map 2 (11–20):
+ * - Completed levels (saved `completed === true`) are ALWAYS lit (with stars preserved).
+ * - Unlocked but not yet completed levels stay UNLIT.
+ * - Locked levels stay UNLIT.
  */
 export function isLevelLanternLit(
   progress: {
     readonly highestUnlockedLevel: number;
     readonly map2Unlocked: boolean;
-    readonly completedLevels: Readonly<Record<number, { readonly completed: boolean } | undefined>>;
+    readonly completedLevels: Readonly<
+      Record<number | string, { readonly completed?: boolean } | undefined>
+    >;
   },
   level: number,
-  playedLevels: readonly number[] = []
+  _playedLevels: readonly number[] = []
 ): boolean {
   const safeLevel = Math.floor(level);
-  if (safeLevel < 1 || safeLevel > WORLD_MAP_FULL_DIMENSIONS.totalLevels) return false;
-  if (progress.completedLevels[safeLevel]?.completed === true) return true;
-  if (safeLevel >= 11 && !progress.map2Unlocked) return false;
-  if (safeLevel > progress.highestUnlockedLevel) return false;
-  return playedLevels.includes(safeLevel);
+  if (
+    !Number.isFinite(safeLevel) ||
+    safeLevel < 1 ||
+    safeLevel > WORLD_MAP_FULL_DIMENSIONS.totalLevels
+  ) {
+    return false;
+  }
+  const completedMap = progress.completedLevels as Readonly<
+    Record<string | number, { readonly completed?: boolean } | undefined>
+  >;
+  const record = completedMap[safeLevel] ?? completedMap[String(safeLevel)];
+  return record?.completed === true;
 }
 
 /**

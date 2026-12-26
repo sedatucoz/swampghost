@@ -42,6 +42,7 @@ import {
   COMBO_HUD_MASCOT_SPRITE_SRC,
   getComboVisualTierSpec,
 } from '../game/comboVisualTiers';
+import { computeHudHeartsDisplay } from '../game/crystalAndShopSystem';
 import {
   DIFFICULTY_PROFILES,
   type DifficultyId,
@@ -50,6 +51,7 @@ import { formatComboMultiplier, getComboVisualTier } from '../game/engine';
 import {
   formatHelperLiveCounter,
   getHelperSpritePath,
+  groupAndSortOwnedHelpersForPanel,
   HELPER_DISPLAY_NAMES,
   HELPER_SHORT_NAMES,
   type HelperId,
@@ -254,7 +256,6 @@ function GameHudInner({
   onSelectActiveHelper,
 }: GameHudProps) {
   const [helperMenuOpen, setHelperMenuOpen] = useState(false);
-  const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
   const [lifeLossPulseActive, setLifeLossPulseActive] = useState(false);
   const [centerLifeLossHeartKey, setCenterLifeLossHeartKey] = useState<number | null>(null);
   const prevLifeLossTickRef = useRef<number>(hud.lifeLossTick ?? 0);
@@ -281,9 +282,6 @@ function GameHudInner({
   }, []);
 
   useEffect(() => {
-    if (hud.phase !== 'paused') {
-      setConfirmRestartOpen(false);
-    }
     if (hud.phase !== 'playing') {
       comboTrackerRef.current = createInitialComboVisualTrackerState();
       setComboStartFlashKey(null);
@@ -437,10 +435,7 @@ function GameHudInner({
   const liveExtraLives = profile.extraLives + (includeRunWallet ? hud.runLivesCollected : 0);
   const currentRunLives = hud.phase === 'gameover' ? 0 : Math.max(0, hud.lives);
   const maxLifeCapacity = Math.max(3, Math.floor(hud.maxLives || 3));
-  const heartSlotsCount = Math.min(5, maxLifeCapacity);
-  const extraLifeCapCounter = Math.max(0, maxLifeCapacity - 5);
-  const filledHearts = Math.min(heartSlotsCount, currentRunLives);
-  const hasActiveExtraLives = currentRunLives > heartSlotsCount;
+  const hudHeartsDisplay = computeHudHeartsDisplay(currentRunLives, maxLifeCapacity);
   const escapedRatio =
     hud.maxEscapedGhosts > 0 ? Math.min(1, hud.missedCount / hud.maxEscapedGhosts) : 0;
   const comboTierClass =
@@ -651,111 +646,98 @@ function GameHudInner({
 
           {/* TOP HUD BAR — Reference-Matched Cute Dark Swamp Fantasy HUD */}
           <div
-            className="w-full max-w-[540px] mx-auto px-2 sm:px-3 pt-[max(0.45rem,env(safe-area-inset-top))] flex flex-col gap-1.5"
+            className="w-full max-w-[540px] mx-auto px-1.5 sm:px-3 pt-[max(0.45rem,env(safe-area-inset-top))] flex flex-col gap-1.5"
             aria-label="Oyun bilgileri"
           >
-            {/* ROW 1: Top-Left (LVL Shield + Score | Hourglass Time), Top-Center (3-Heart Mossy Twig Nest), Top-Right (Gold Pouch + Plus, Pause, Sound) */}
+            {/* ROW 1: Top-Left (1. LEVEL Shield -> 2. Countdown Timer -> 3. Max 3 Hearts + +N Overflow), Top-Right (Gold Pouch + Plus, Pause, Sound) */}
             <div className="w-full flex items-center justify-between gap-1 sm:gap-1.5">
-              {/* TOP LEFT: Stone LVL Shield + Mossy Wooden Score & Time Plaque */}
-              <div className="relative flex items-center min-w-0 shrink">
-                <HudLevelShield level={hud.level} />
-                <div className="swamp-ref-wood-plaque relative flex items-center gap-1.5 sm:gap-2 rounded-xl pl-3.5 pr-2 sm:pl-4 sm:pr-2.5 h-[32px] sm:h-[36px] min-w-0">
-                  {/* Delicate swamp vine sprout & turquoise firefly accents */}
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 28 10"
-                    className="pointer-events-none absolute -top-1.5 left-3.5 h-2.5 w-7"
-                  >
-                    <path
-                      d="M2 8 Q9 2 18 5 Q22 6 26 2"
-                      fill="none"
-                      stroke="#5DA147"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                    />
-                    <ellipse cx="11" cy="3.2" rx="2.6" ry="1.3" transform="rotate(-18 11 3.2)" fill="#78C257" />
-                    <ellipse cx="21" cy="3.8" rx="2.2" ry="1.1" transform="rotate(15 21 3.8)" fill="#5DA147" />
-                  </svg>
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -top-1 right-2.5 h-1.5 w-1.5 rounded-full bg-[#6BF6EB] shadow-[0_0_6px_#6BF6EB]"
-                  />
-                  <span
-                    data-testid="hud-score"
-                    className="font-mono-num text-[12px] sm:text-[14px] font-black text-[#FFF3DB] leading-none tabular-nums whitespace-nowrap drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.85)]"
-                  >
-                    {formatScore(hud.score)}
-                  </span>
-                  <span
-                    className="w-[1.5px] h-4 bg-[#B68C5A]/45 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <div className="flex items-center gap-1 whitespace-nowrap">
-                    <HudHourglassIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                    <span
-                      data-testid="hud-time"
-                      className={`font-mono-num text-[12px] sm:text-[14px] font-black leading-none tabular-nums drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.85)] ${
-                        isUrgentTime ? 'text-[#FCA5A5]' : 'text-[#FFF3DB]'
-                      }`}
+              {/* TOP LEFT TO CENTER: LEVEL -> Timer -> Hearts (Max 3 Hearts + Optional +N Overflow) */}
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink">
+                {/* 1. Stone LVL Shield + 2. Mossy Wooden Countdown Timer Plaque */}
+                <div className="relative flex items-center shrink-0">
+                  <HudLevelShield level={hud.level} />
+                  <div className="swamp-ref-wood-plaque relative flex items-center gap-1 rounded-xl pl-3 pr-2 sm:pl-3.5 sm:pr-2.5 h-[32px] sm:h-[36px] shrink-0">
+                    {/* Delicate swamp vine sprout & turquoise firefly accents */}
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 28 10"
+                      className="pointer-events-none absolute -top-1.5 left-3 h-2.5 w-7"
                     >
-                      {hud.boss && hud.timeRemaining <= 0 ? 'BOSS' : `${hud.timeRemaining}s`}
-                    </span>
+                      <path
+                        d="M2 8 Q9 2 18 5 Q22 6 26 2"
+                        fill="none"
+                        stroke="#5DA147"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                      />
+                      <ellipse cx="11" cy="3.2" rx="2.6" ry="1.3" transform="rotate(-18 11 3.2)" fill="#78C257" />
+                      <ellipse cx="21" cy="3.8" rx="2.2" ry="1.1" transform="rotate(15 21 3.8)" fill="#5DA147" />
+                    </svg>
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-1 right-2 h-1.5 w-1.5 rounded-full bg-[#6BF6EB] shadow-[0_0_6px_#6BF6EB]"
+                    />
+                    <div className="flex items-center gap-1 whitespace-nowrap">
+                      <HudHourglassIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                      <span
+                        data-testid="hud-time"
+                        className={`font-mono-num text-[12px] sm:text-[14px] font-black leading-none tabular-nums drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.85)] ${
+                          isUrgentTime ? 'text-[#FCA5A5]' : 'text-[#FFF3DB]'
+                        }`}
+                      >
+                        {hud.boss && hud.timeRemaining <= 0 ? 'BOSS' : `${hud.timeRemaining}s`}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {/* TOP CENTER: Mossy Twig Nest with 3..5 Hearts & Tiny Purple Mushrooms */}
-              <div
-                data-testid="hud-lives"
-                data-lives-count={currentRunLives}
-                data-max-lives={maxLifeCapacity}
-                data-life-loss-pulse={lifeLossPulseActive ? '1' : '0'}
-                aria-label={
-                  extraLifeCapCounter > 0
-                    ? `Canlar: ${currentRunLives} / ${maxLifeCapacity} (5 Kalp + ${extraLifeCapCounter} Ek Can)`
-                    : `Canlar: ${currentRunLives} / ${maxLifeCapacity}`
-                }
-                title={
-                  extraLifeCapCounter > 0
-                    ? `Mevcut Can: ${currentRunLives} / ${maxLifeCapacity} (5 Kalp + ${extraLifeCapCounter} Ek Can)`
-                    : `Mevcut Can: ${currentRunLives} / ${maxLifeCapacity}`
-                }
-                className={`${
-                  lifeLossPulseActive
-                    ? 'swamp-heart-loss-pulse'
-                    : hud.lifeGainTick > 0
-                    ? 'swamp-coin-pop'
-                    : ''
-                } swamp-ref-twig-nest relative h-[32px] sm:h-[36px] px-2 sm:px-2.5 rounded-full flex items-center justify-center gap-0.5 sm:gap-1 shrink-0`}
-              >
-                <HudMiniMushroom className="absolute -top-2.5 -left-1.5 w-4 h-4 -rotate-12" />
-                <HudMiniMushroom flip className="absolute -top-2.5 -right-1.5 w-4 h-4 rotate-12" />
-                {Array.from({ length: heartSlotsCount }, (_, slotIdx) => {
-                  const isFull = slotIdx < filledHearts;
-                  return (
-                    <HudHeartIcon
-                      key={slotIdx}
-                      full={isFull}
-                      className={
-                        heartSlotsCount >= 5
-                          ? 'w-3.5 h-3.5 sm:w-4 sm:h-4'
-                          : 'w-[17px] h-[16px] sm:w-[20px] sm:h-[19px]'
-                      }
-                    />
-                  );
-                })}
-                {extraLifeCapCounter > 0 && (
-                  <span
-                    data-testid="hud-extra-life-cap"
-                    className={`ml-0.5 px-1 py-0.5 rounded-full text-[9px] sm:text-[10px] font-mono-num font-black leading-none border ${
-                      hasActiveExtraLives
-                        ? 'bg-[#EF4444]/35 border-[#FCA5A5]/80 text-[#FFE4E6]'
-                        : 'bg-[#2B1B22]/90 border-[#FCA5A5]/45 text-[#FDA4AF]'
-                    }`}
-                  >
-                    +{extraLifeCapCounter}
-                  </span>
-                )}
+                {/* 3. Mossy Twig Nest with STRICTLY max 3 Hearts + optional +N Extra Lives counter */}
+                <div
+                  data-testid="hud-lives"
+                  data-lives-count={hudHeartsDisplay.currentLives}
+                  data-max-lives={hudHeartsDisplay.maxLives}
+                  data-visible-hearts={hudHeartsDisplay.visibleHeartSlots}
+                  data-extra-lives-overflow={hudHeartsDisplay.extraLivesOverflow}
+                  data-life-loss-pulse={lifeLossPulseActive ? '1' : '0'}
+                  aria-label={
+                    hudHeartsDisplay.extraLivesLabel
+                      ? `Canlar: ${hudHeartsDisplay.currentLives} / ${hudHeartsDisplay.maxLives} (3 Kalp ${hudHeartsDisplay.extraLivesLabel})`
+                      : `Canlar: ${hudHeartsDisplay.currentLives} / ${hudHeartsDisplay.maxLives}`
+                  }
+                  title={
+                    hudHeartsDisplay.extraLivesLabel
+                      ? `Mevcut Can: ${hudHeartsDisplay.currentLives} / ${hudHeartsDisplay.maxLives} (3 Kalp ${hudHeartsDisplay.extraLivesLabel})`
+                      : `Mevcut Can: ${hudHeartsDisplay.currentLives} / ${hudHeartsDisplay.maxLives}`
+                  }
+                  className={`${
+                    lifeLossPulseActive
+                      ? 'swamp-heart-loss-pulse'
+                      : hud.lifeGainTick > 0
+                      ? 'swamp-coin-pop'
+                      : ''
+                  } swamp-ref-twig-nest relative h-[32px] sm:h-[36px] px-1.5 sm:px-2.5 rounded-full flex items-center justify-center gap-0.5 sm:gap-1 shrink-0 max-w-full`}
+                >
+                  <HudMiniMushroom className="absolute -top-2.5 -left-1.5 w-3.5 h-3.5 sm:w-4 sm:h-4 -rotate-12" />
+                  <HudMiniMushroom flip className="absolute -top-2.5 -right-1.5 w-3.5 h-3.5 sm:w-4 sm:h-4 rotate-12" />
+                  {Array.from({ length: hudHeartsDisplay.visibleHeartSlots }, (_, slotIdx) => {
+                    const isFull = slotIdx < hudHeartsDisplay.filledHearts;
+                    return (
+                      <HudHeartIcon
+                        key={slotIdx}
+                        full={isFull}
+                        className="w-[15px] h-[14px] sm:w-[19px] sm:h-[18px] shrink-0"
+                      />
+                    );
+                  })}
+                  {hudHeartsDisplay.extraLivesLabel && (
+                    <span
+                      data-testid="hud-extra-life-cap"
+                      className="ml-0.5 px-1 sm:px-1.5 py-0.5 rounded-full text-[9.5px] sm:text-[10.5px] font-mono-num font-black leading-none whitespace-nowrap shrink-0 bg-[#EF4444]/35 border border-[#FCA5A5]/85 text-[#FFE4E6] drop-shadow-[0_1px_1px_rgba(0,0,0,0.75)]"
+                    >
+                      {hudHeartsDisplay.extraLivesLabel}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* TOP RIGHT: Gold Pouch + Balance + Green (+), Circular Purple Pause & Sound */}
@@ -1449,17 +1431,76 @@ function GameHudInner({
                 data-testid="hud-helper-right-slot"
                 className="relative flex shrink-0 flex-col items-end justify-end pb-0.5"
               >
-                {/* Helper Ghost Switcher Screen ONLY (Zero Açık/Kapalı toggle) */}
+                {/* Helper Ghost Switcher Panel: Strictly Owned Only · 2 Stacked Groups (Tap + Timed) · Power Descending */}
                 {helperMenuOpen && showHelperCompanion && hud.helperCompanion && (() => {
-                  const switchableHelpers: HelperId[] =
+                  const ownedList: HelperId[] =
                     ownedHelperIds.length > 0
                       ? [...ownedHelperIds]
                       : [hud.helperCompanion.helperId];
+                  const groupedHelpers = groupAndSortOwnedHelpersForPanel(
+                    ownedList,
+                    helperLevels,
+                    dragonEvolutionLevel
+                  );
+                  const renderHelperOptionCard = (hid: HelperId, levelVal: number) => {
+                    const selected = hud.helperCompanion?.helperId === hid;
+                    return (
+                      <button
+                        key={hid}
+                        type="button"
+                        data-testid={`hud-helper-switch-${hid}`}
+                        data-helper-level={levelVal}
+                        aria-pressed={selected}
+                        onClick={() => {
+                          if (!selected) {
+                            onSelectActiveHelper?.(hid);
+                          }
+                          setHelperMenuOpen(false);
+                        }}
+                        title={HELPER_DISPLAY_NAMES[hid]}
+                        className={`relative flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left transition cursor-pointer ${
+                          selected
+                            ? 'border-[#FACC15] bg-gradient-to-b from-[#452472] to-[#261242] shadow-[0_0_10px_rgba(250,204,21,0.35)]'
+                            : 'border-[#4A3670] bg-[#191230]/90 hover:border-[#5EEAD4]'
+                        }`}
+                      >
+                        <div className="w-8 h-8 shrink-0 flex items-center justify-center">
+                          {hid === PHOENIX_HELPER_ID ? (
+                            <PhoenixGhostArt className="w-7 h-7" />
+                          ) : (
+                            <img
+                              src={getHelperSpritePath(hid, levelVal)}
+                              alt={HELPER_DISPLAY_NAMES[hid]}
+                              draggable={false}
+                              className="w-7 h-7 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)] select-none"
+                            />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[10px] font-extrabold text-[#FFF6D6] truncate leading-tight">
+                            {HELPER_SHORT_NAMES[hid]}
+                          </div>
+                          <div className="text-[8.5px] font-bold text-[#9FC2B6] leading-tight">
+                            Sv.{levelVal}
+                          </div>
+                        </div>
+                        {selected && (
+                          <span
+                            aria-hidden="true"
+                            className="shrink-0 flex h-4 w-4 items-center justify-center rounded-full bg-[#FACC15] text-[#281104]"
+                          >
+                            <Check className="h-2.5 w-2.5 stroke-[3.5]" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  };
+
                   return (
                     <div
                       data-testid="hud-helper-switcher"
                       onClick={(e) => e.stopPropagation()}
-                      className="pointer-events-auto absolute bottom-full right-0 mb-7 z-40 w-[256px] max-w-[calc(100vw-24px)] rounded-2xl border-2 border-[#E6B856]/85 bg-gradient-to-b from-[#231644]/97 to-[#120A26]/98 p-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.8)] backdrop-blur-sm"
+                      className="pointer-events-auto absolute bottom-full right-0 mb-7 z-40 w-[264px] max-w-[calc(100vw-24px)] rounded-2xl border-2 border-[#E6B856]/85 bg-gradient-to-b from-[#231644]/97 to-[#120A26]/98 p-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.8)] backdrop-blur-sm"
                     >
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#4B3476]/70">
                         <div className="min-w-0">
@@ -1479,65 +1520,50 @@ function GameHudInner({
                         />
                       </div>
 
-                      <div className="mt-2 grid grid-cols-2 gap-1.5 max-h-[210px] overflow-y-auto pr-0.5">
-                        {switchableHelpers.map((hid) => {
-                          const selected = hud.helperCompanion?.helperId === hid;
-                          const levelVal =
-                            helperLevels?.[hid] ??
-                            (hid === 'helper_dragon'
-                              ? dragonEvolutionLevel
-                              : selected
-                                ? hud.helperCompanion?.level ?? 1
-                                : 1);
-                          return (
-                            <button
-                              key={hid}
-                              type="button"
-                              data-testid={`hud-helper-switch-${hid}`}
-                              aria-pressed={selected}
-                              onClick={() => {
-                                if (!selected) {
-                                  onSelectActiveHelper?.(hid);
-                                }
-                                setHelperMenuOpen(false);
-                              }}
-                              title={HELPER_DISPLAY_NAMES[hid]}
-                              className={`relative flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left transition cursor-pointer ${
-                                selected
-                                  ? 'border-[#FACC15] bg-gradient-to-b from-[#452472] to-[#261242] shadow-[0_0_10px_rgba(250,204,21,0.35)]'
-                                  : 'border-[#4A3670] bg-[#191230]/90 hover:border-[#5EEAD4]'
-                              }`}
-                            >
-                              <div className="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg bg-[#0E091E]/75 border border-[#5B3E8C]/50">
-                                {hid === PHOENIX_HELPER_ID ? (
-                                  <PhoenixGhostArt className="w-7 h-7" />
-                                ) : (
-                                  <img
-                                    src={getHelperSpritePath(hid, levelVal)}
-                                    alt={HELPER_DISPLAY_NAMES[hid]}
-                                    className="w-7 h-7 object-contain"
-                                  />
-                                )}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="text-[10px] font-extrabold text-[#FFF6D6] truncate leading-tight">
-                                  {HELPER_SHORT_NAMES[hid]}
-                                </div>
-                                <div className="text-[8.5px] font-bold text-[#9FC2B6] leading-tight">
-                                  Sv.{levelVal}
-                                </div>
-                              </div>
-                              {selected && (
-                                <span
-                                  aria-hidden="true"
-                                  className="shrink-0 flex h-4 w-4 items-center justify-center rounded-full bg-[#FACC15] text-[#281104]"
-                                >
-                                  <Check className="h-2.5 w-2.5 stroke-[3.5]" />
-                                </span>
+                      <div className="mt-2 max-h-[min(52dvh,290px)] overflow-y-auto pr-0.5 space-y-2.5">
+                        {groupedHelpers.tapHelpers.length > 0 && (
+                          <section data-testid="hud-helper-group-tap" aria-label="Dokunuş Yardımcıları">
+                            <div className="mb-1.5 flex items-center justify-between px-0.5">
+                              <span className="font-display text-[9.5px] font-black uppercase tracking-[0.08em] text-[#6EE7B7]">
+                                DOKUNUŞ YARDIMCILARI
+                              </span>
+                              <span className="font-mono-num text-[9px] font-bold text-[#9FC2B6]">
+                                {groupedHelpers.tapHelpers.length}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {groupedHelpers.tapHelpers.map((entry) =>
+                                renderHelperOptionCard(entry.helperId, entry.level)
                               )}
-                            </button>
-                          );
-                        })}
+                            </div>
+                          </section>
+                        )}
+
+                        {groupedHelpers.tapHelpers.length > 0 &&
+                          groupedHelpers.timedHelpers.length > 0 && (
+                            <div
+                              aria-hidden="true"
+                              className="h-px w-full bg-gradient-to-r from-transparent via-[#6D4CA8]/80 to-transparent"
+                            />
+                          )}
+
+                        {groupedHelpers.timedHelpers.length > 0 && (
+                          <section data-testid="hud-helper-group-timed" aria-label="Süre Yardımcıları">
+                            <div className="mb-1.5 flex items-center justify-between px-0.5">
+                              <span className="font-display text-[9.5px] font-black uppercase tracking-[0.08em] text-[#FDE047]">
+                                SÜRE YARDIMCILARI
+                              </span>
+                              <span className="font-mono-num text-[9px] font-bold text-[#D6C7F0]">
+                                {groupedHelpers.timedHelpers.length}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {groupedHelpers.timedHelpers.map((entry) =>
+                                renderHelperOptionCard(entry.helperId, entry.level)
+                              )}
+                            </div>
+                          </section>
+                        )}
                       </div>
 
                       {hud.helperCompanion.helperId === PHOENIX_HELPER_ID && (
@@ -1563,7 +1589,7 @@ function GameHudInner({
                   );
                 })()}
 
-                {/* Active Helper Companion + Real-Time Remaining Seconds / Taps Counter Anchored Above Icon */}
+                {/* Active Helper Companion + Real-Time Countdown Anchored Directly Above Helper Logo */}
                 {showHelperCompanion && hud.helperCompanion && (() => {
                   const helperLiveCounter = formatHelperLiveCounter(hud.helperCompanion);
                   return (
@@ -1574,7 +1600,11 @@ function GameHudInner({
                           data-counter-kind={helperLiveCounter.kind}
                           data-counter-value={helperLiveCounter.value}
                           aria-live="off"
-                          className="pointer-events-none absolute bottom-full right-0 mb-1 z-20 rounded-full border-[1.5px] border-[#FACC15]/90 bg-gradient-to-b from-[#33195C]/95 to-[#180C32]/95 px-2 py-0.5 font-mono-num text-[9.5px] sm:text-[10.5px] font-black leading-tight text-[#FEF08A] whitespace-nowrap shadow-[0_3px_10px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,235,175,0.4)] tabular-nums"
+                          className={
+                            helperLiveCounter.kind === 'taps'
+                              ? 'pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-20 inline-flex min-w-[20px] h-[20px] items-center justify-center rounded-full border-[1.5px] border-[#FACC15]/95 bg-gradient-to-b from-[#33195C]/95 to-[#180C32]/95 px-1.5 font-mono-num text-[11px] font-black leading-none text-[#FEF08A] shadow-[0_3px_10px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,235,175,0.45)] tabular-nums'
+                              : 'pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-20 rounded-full border-[1.5px] border-[#FACC15]/90 bg-gradient-to-b from-[#33195C]/95 to-[#180C32]/95 px-2 py-0.5 font-mono-num text-[9.5px] sm:text-[10.5px] font-black leading-tight text-[#FEF08A] whitespace-nowrap shadow-[0_3px_10px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,235,175,0.4)] tabular-nums'
+                          }
                         >
                           {helperLiveCounter.text}
                         </span>
@@ -1635,15 +1665,6 @@ function GameHudInner({
                             {formatPhoenixQuotaCompact(
                               hud.helperCompanion.phoenixQuotaRemainingSec
                             )}
-                          </span>
-                        )}
-
-                        {hud.helperCompanion.autoCatchCount > 0 && (
-                          <span
-                            data-testid="hud-helper-catch-count"
-                            className="pointer-events-none absolute -top-0.5 -right-0.5 rounded-full bg-[#F59E0B] border border-[#26180E] px-1 py-[1px] font-mono-num text-[7.5px] font-black leading-none text-[#1C1005] shadow"
-                          >
-                            +{hud.helperCompanion.autoCatchCount}
                           </span>
                         )}
                       </button>
@@ -1923,7 +1944,6 @@ function GameHudInner({
                 data-testid="pause-resume-btn"
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  setConfirmRestartOpen(false);
                   onResume();
                 }}
                 className="w-[228px] !min-w-0 !h-[48px]"
@@ -1933,57 +1953,19 @@ function GameHudInner({
                 <span>DEVAM ET</span>
               </SwampButton>
 
-              {!confirmRestartOpen ? (
-                <SwampButton
-                  variant="medium"
-                  data-testid="pause-restart-btn"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    setConfirmRestartOpen(true);
-                  }}
-                  className="w-[228px] !min-w-0 !h-[44px]"
-                  textClassName="!text-[13.5px] !px-4"
-                >
-                  <RotateCcw className="w-4 h-4 text-[#FDE68A] stroke-[2.5] shrink-0" aria-hidden="true" />
-                  <span>YENİDEN BAŞLAT</span>
-                </SwampButton>
-              ) : (
-                <div
-                  data-testid="pause-restart-confirm-box"
-                  className="w-[228px] rounded-xl border-[1.5px] border-[#F59E0B]/85 bg-[#2A153D]/98 px-2.5 py-2 text-center shadow-[0_6px_14px_rgba(0,0,0,0.45)]"
-                >
-                  <p className="text-[11px] font-bold text-[#FEF3C7] leading-snug">
-                    Bölümü baştan başlatmak istediğine emin misin?
-                  </p>
-                  <div className="mt-2 grid grid-cols-2 gap-1.5">
-                    <SwampButton
-                      variant="small"
-                      data-testid="pause-restart-cancel-btn"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        setConfirmRestartOpen(false);
-                      }}
-                      className="w-full !min-w-0 !h-[36px]"
-                      textClassName="!text-[11px] !px-2"
-                    >
-                      Vazgeç
-                    </SwampButton>
-                    <SwampButton
-                      variant="small"
-                      data-testid="pause-restart-confirm-btn"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        setConfirmRestartOpen(false);
-                        onRestart();
-                      }}
-                      className="w-full !min-w-0 !h-[36px]"
-                      textClassName="!text-[11px] !px-2"
-                    >
-                      Evet, Başlat
-                    </SwampButton>
-                  </div>
-                </div>
-              )}
+              <SwampButton
+                variant="medium"
+                data-testid="pause-restart-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onRestart();
+                }}
+                className="w-[228px] !min-w-0 !h-[44px]"
+                textClassName="!text-[13.5px] !px-4"
+              >
+                <RotateCcw className="w-4 h-4 text-[#FDE68A] stroke-[2.5] shrink-0" aria-hidden="true" />
+                <span>YENİDEN BAŞLAT</span>
+              </SwampButton>
 
               {onReturnToMap && !hud.isAdminTest && (
                 <SwampButton
@@ -1991,7 +1973,6 @@ function GameHudInner({
                   data-testid="pause-return-map-btn"
                   onClick={(e) => {
                     e.currentTarget.blur();
-                    setConfirmRestartOpen(false);
                     onReturnToMap();
                   }}
                   className="w-[228px] !min-w-0 !h-[44px]"
@@ -2007,7 +1988,6 @@ function GameHudInner({
                 data-testid="pause-return-title-btn"
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  setConfirmRestartOpen(false);
                   onReturnToTitle();
                 }}
                 className="w-[228px] !min-w-0 !h-[44px]"

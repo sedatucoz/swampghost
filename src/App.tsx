@@ -112,12 +112,25 @@ import {
   type WeeklyCrystalQuestDefinition,
 } from './game/crystalAndShopSystem';
 import {
+  DIFFICULTY_ORDER,
   type DifficultyId,
   getDifficultyMultiplier,
   getMaxEscapedGhosts,
   normalizeActiveDifficultyId,
   resolveDifficultyId,
 } from './game/difficulty';
+import {
+  type AdminFreePurchaseRequest,
+  type AdminFreePurchaseResult,
+  type AdminSandboxBundle,
+  adminSandboxGrantFreePurchase,
+  adminSandboxSelectHelper,
+  adminSandboxSetHelperEnabled,
+  adminSandboxSetHelperLevel,
+  createAdminSandboxBundle,
+  switchAdminSandboxDifficulty,
+  unlockAllAdminSandboxContent,
+} from './game/adminSandbox';
 import {
   type CatalogHelperId,
   type DailyDealQuantity,
@@ -139,6 +152,7 @@ import {
   getPhoenixQuotaRemainingSeconds,
   isPhoenixQuotaExhausted,
   loadPhoenixDailyQuotaState,
+  PHOENIX_DAILY_QUOTA_SECONDS,
   type PhoenixDailyQuotaState,
   savePhoenixDailyQuotaState,
   syncPhoenixDailyQuotaTime,
@@ -207,7 +221,7 @@ import {
   saveGooglePlayPurchaseLedger,
   type ServerBillingStatusResponse,
 } from './game/googlePlayBilling';
-import { type HelperId, PHOENIX_HELPER_ID } from './game/helperCompanion';
+import { type HelperId, isHelperId, PHOENIX_HELPER_ID } from './game/helperCompanion';
 import {
   markDifficultyIntroCompleted,
   shouldPlayDifficultyIntro,
@@ -240,6 +254,7 @@ import {
 import type { ShopItemCategory } from './game/shopCatalog';
 import { getLevelConfig, MAX_GAME_LEVEL, MAX_PLAYABLE_RELEASE_LEVEL } from './game/levels';
 import {
+  calculateLevelStarsFromEscapes,
   canStartLevel,
   createAdminPreviewMapProgress,
   createInitialDifficultyMapStore,
@@ -247,9 +262,11 @@ import {
   getDifficultyMapProgress,
   getHighestCompletedLevelFromMapStore,
   getMapZoneById,
+  getMapZoneForLevel,
   loadDifficultyMapStore,
   type MapZoneId,
   recordLevelCompletionForDifficulty,
+  resolveLevelCompletionFlow,
   resolvePostLevelContinueAction,
   saveDifficultyMapStore,
   type WorldMapProgressStore,
@@ -500,6 +517,22 @@ function SwampGhostApp() {
   const profileRef = useRef<PlayerProfileData>(profile);
   profileRef.current = profile;
 
+  // Verified Admin authorization & isolated in-memory Full-Privilege Admin Sandbox state.
+  // Sandbox mutations NEVER write to localStorage, Firestore, or normal player state.
+  const adminTokenRef = useRef<string | null>(null);
+  const [canAccessAdmin, setCanAccessAdmin] = useState(false);
+  const canAccessAdminRef = useRef<boolean>(false);
+  canAccessAdminRef.current = canAccessAdmin;
+  const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  const [adminPasscodeConfigured, setAdminPasscodeConfigured] = useState(false);
+
+  const [adminSandboxBundle, setAdminSandboxBundle] = useState<AdminSandboxBundle | null>(null);
+  const adminSandboxBundleRef = useRef<AdminSandboxBundle | null>(null);
+  adminSandboxBundleRef.current = adminSandboxBundle;
+  const isAdminSandboxActive = canAccessAdmin && adminSandboxBundle !== null;
+  const isAdminSandboxActiveRef = useRef<boolean>(false);
+  isAdminSandboxActiveRef.current = isAdminSandboxActive;
+
   const [goldWallet, setGoldWallet] = useState<GoldWalletState>(() =>
     loadGoldWallet(profileRef.current.totalCoins, undefined, selectedDifficulty)
   );
@@ -508,6 +541,15 @@ function SwampGhostApp() {
   const creditedRunCoinsRef = useRef<number>(0);
 
   const commitGoldWalletUpdate = useCallback((nextWallet: GoldWalletState) => {
+    if (isAdminSandboxActiveRef.current && adminSandboxBundleRef.current) {
+      const nextBundle: AdminSandboxBundle = {
+        ...adminSandboxBundleRef.current,
+        goldWallet: nextWallet,
+      };
+      adminSandboxBundleRef.current = nextBundle;
+      setAdminSandboxBundle(nextBundle);
+      return;
+    }
     goldWalletRef.current = nextWallet;
     setGoldWallet(nextWallet);
     saveGoldWallet(nextWallet);
@@ -535,10 +577,33 @@ function SwampGhostApp() {
   const permanentExtraLifeRef = useRef<PermanentExtraLifeState>(permanentExtraLife);
   permanentExtraLifeRef.current = permanentExtraLife;
 
-  const permanentMaxLives = useMemo(
-    () => computeMaxLifeCapacity(permanentExtraLife.purchasedPackCount),
-    [permanentExtraLife.purchasedPackCount]
+  const effectiveGoldWallet =
+    isAdminSandboxActive && adminSandboxBundle ? adminSandboxBundle.goldWallet : goldWallet;
+  const effectiveGoldWalletRef = useRef<GoldWalletState>(effectiveGoldWallet);
+  effectiveGoldWalletRef.current = effectiveGoldWallet;
+
+  const effectiveCrystalWallet =
+    isAdminSandboxActive && adminSandboxBundle ? adminSandboxBundle.crystalWallet : crystalWallet;
+  const effectiveCrystalWalletRef = useRef<SwampCrystalWalletState>(effectiveCrystalWallet);
+  effectiveCrystalWalletRef.current = effectiveCrystalWallet;
+
+  const effectivePermanentExtraLife =
+    isAdminSandboxActive && adminSandboxBundle
+      ? adminSandboxBundle.permanentExtraLife
+      : permanentExtraLife;
+  const effectivePermanentExtraLifeRef = useRef<PermanentExtraLifeState>(
+    effectivePermanentExtraLife
   );
+  effectivePermanentExtraLifeRef.current = effectivePermanentExtraLife;
+
+  const permanentMaxLives = useMemo(
+    () => computeMaxLifeCapacity(effectivePermanentExtraLife.purchasedPackCount),
+    [effectivePermanentExtraLife.purchasedPackCount]
+  );
+
+  useEffect(() => {
+    canvasHandleRef.current?.setPermanentMaxLives(permanentMaxLives);
+  }, [permanentMaxLives]);
 
   // Persistent per-difficulty active lives store: preserves lost lives across level transitions
   const [activeLivesStore, setActiveLivesStore] = useState<ActiveLivesByDifficultyState>(() =>
@@ -607,12 +672,33 @@ function SwampGhostApp() {
   }, []);
 
   const commitCrystalWalletUpdate = useCallback((nextWallet: SwampCrystalWalletState) => {
+    if (isAdminSandboxActiveRef.current && adminSandboxBundleRef.current) {
+      const nextBundle: AdminSandboxBundle = {
+        ...adminSandboxBundleRef.current,
+        crystalWallet: nextWallet,
+      };
+      adminSandboxBundleRef.current = nextBundle;
+      setAdminSandboxBundle(nextBundle);
+      return;
+    }
     crystalWalletRef.current = nextWallet;
     setCrystalWallet(nextWallet);
     saveSwampCrystalWallet(nextWallet);
   }, []);
 
   const commitPermanentExtraLifeUpdate = useCallback((nextState: PermanentExtraLifeState) => {
+    if (isAdminSandboxActiveRef.current && adminSandboxBundleRef.current) {
+      const nextBundle: AdminSandboxBundle = {
+        ...adminSandboxBundleRef.current,
+        permanentExtraLife: nextState,
+      };
+      adminSandboxBundleRef.current = nextBundle;
+      setAdminSandboxBundle(nextBundle);
+      canvasHandleRef.current?.setPermanentMaxLives(
+        computeMaxLifeCapacity(nextState.purchasedPackCount)
+      );
+      return;
+    }
     permanentExtraLifeRef.current = nextState;
     setPermanentExtraLife(nextState);
     savePermanentExtraLifeState(nextState);
@@ -769,6 +855,7 @@ function SwampGhostApp() {
     hasInterruptedOnboardingTutorial(onboardingTutorial)
   );
   const [worldMapZone, setWorldMapZone] = useState<MapZoneId>('map1_swamp');
+  const [worldMapFocusLevel, setWorldMapFocusLevel] = useState<number | null>(null);
   const [worldMapAdminPreview, setWorldMapAdminPreview] = useState(false);
   const [map1CeremonyOpen, setMap1CeremonyOpen] = useState(false);
   const [map1CeremonyReward, setMap1CeremonyReward] = useState(0);
@@ -842,6 +929,67 @@ function SwampGhostApp() {
   });
   const progressionRef = useRef<ProgressionState>(progression);
   progressionRef.current = progression;
+
+  const effectiveProgression =
+    isAdminSandboxActive && adminSandboxBundle ? adminSandboxBundle.progression : progression;
+  const effectiveProgressionRef = useRef<ProgressionState>(effectiveProgression);
+  effectiveProgressionRef.current = effectiveProgression;
+
+  const commitEffectiveProgressionUpdate = useCallback((nextState: ProgressionState) => {
+    if (isAdminSandboxActiveRef.current && adminSandboxBundleRef.current) {
+      const nextBundle: AdminSandboxBundle = {
+        ...adminSandboxBundleRef.current,
+        progression: nextState,
+      };
+      adminSandboxBundleRef.current = nextBundle;
+      setAdminSandboxBundle(nextBundle);
+      return;
+    }
+    progressionRef.current = nextState;
+    setProgression(nextState);
+    saveProgressionState(nextState);
+  }, []);
+
+  // Automatically drop isolated admin sandbox if admin authorization is revoked
+  useEffect(() => {
+    if (!canAccessAdmin && adminSandboxBundleRef.current !== null) {
+      adminSandboxBundleRef.current = null;
+      setAdminSandboxBundle(null);
+    }
+  }, [canAccessAdmin]);
+
+  const applyAdminFreePurchase = useCallback(
+    (request: AdminFreePurchaseRequest): AdminFreePurchaseResult => {
+      if (!canAccessAdminRef.current || !isAdminSandboxActiveRef.current || !adminSandboxBundleRef.current) {
+        return {
+          ok: false,
+          bundle:
+            adminSandboxBundleRef.current ??
+            createAdminSandboxBundle({
+              goldWallet: goldWalletRef.current,
+              crystalWallet: crystalWalletRef.current,
+              permanentExtraLife: permanentExtraLifeRef.current,
+              progression: progressionRef.current,
+            }),
+          message: 'Yalnızca yetkili yönetici test modunda kullanılabilir.',
+          error: 'Yalnızca yetkili yönetici test modunda kullanılabilir.',
+        };
+      }
+      const res = adminSandboxGrantFreePurchase(
+        adminSandboxBundleRef.current,
+        request,
+        canAccessAdminRef.current
+      );
+      if (res.ok) {
+        adminSandboxBundleRef.current = res.bundle;
+        setAdminSandboxBundle(res.bundle);
+        swampAudio.unlock();
+        swampAudio.playCollectGold();
+      }
+      return res;
+    },
+    []
+  );
   const [playerSettings, setPlayerSettings] = useState<PlayerSettingsState>(() =>
     loadPlayerSettings(undefined, loadVisualSettings().effectsEnabled)
   );
@@ -895,24 +1043,44 @@ function SwampGhostApp() {
     [nativePlayProducts, nativePlayAvailable]
   );
   const extraLifeStoreProduct = useMemo(
-    () => getNextExtraLifeStoreProduct(permanentExtraLife, nativePlayProducts, nativePlayAvailable),
-    [permanentExtraLife, nativePlayProducts, nativePlayAvailable]
+    () =>
+      getNextExtraLifeStoreProduct(
+        effectivePermanentExtraLife,
+        nativePlayProducts,
+        nativePlayAvailable
+      ),
+    [effectivePermanentExtraLife, nativePlayProducts, nativePlayAvailable]
   );
-  const phoenixOwned = useMemo(() => isPhoenixHelperOwned(goldWallet), [goldWallet]);
-  const dragonOwned = useMemo(() => isDragonHelperOwned(goldWallet), [goldWallet]);
+  const phoenixOwned = useMemo(
+    () => isPhoenixHelperOwned(effectiveGoldWallet),
+    [effectiveGoldWallet]
+  );
+  const dragonOwned = useMemo(
+    () => isDragonHelperOwned(effectiveGoldWallet),
+    [effectiveGoldWallet]
+  );
   const dragonEvolutionLevel = useMemo(
-    () => getDragonEvolutionLevel(goldWallet),
-    [goldWallet]
+    () => getDragonEvolutionLevel(effectiveGoldWallet),
+    [effectiveGoldWallet]
   );
-  const helperEnabled = useMemo(() => isWalletHelperEnabled(goldWallet), [goldWallet]);
-  const ownedHelperIds = useMemo(() => getOwnedHelperIds(goldWallet), [goldWallet]);
+  const helperEnabled = useMemo(
+    () => isWalletHelperEnabled(effectiveGoldWallet),
+    [effectiveGoldWallet]
+  );
+  const ownedHelperIds = useMemo(
+    () => getOwnedHelperIds(effectiveGoldWallet),
+    [effectiveGoldWallet]
+  );
   const highestCompletedLevel = useMemo(
     () => getHighestCompletedLevelFromMapStore(mapProgressStore),
     [mapProgressStore]
   );
   const activeDifficultyMaxLevel = useMemo(
-    () => Math.max(1, activeMapProgress.highestUnlockedLevel),
-    [activeMapProgress.highestUnlockedLevel]
+    () =>
+      isAdminSandboxActive
+        ? Math.max(20, activeMapProgress.highestUnlockedLevel)
+        : Math.max(1, activeMapProgress.highestUnlockedLevel),
+    [activeMapProgress.highestUnlockedLevel, isAdminSandboxActive]
   );
   const playerAccountLevel = useMemo(
     () => computePlayerAccountLevel(profile.totalXp, highestCompletedLevel).level,
@@ -922,29 +1090,32 @@ function SwampGhostApp() {
     () =>
       resolveEffectiveProfileAvatar(
         selectedProfileAvatarId,
-        progression,
+        effectiveProgression,
         ownedHelperIds,
-        goldWallet.helperLevels,
+        effectiveGoldWallet.helperLevels,
         dragonEvolutionLevel || 1
       ),
     [
       selectedProfileAvatarId,
-      progression,
+      effectiveProgression,
       ownedHelperIds,
-      goldWallet.helperLevels,
+      effectiveGoldWallet.helperLevels,
       dragonEvolutionLevel,
     ]
   );
   const totalOwnedChestCount = useMemo(
     () =>
-      getTotalOwnedChests(progression) +
-      (crystalWallet.premiumChests?.rare_item ?? 0) +
-      (crystalWallet.premiumChests?.weekly_special ?? 0),
-    [progression, crystalWallet.premiumChests]
+      getTotalOwnedChests(effectiveProgression) +
+      (effectiveCrystalWallet.premiumChests?.rare_item ?? 0) +
+      (effectiveCrystalWallet.premiumChests?.weekly_special ?? 0),
+    [effectiveProgression, effectiveCrystalWallet.premiumChests]
   );
   const unlockedDifficulties = useMemo(
-    () => getUnlockedDifficultiesFromMapStore(mapProgressStore),
-    [mapProgressStore]
+    () =>
+      isAdminSandboxActive
+        ? DIFFICULTY_ORDER
+        : getUnlockedDifficultiesFromMapStore(mapProgressStore),
+    [isAdminSandboxActive, mapProgressStore]
   );
   const phoenixStoreProduct = useMemo(
     () => mergePhoenixStoreProduct(nativePlayProducts, nativePlayAvailable, phoenixOwned),
@@ -1178,33 +1349,68 @@ function SwampGhostApp() {
   const handlePurchaseGooglePlayPack = useCallback(
     async (productId: GooglePlayGoldPackId) => {
       const storeProduct = googlePlayProducts.find((p) => p.productId === productId) ?? null;
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({
+          kind: 'google_play_gold_pack',
+          goldAmount: storeProduct?.goldAmount ?? 1000,
+          packName: storeProduct?.name ?? 'Altın Paketi',
+        });
+        setGooglePlayBillingNotice({
+          tone: res.ok ? 'success' : 'error',
+          text: res.message,
+        });
+        return;
+      }
       await executePlayProductPurchase(productId, storeProduct);
     },
-    [executePlayProductPurchase, googlePlayProducts]
+    [applyAdminFreePurchase, executePlayProductPurchase, googlePlayProducts]
   );
 
   const handlePurchaseGooglePlayGoldPack = useCallback(
     async (productId: GooglePlayProductId): Promise<ShopActionOutcome> => {
       const storeProduct = googlePlayProducts.find((p) => p.productId === productId) ?? null;
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({
+          kind: 'google_play_gold_pack',
+          goldAmount: storeProduct?.goldAmount ?? 1000,
+          packName: storeProduct?.name ?? 'Altın Paketi',
+        });
+        return { ok: res.ok, message: res.message };
+      }
       return executePlayProductPurchase(productId, storeProduct);
     },
-    [executePlayProductPurchase, googlePlayProducts]
+    [applyAdminFreePurchase, executePlayProductPurchase, googlePlayProducts]
   );
 
   const handlePurchaseGooglePlayCrystalPack = useCallback(
     async (productId: GooglePlayProductId): Promise<ShopActionOutcome> => {
       const storeProduct = crystalStoreProducts.find((p) => p.productId === productId) ?? null;
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({
+          kind: 'google_play_crystal_pack',
+          crystalAmount: storeProduct?.crystalAmount ?? 100,
+          packName: storeProduct?.name ?? 'Bataklık Kristali Paketi',
+        });
+        if (res.ok && storeProduct?.crystalAmount) {
+          showCrystalEarnToast(storeProduct.crystalAmount, 'Admin Test Paketi');
+        }
+        return { ok: res.ok, message: res.message };
+      }
       return executePlayProductPurchase(productId, storeProduct);
     },
-    [crystalStoreProducts, executePlayProductPurchase]
+    [applyAdminFreePurchase, crystalStoreProducts, executePlayProductPurchase, showCrystalEarnToast]
   );
 
   const handlePurchasePermanentExtraLife = useCallback(async (): Promise<ShopActionOutcome> => {
+    if (isAdminSandboxActiveRef.current) {
+      const res = applyAdminFreePurchase({ kind: 'permanent_extra_life' });
+      return { ok: res.ok, message: res.message };
+    }
     if (extraLifeStoreProduct.isMaxed) {
       return { ok: false, message: 'Maksimum kalıcı can kapasitesine zaten ulaştın.' };
     }
     return executePlayProductPurchase(extraLifeStoreProduct.productId, extraLifeStoreProduct);
-  }, [executePlayProductPurchase, extraLifeStoreProduct]);
+  }, [applyAdminFreePurchase, executePlayProductPurchase, extraLifeStoreProduct]);
 
   const handleOpenPhoenixOffer = useCallback(() => {
     setPhoenixOfferStatus(null);
@@ -1212,6 +1418,14 @@ function SwampGhostApp() {
   }, []);
 
   const handlePurchasePhoenixGhost = useCallback(async () => {
+    if (isAdminSandboxActiveRef.current) {
+      const res = applyAdminFreePurchase({ kind: 'phoenix_pack' });
+      setPhoenixOfferStatus({
+        tone: res.ok ? 'success' : 'info',
+        text: res.message,
+      });
+      return;
+    }
     if (phoenixOwned) {
       setPhoenixOfferStatus({
         tone: 'info',
@@ -1227,7 +1441,7 @@ function SwampGhostApp() {
       tone: outcome.ok ? 'success' : 'warn',
       text: outcome.message,
     });
-  }, [executePlayProductPurchase, phoenixOwned, phoenixStoreProduct]);
+  }, [applyAdminFreePurchase, executePlayProductPurchase, phoenixOwned, phoenixStoreProduct]);
 
   const handleRestorePhoenixPurchases = useCallback(async () => {
     const outcome = await handleRestoreGooglePlayPurchases(false);
@@ -1238,6 +1452,10 @@ function SwampGhostApp() {
   }, [handleRestoreGooglePlayPurchases]);
 
   const handlePurchaseDragonStarterPack = useCallback(async (): Promise<ShopActionOutcome> => {
+    if (isAdminSandboxActiveRef.current) {
+      const res = applyAdminFreePurchase({ kind: 'dragon_starter' });
+      return { ok: res.ok, message: res.message };
+    }
     if (dragonOwned) {
       return { ok: false, message: 'Efsanevi Ejderha zaten hesabında kalıcı olarak açık.' };
     }
@@ -1245,20 +1463,31 @@ function SwampGhostApp() {
       GOOGLE_PLAY_DRAGON_STARTER_PRODUCT_ID,
       dragonStoreCatalog.starterPack
     );
-  }, [dragonOwned, dragonStoreCatalog.starterPack, executePlayProductPurchase]);
+  }, [applyAdminFreePurchase, dragonOwned, dragonStoreCatalog.starterPack, executePlayProductPurchase]);
 
   const handlePurchaseDragonSingleUpgrade = useCallback(
     async (offer: GooglePlayDragonSingleUpgradeStoreProduct): Promise<ShopActionOutcome> => {
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({
+          kind: 'dragon_single_upgrade',
+          toLevel: offer.toLevel,
+        });
+        return { ok: res.ok, message: res.message };
+      }
       if (!dragonOwned) {
         return { ok: false, message: 'Önce Efsanevi Ejderha Paketini satın almalısın.' };
       }
       return executePlayProductPurchase(offer.productId, offer);
     },
-    [dragonOwned, executePlayProductPurchase]
+    [applyAdminFreePurchase, dragonOwned, executePlayProductPurchase]
   );
 
   const handlePurchaseDragonFullEvolution = useCallback(
     async (offer: GooglePlayDragonFullEvolutionStoreProduct): Promise<ShopActionOutcome> => {
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({ kind: 'dragon_full_evolution' });
+        return { ok: res.ok, message: res.message };
+      }
       if (!dragonOwned) {
         return { ok: false, message: 'Önce Efsanevi Ejderha Paketini satın almalısın.' };
       }
@@ -1267,12 +1496,23 @@ function SwampGhostApp() {
       }
       return executePlayProductPurchase(offer.productId, offer);
     },
-    [dragonEvolutionLevel, dragonOwned, executePlayProductPurchase]
+    [applyAdminFreePurchase, dragonEvolutionLevel, dragonOwned, executePlayProductPurchase]
   );
 
   // Keep active difficulty's isolated inventory & helper projection synchronized whenever difficulty changes
   useEffect(() => {
     const safeDiff = resolveDifficultyId(selectedDifficulty);
+    if (isAdminSandboxActiveRef.current && adminSandboxBundleRef.current) {
+      const switchedSandbox = switchAdminSandboxDifficulty(
+        adminSandboxBundleRef.current,
+        safeDiff
+      );
+      if (switchedSandbox !== adminSandboxBundleRef.current) {
+        adminSandboxBundleRef.current = switchedSandbox;
+        setAdminSandboxBundle(switchedSandbox);
+      }
+      return;
+    }
     if (goldWalletRef.current.activeDifficulty === safeDiff) return;
     const switched = switchGoldWalletDifficulty(goldWalletRef.current, safeDiff, {
       persist: true,
@@ -1285,7 +1525,7 @@ function SwampGhostApp() {
 
   // Sync permanent silhouette unlocks for the 12 catalog helpers strictly for the active difficulty
   useEffect(() => {
-    if (adminTestActiveRef.current) return;
+    if (adminTestActiveRef.current || isAdminSandboxActive || isAdminSandboxActiveRef.current) return;
     const synced = syncWalletCatalogHelperUnlocks(
       goldWalletRef.current,
       activeDifficultyMaxLevel,
@@ -1298,7 +1538,7 @@ function SwampGhostApp() {
       goldWalletRef.current = synced;
       setGoldWallet(synced);
     }
-  }, [activeDifficultyMaxLevel, selectedDifficulty]);
+  }, [activeDifficultyMaxLevel, isAdminSandboxActive, selectedDifficulty]);
 
   // Auto-display Efsanevi Anka Hayaleti offer card when player enters World Map (once per session if not owned)
   useEffect(() => {
@@ -1378,10 +1618,6 @@ function SwampGhostApp() {
   const wasPlayingBeforeGuideRef = useRef(false);
   const wasPlayingBeforeAdminRef = useRef(false);
   const adminTestActiveRef = useRef(false);
-  const adminTokenRef = useRef<string | null>(null);
-  const [canAccessAdmin, setCanAccessAdmin] = useState(false);
-  const [adminEmail, setAdminEmail] = useState<string | null>(null);
-  const [adminPasscodeConfigured, setAdminPasscodeConfigured] = useState(false);
 
   // Query server whether an optional ADMIN_PASSCODE fallback is enabled (no secret ever leaves the server)
   useEffect(() => {
@@ -1577,8 +1813,9 @@ function SwampGhostApp() {
   // Decrements strictly while owned + equipped + ON + actively playing ('playing') + foreground visible.
   // Pauses immediately on pause, menu, map, helper switch, OFF toggle, backgrounding, or close.
   const phoenixQuotaTickActive =
+    !isAdminSandboxActive &&
     phoenixOwned &&
-    goldWallet.equippedHelperId === PHOENIX_HELPER_ID &&
+    effectiveGoldWallet.equippedHelperId === PHOENIX_HELPER_ID &&
     helperEnabled &&
     hud.phase === 'playing' &&
     !worldMapOpen &&
@@ -1695,10 +1932,8 @@ function SwampGhostApp() {
         worldMapOpen,
         levelCompleteKey: activeLevelCompleteAudioKey,
         levelCompleteVideoPlaying: false,
-        // Chest opening audio runs on an independent channel via swampAudio.triggerChestOpenMusic()
-        // so entering/exiting the Chest screen NEVER cuts, restarts, or alters Main Menu music.
-        rewardChestOpen: false,
-        rewardChestKey: null,
+        rewardChestOpen: rewardChestAudioState.active,
+        rewardChestKey: rewardChestAudioState.triggerKey,
       }),
     [
       introPlaying,
@@ -1707,6 +1942,7 @@ function SwampGhostApp() {
       worldMapOpen,
       activeLevelCompleteAudioKey,
       levelCompleteData,
+      rewardChestAudioState,
     ]
   );
 
@@ -1854,7 +2090,7 @@ function SwampGhostApp() {
     (
       difficultyOverride?: DifficultyId,
       forcedZone?: MapZoneId,
-      _options?: { skipIntroCheck?: boolean }
+      options?: { skipIntroCheck?: boolean; focusLevel?: number | null }
     ) => {
       const targetDiff = resolveDifficultyId(difficultyOverride ?? selectedDifficultyRef.current);
       if (selectedDifficultyRef.current !== targetDiff) {
@@ -1863,12 +2099,18 @@ function SwampGhostApp() {
         setStoredDifficulty(targetDiff);
       }
       const diffProgress = getDifficultyMapProgress(mapProgressStoreRef.current, targetDiff);
-      const targetZone = forcedZone ?? getAutomaticMapZone(diffProgress);
+      const explicitFocus = options?.focusLevel ?? null;
+      const targetZone =
+        forcedZone ??
+        (explicitFocus !== null
+          ? getMapZoneForLevel(explicitFocus).id
+          : getAutomaticMapZone(diffProgress));
 
       // World Map opens cleanly without auto-playing the 2nd intro video
       // (the 2nd intro video is strictly triggered on first BAŞLAT press).
       setWorldMapAdminPreview(false);
       setMap1CeremonyOpen(false);
+      setWorldMapFocusLevel(explicitFocus);
       setWorldMapZone(targetZone);
       setWorldMapActiveZone(targetZone);
       setWorldMapOpen(true);
@@ -2118,13 +2360,29 @@ function SwampGhostApp() {
         nextPlayableLevel: nextLevel,
       });
 
-      // Video 2 ALWAYS transitions directly to the World Map once finished
-      setPendingArenaLaunch(null);
+      // Video 2 transitions directly into the target playable level (Level 1 on first install,
+      // or next playable level for returning players) without redirecting to World Map.
       setStartConfirmState(null);
+      setWorldMapOpen(false);
+      setWorldMapAdminPreview(false);
+      setMap1CeremonyOpen(false);
       setActiveDifficultyIntro(null);
-      openAutomaticWorldMap(decision.difficulty);
+      if (canvasHandleRef.current) {
+        setPendingArenaLaunch(null);
+        launchArenaLevelDirect(decision.difficulty, decision.level);
+      } else {
+        pendingArenaLaunchNonceRef.current += 1;
+        setPendingArenaLaunch(
+          createPendingArenaLaunch(
+            decision.difficulty,
+            decision.level,
+            'direct_play',
+            pendingArenaLaunchNonceRef.current
+          )
+        );
+      }
     },
-    [openAutomaticWorldMap]
+    [launchArenaLevelDirect]
   );
 
   const handleStart = useCallback(() => {
@@ -2134,7 +2392,8 @@ function SwampGhostApp() {
       activeDifficultyIntro ||
       pendingArenaLaunch ||
       startConfirmState ||
-      worldMapOpen
+      worldMapOpen ||
+      hudPhaseRef.current === 'playing'
     ) {
       return;
     }
@@ -2147,7 +2406,7 @@ function SwampGhostApp() {
     startButtonBusyRef.current = true;
     window.setTimeout(() => {
       startButtonBusyRef.current = false;
-    }, 350);
+    }, 450);
 
     const targetDiff = resolveDifficultyId(selected);
     setTitleSelectionWarning(null);
@@ -2181,14 +2440,27 @@ function SwampGhostApp() {
       return;
     }
 
-    // Video 2 already watched for this difficulty -> go directly to World Map without replaying Video 2
-    openAutomaticWorldMap(decision.difficulty);
+    // Direct level start: Level 1 on first install, or next playable level for saved players
+    // without auto-opening World Map or showing an unnecessary confirmation modal.
+    if (canvasHandleRef.current) {
+      launchArenaLevelDirect(decision.difficulty, decision.level);
+    } else {
+      pendingArenaLaunchNonceRef.current += 1;
+      setPendingArenaLaunch(
+        createPendingArenaLaunch(
+          decision.difficulty,
+          decision.level,
+          'direct_play',
+          pendingArenaLaunchNonceRef.current
+        )
+      );
+    }
   }, [
     activeDifficultyIntro,
     pendingArenaLaunch,
     startConfirmState,
     worldMapOpen,
-    openAutomaticWorldMap,
+    launchArenaLevelDirect,
   ]);
 
   const handleConfirmStartContinue = useCallback(() => {
@@ -2255,6 +2527,9 @@ function SwampGhostApp() {
   }, []);
 
   const handleRestart = useCallback(() => {
+    levelCompleteDelayRef.current.cancelPending();
+    setLevelCompleteCelebration(null);
+    setLevelCompleteData(null);
     adminTestActiveRef.current = false;
     setActiveInGameGhostIntro(null);
     notificationPauseGuardRef.current = resetNotificationPauseGuard();
@@ -2327,6 +2602,90 @@ function SwampGhostApp() {
       canvasHandleRef.current?.resume();
     }
   }, []);
+
+  const ensureAdminSandboxBundle = useCallback((): AdminSandboxBundle | null => {
+    if (!canAccessAdminRef.current) return null;
+    if (adminSandboxBundleRef.current) return adminSandboxBundleRef.current;
+    const created = createAdminSandboxBundle({
+      goldWallet: goldWalletRef.current,
+      crystalWallet: crystalWalletRef.current,
+      permanentExtraLife: permanentExtraLifeRef.current,
+      progression: progressionRef.current,
+    });
+    adminSandboxBundleRef.current = created;
+    setAdminSandboxBundle(created);
+    return created;
+  }, []);
+
+  const handleToggleAdminSandbox = useCallback(
+    (active: boolean) => {
+      if (!canAccessAdminRef.current) return;
+      if (active) {
+        ensureAdminSandboxBundle();
+      } else {
+        adminSandboxBundleRef.current = null;
+        setAdminSandboxBundle(null);
+      }
+    },
+    [ensureAdminSandboxBundle]
+  );
+
+  const handleUnlockAllAdminContent = useCallback(
+    (helperLevel = 5) => {
+      const base = ensureAdminSandboxBundle();
+      if (!base) return;
+      const unlocked = unlockAllAdminSandboxContent(base, canAccessAdminRef.current, helperLevel);
+      adminSandboxBundleRef.current = unlocked;
+      setAdminSandboxBundle(unlocked);
+      swampAudio.unlock();
+      swampAudio.playCollectGold();
+    },
+    [ensureAdminSandboxBundle]
+  );
+
+  const handleAdminSelectHelper = useCallback(
+    (helperId: HelperId, level?: number) => {
+      const base = ensureAdminSandboxBundle();
+      if (!base) return;
+      const updated = adminSandboxSelectHelper(base, helperId, canAccessAdminRef.current, level);
+      adminSandboxBundleRef.current = updated;
+      setAdminSandboxBundle(updated);
+      swampAudio.unlock();
+      swampAudio.playCollectGold();
+    },
+    [ensureAdminSandboxBundle]
+  );
+
+  const handleAdminSetHelperLevel = useCallback(
+    (helperId: HelperId, level: number) => {
+      const base = ensureAdminSandboxBundle();
+      if (!base) return;
+      const updated = adminSandboxSetHelperLevel(base, helperId, level, canAccessAdminRef.current);
+      adminSandboxBundleRef.current = updated;
+      setAdminSandboxBundle(updated);
+    },
+    [ensureAdminSandboxBundle]
+  );
+
+  const handleAdminToggleHelperEnabled = useCallback(
+    (enabled: boolean) => {
+      const base = ensureAdminSandboxBundle();
+      if (!base) return;
+      const updated = adminSandboxSetHelperEnabled(base, enabled, canAccessAdminRef.current);
+      adminSandboxBundleRef.current = updated;
+      setAdminSandboxBundle(updated);
+    },
+    [ensureAdminSandboxBundle]
+  );
+
+  const handleOpenAdminFreeShop = useCallback(() => {
+    if (!canAccessAdminRef.current) return;
+    ensureAdminSandboxBundle();
+    setAdminPanelOpen(false);
+    setShopInitialTab('helper');
+    setShopSingleTabOnly(false);
+    setShopOpen(true);
+  }, [ensureAdminSandboxBundle]);
 
   const handleLaunchAdminLevel = useCallback(
     (level: number) => {
@@ -2475,7 +2834,7 @@ function SwampGhostApp() {
   const handleStartLevelFromMap = useCallback(
     (level: number) => {
       const diff = selectedDifficultyRef.current;
-      if (worldMapAdminPreview && canAccessAdmin) {
+      if ((worldMapAdminPreview || isAdminSandboxActiveRef.current) && canAccessAdmin) {
         setWorldMapOpen(false);
         setMap1CeremonyOpen(false);
         setWorldMapAdminPreview(false);
@@ -2510,33 +2869,28 @@ function SwampGhostApp() {
 
   const handleLevelCompleted = useCallback((event: LevelCompletedEvent) => {
     flushPendingGameplayPersistenceRef.current();
-    // Strictly isolate Admin Test Mode from real persisted Map progression & Level Complete screen
-    if (event.isAdminTest || adminTestActiveRef.current) {
-      return;
-    }
-    if (event.completedLevel < 1 || event.completedLevel > MAX_PLAYABLE_RELEASE_LEVEL) {
-      return;
-    }
-    // Idempotency guard: guarantees level/Boss rewards and saves NEVER apply twice for the same completion
-    if (processedCompletionIdsRef.current.has(event.completionId)) {
+    const isAdminIsolated = Boolean(event.isAdminTest || adminTestActiveRef.current);
+    const targetDiff = resolveDifficultyId(event.difficulty ?? selectedDifficultyRef.current);
+    const prevMapProgress = getDifficultyMapProgress(mapProgressStoreRef.current, targetDiff);
+    const prevLevelRec = prevMapProgress.completedLevels[event.completedLevel];
+    const alreadyCompletedBefore = Boolean(prevLevelRec?.completed);
+
+    // Strictly separate modal-display eligibility from progression persistence:
+    // replayed levels ALWAYS open LevelCompleteModal, while duplicate completionIds are blocked.
+    const flow = resolveLevelCompletionFlow({
+      completionId: event.completionId,
+      completedLevel: event.completedLevel,
+      isBoss: event.isBoss,
+      isAdminTest: isAdminIsolated,
+      alreadyCompletedBefore,
+      alreadyProcessedCompletionId: processedCompletionIdsRef.current.has(event.completionId),
+    });
+    if (!flow.shouldShowModal) {
       return;
     }
     processedCompletionIdsRef.current.add(event.completionId);
 
-    const targetDiff = resolveDifficultyId(event.difficulty ?? selectedDifficultyRef.current);
-    // Persist exact remaining lives at level completion so next level NEVER auto-refills missing lives
-    const nextLivesStore = recordCurrentLivesForDifficulty(
-      activeLivesStoreRef.current,
-      targetDiff,
-      event.livesRemaining,
-      permanentMaxLives,
-      false
-    );
-    commitActiveLivesUpdate(nextLivesStore);
-
-    const prevMapProgress = getDifficultyMapProgress(mapProgressStoreRef.current, targetDiff);
-    const prevLevelRec = prevMapProgress.completedLevels[event.completedLevel];
-    const isFirstClearOfLevel = !prevLevelRec?.completed;
+    const isFirstClearOfLevel = !alreadyCompletedBefore;
     const prevLevelBest = prevLevelRec?.bestScore ?? 0;
     const roundedLevelScore = Math.max(0, Math.round(event.score));
     const isNewHighScore = roundedLevelScore > 0 && roundedLevelScore > prevLevelBest;
@@ -2546,126 +2900,151 @@ function SwampGhostApp() {
     );
     const highestReachedLevel = Math.max(event.completedLevel, prevCompletedMax);
 
-    const res = recordLevelCompletionForDifficulty(
-      mapProgressStoreRef.current,
-      targetDiff,
-      event.completedLevel,
-      event.score,
-      event.livesRemaining,
-      {
-        escapedCount: event.escapedCount,
-        earnedXp: event.xp,
-      }
-    );
-    mapProgressStoreRef.current = res.nextStore;
-    setMapProgressStore(res.nextStore);
-    saveDifficultyMapStore(res.nextStore);
+    let starsEarned: 1 | 2 | 3 = calculateLevelStarsFromEscapes(event.escapedCount, targetDiff);
+    let modalCoins = Math.max(0, Math.round(event.coins));
+    let newlyUnlockedMap2 = false;
+    let normalChestAwarded = false;
+    let specialChestAwarded = false;
 
-    // Apply shared Gold Economy rewards atomically & idempotently (gameplay + level clear OR Boss + milestone)
-    const goldBreakdown = applyLevelCompletionGold(goldWalletRef.current, {
-      completionId: event.completionId,
-      difficulty: targetDiff,
-      level: event.completedLevel,
-      starsEarned: res.starsEarned,
-      gameplayCoins: Math.max(0, Math.round(event.coins)),
-      isBoss: event.isBoss,
-      isAdminTest: event.isAdminTest || adminTestActiveRef.current,
-    });
-    if (goldBreakdown.totalAdded > 0 || goldBreakdown.wallet !== goldWalletRef.current) {
-      creditedRunCoinsRef.current += goldBreakdown.gameplayCoins;
-      goldWalletRef.current = goldBreakdown.wallet;
-      setGoldWallet(goldBreakdown.wallet);
-      saveGoldWallet(goldBreakdown.wallet);
-    }
-
-    // Apply Stage 9 Level 1-20 progression events (daily quests, achievements, per-difficulty L5/10/15/20 milestones)
-    const progRes = applyGameplayProgressionEvent(progressionRef.current, {
-      type: 'level_completed',
-      completionId: event.completionId,
-      level: event.completedLevel,
-      difficulty: targetDiff,
-      starsEarned: res.starsEarned,
-      isBoss: event.isBoss,
-      isAdminTest: event.isAdminTest || adminTestActiveRef.current,
-    });
-    if (progRes.changed) {
-      progressionRef.current = progRes.state;
-      setProgression(progRes.state);
-      saveProgressionState(progRes.state);
-    }
-
-    // Bataklık Kristali: update weekly quest progress + award first-time Boss victory crystals idempotently
-    let nextCrystalWallet = recordWeeklyQuestGameplayProgress(
-      crystalWalletRef.current,
-      {
-        levelsCompleted: 1,
-        bossesDefeated: event.isBoss ? 1 : 0,
-      },
-      event.isAdminTest || adminTestActiveRef.current
-    );
-    if (event.isBoss) {
-      const bossCrystal = getBossVictoryCrystalReward(
-        event.completedLevel,
+    if (flow.shouldPersistProgress) {
+      // Persist exact remaining lives at level completion so next level NEVER auto-refills missing lives
+      const nextLivesStore = recordCurrentLivesForDifficulty(
+        activeLivesStoreRef.current,
         targetDiff,
-        nextCrystalWallet.claimedRewardKeys
+        event.livesRemaining,
+        permanentMaxLives,
+        false
       );
-      if (bossCrystal) {
-        const cr = creditCrystalsToWallet(nextCrystalWallet, {
-          amount: bossCrystal.amount,
-          source: 'boss_victory',
-          label: bossCrystal.label,
-          idempotencyKey: bossCrystal.idempotencyKey,
-          isAdminTest: event.isAdminTest || adminTestActiveRef.current,
-          timestampMs: trustedNowMsRef.current,
-        });
-        if (cr.ok) {
-          nextCrystalWallet = cr.wallet;
-          showCrystalEarnToast(bossCrystal.amount, `Seviye ${event.completedLevel} Boss Zaferi`);
+      commitActiveLivesUpdate(nextLivesStore);
+
+      const res = recordLevelCompletionForDifficulty(
+        mapProgressStoreRef.current,
+        targetDiff,
+        event.completedLevel,
+        event.score,
+        event.livesRemaining,
+        {
+          escapedCount: event.escapedCount,
+          earnedXp: event.xp,
+        }
+      );
+      starsEarned = res.starsEarned;
+      newlyUnlockedMap2 = res.newlyUnlockedMap2;
+      mapProgressStoreRef.current = res.nextStore;
+      setMapProgressStore(res.nextStore);
+      saveDifficultyMapStore(res.nextStore);
+
+      // Apply shared Gold Economy rewards atomically & idempotently (gameplay + level clear OR Boss + milestone)
+      const goldBreakdown = applyLevelCompletionGold(goldWalletRef.current, {
+        completionId: event.completionId,
+        difficulty: targetDiff,
+        level: event.completedLevel,
+        starsEarned: res.starsEarned,
+        gameplayCoins: Math.max(0, Math.round(event.coins)),
+        isBoss: event.isBoss,
+        isAdminTest: false,
+      });
+      modalCoins = goldBreakdown.totalAdded;
+      if (goldBreakdown.totalAdded > 0 || goldBreakdown.wallet !== goldWalletRef.current) {
+        creditedRunCoinsRef.current += goldBreakdown.gameplayCoins;
+        goldWalletRef.current = goldBreakdown.wallet;
+        setGoldWallet(goldBreakdown.wallet);
+        saveGoldWallet(goldBreakdown.wallet);
+      }
+
+      // Apply Stage 9 Level 1-20 progression events (daily quests, achievements, per-difficulty L5/10/15/20 milestones)
+      const progRes = applyGameplayProgressionEvent(progressionRef.current, {
+        type: 'level_completed',
+        completionId: event.completionId,
+        level: event.completedLevel,
+        difficulty: targetDiff,
+        starsEarned: res.starsEarned,
+        isBoss: event.isBoss,
+        isAdminTest: false,
+      });
+      normalChestAwarded = progRes.normalChestAwarded;
+      specialChestAwarded = progRes.specialChestAwarded;
+      if (progRes.changed) {
+        progressionRef.current = progRes.state;
+        setProgression(progRes.state);
+        saveProgressionState(progRes.state);
+      }
+
+      // Bataklık Kristali: update weekly quest progress + award first-time Boss victory crystals idempotently
+      let nextCrystalWallet = recordWeeklyQuestGameplayProgress(
+        crystalWalletRef.current,
+        {
+          levelsCompleted: 1,
+          bossesDefeated: event.isBoss ? 1 : 0,
+        },
+        false
+      );
+      if (event.isBoss) {
+        const bossCrystal = getBossVictoryCrystalReward(
+          event.completedLevel,
+          targetDiff,
+          nextCrystalWallet.claimedRewardKeys
+        );
+        if (bossCrystal) {
+          const cr = creditCrystalsToWallet(nextCrystalWallet, {
+            amount: bossCrystal.amount,
+            source: 'boss_victory',
+            label: bossCrystal.label,
+            idempotencyKey: bossCrystal.idempotencyKey,
+            isAdminTest: false,
+            timestampMs: trustedNowMsRef.current,
+          });
+          if (cr.ok) {
+            nextCrystalWallet = cr.wallet;
+            showCrystalEarnToast(bossCrystal.amount, `Seviye ${event.completedLevel} Boss Zaferi`);
+          }
         }
       }
-    }
-    if (nextCrystalWallet !== crystalWalletRef.current) {
-      commitCrystalWalletUpdate(nextCrystalWallet);
-    }
+      if (nextCrystalWallet !== crystalWalletRef.current) {
+        commitCrystalWalletUpdate(nextCrystalWallet);
+      }
 
-    // Keep player profile synced with shared wallet balance & EXP/bestScore
-    const prev = profileRef.current;
-    const nextProfile: PlayerProfileData = {
-      ...prev,
-      totalCoins: goldWalletRef.current.balance,
-      totalXp: !authUserRef.current
-        ? prev.totalXp + Math.max(0, Math.round(event.xp))
-        : prev.totalXp,
-      bestScore: Math.max(prev.bestScore, Math.round(event.score)),
-    };
-    setProfile(nextProfile);
-    profileRef.current = nextProfile;
-    if (!authUserRef.current) {
-      writeLocalGuestProfile(nextProfile);
-    }
-    if (nextProfile.bestScore > readStoredBestScore()) {
-      writeStoredBestScore(nextProfile.bestScore);
+      // Keep player profile synced with shared wallet balance & EXP/bestScore
+      const prev = profileRef.current;
+      const nextProfile: PlayerProfileData = {
+        ...prev,
+        totalCoins: goldWalletRef.current.balance,
+        totalXp: !authUserRef.current
+          ? prev.totalXp + Math.max(0, Math.round(event.xp))
+          : prev.totalXp,
+        bestScore: Math.max(prev.bestScore, Math.round(event.score)),
+      };
+      setProfile(nextProfile);
+      profileRef.current = nextProfile;
+      if (!authUserRef.current) {
+        writeLocalGuestProfile(nextProfile);
+      }
+      if (nextProfile.bestScore > readStoredBestScore()) {
+        writeStoredBestScore(nextProfile.bestScore);
+      }
     }
 
     const modalPayload: LevelCompleteModalData = {
       completionId: event.completionId,
       difficulty: targetDiff,
       level: event.completedLevel,
-      starsEarned: res.starsEarned,
+      starsEarned,
       score: roundedLevelScore,
-      coins: goldBreakdown.totalAdded,
+      coins: modalCoins,
       xp: Math.max(0, Math.round(event.xp)),
       escapedCount: Math.max(0, Math.floor(event.escapedCount)),
       escapeLimit: Math.max(1, Math.floor(event.escapeLimit)),
       isBoss: event.isBoss,
       rewardPoints: event.rewardPoints,
-      newlyUnlockedMap2: res.newlyUnlockedMap2,
-      isFirstReleaseComplete: event.completedLevel === MAX_PLAYABLE_RELEASE_LEVEL && event.isBoss,
-      normalChestAwarded: progRes.normalChestAwarded,
-      specialChestAwarded: progRes.specialChestAwarded,
-      isNewHighScore,
+      newlyUnlockedMap2,
+      isFirstReleaseComplete:
+        !isAdminIsolated && event.completedLevel === MAX_PLAYABLE_RELEASE_LEVEL && event.isBoss,
+      normalChestAwarded,
+      specialChestAwarded,
+      isNewHighScore: flow.shouldPersistProgress ? isNewHighScore : false,
       highestReachedLevel,
-      isFirstClearOfLevel,
+      isFirstClearOfLevel: flow.shouldPersistProgress ? isFirstClearOfLevel : false,
+      isAdminTest: isAdminIsolated,
     };
 
     // Smooth 2s level-end ghost retreat: lock inputs & spawns, sink remaining ghosts back into the swamp, then pause as modal opens
@@ -2680,7 +3059,7 @@ function SwampGhostApp() {
     setLevelCompleteCelebration({
       completionId: event.completionId,
       level: event.completedLevel,
-      starsEarned: res.starsEarned,
+      starsEarned,
       isBoss: event.isBoss,
     });
 
@@ -2698,6 +3077,11 @@ function SwampGhostApp() {
     setLevelCompleteCelebration(null);
     setLevelCompleteData(null);
     setGuidedAbility(null);
+    if (data.isAdminTest && canAccessAdmin) {
+      markIsolatedAdminSession();
+      canvasHandleRef.current?.startAdminLevel(data.level, data.difficulty);
+      return;
+    }
     adminTestActiveRef.current = false;
     setSelectedDifficulty(data.difficulty);
     selectedDifficultyRef.current = data.difficulty;
@@ -2710,7 +3094,7 @@ function SwampGhostApp() {
       'continue_progression'
     );
     canvasHandleRef.current?.startLevel(data.level, data.difficulty, preservedLives);
-  }, [beginSignedRun, levelCompleteData, permanentMaxLives]);
+  }, [beginSignedRun, canAccessAdmin, levelCompleteData, markIsolatedAdminSession, permanentMaxLives]);
 
   const handleContinueAfterLevelComplete = useCallback(() => {
     const data = levelCompleteData;
@@ -2723,8 +3107,19 @@ function SwampGhostApp() {
     const nextDifficulty = normalizeActiveDifficultyId(
       selectedDifficultyRef.current ?? data.difficulty
     );
-    const decision = resolvePostLevelContinueAction(data.level, false);
+    const isAdminSession = Boolean(data.isAdminTest && canAccessAdmin);
+    const decision = resolvePostLevelContinueAction(data.level, isAdminSession);
     if (decision.action === 'start_next_level') {
+      if (isAdminSession) {
+        markIsolatedAdminSession();
+        setStartConfirmState(null);
+        setWorldMapOpen(false);
+        setWorldMapAdminPreview(false);
+        setMap1CeremonyOpen(false);
+        canvasHandleRef.current?.startAdminLevel(decision.nextLevel, nextDifficulty);
+        return;
+      }
+
       // OYUNA BAŞLA? is strictly a Main Menu session-entry confirmation and never repeats between levels.
       if (shouldShowStartConfirmBetweenLevels()) {
         prepareArenaWithStartConfirm(nextDifficulty, decision.nextLevel);
@@ -2767,13 +3162,15 @@ function SwampGhostApp() {
 
     // Level 20 Boss (First Release Complete): stop run cleanly & show completed Map 2 (never Level 21)
     canvasHandleRef.current?.returnToTitle();
-    setWorldMapAdminPreview(false);
+    setWorldMapAdminPreview(isAdminSession && !isAdminSandboxActiveRef.current);
     setMap1CeremonyOpen(false);
     setWorldMapZone(decision.zoneId);
     setWorldMapOpen(true);
   }, [
     beginSignedRun,
+    canAccessAdmin,
     levelCompleteData,
+    markIsolatedAdminSession,
     permanentMaxLives,
     prepareArenaWithStartConfirm,
     recordLevelStartedOnMap,
@@ -2781,6 +3178,10 @@ function SwampGhostApp() {
 
   const handleReturnToMapFromLevelComplete = useCallback(() => {
     const targetDiff = levelCompleteData?.difficulty ?? selectedDifficultyRef.current;
+    const completedLevel = levelCompleteData?.level ?? null;
+    const wasAdminTest = Boolean(levelCompleteData?.isAdminTest && canAccessAdmin);
+    const targetZone =
+      completedLevel !== null ? getMapZoneForLevel(completedLevel).id : undefined;
     levelCompleteDelayRef.current.cancelPending();
     setLevelCompleteCelebration(null);
     setLevelCompleteData(null);
@@ -2789,8 +3190,11 @@ function SwampGhostApp() {
     setSubmitFeedback(INITIAL_SUBMIT_FEEDBACK);
     setReviveNotice(null);
     canvasHandleRef.current?.returnToTitle();
-    openAutomaticWorldMap(targetDiff);
-  }, [levelCompleteData, openAutomaticWorldMap]);
+    if (wasAdminTest && !isAdminSandboxActiveRef.current) {
+      setWorldMapAdminPreview(true);
+    }
+    openAutomaticWorldMap(targetDiff, targetZone, { focusLevel: completedLevel });
+  }, [canAccessAdmin, levelCompleteData, openAutomaticWorldMap]);
 
   const handleReturnToHomeFromLevelComplete = useCallback(() => {
     levelCompleteDelayRef.current.cancelPending();
@@ -3468,6 +3872,8 @@ function SwampGhostApp() {
       }
 
       adminTestActiveRef.current = false;
+      adminSandboxBundleRef.current = null;
+      setAdminSandboxBundle(null);
       activeSessionRef.current = null;
       pendingSummaryRef.current = null;
       committedRunKeyRef.current = null;
@@ -3644,6 +4050,15 @@ function SwampGhostApp() {
 
   const handleShopPurchase = useCallback(
     (itemId: string): PurchaseResult => {
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({ kind: 'catalog_item', itemId });
+        return {
+          ok: res.ok,
+          spentGold: 0,
+          wallet: res.bundle.goldWallet,
+          error: res.ok ? undefined : res.error,
+        };
+      }
       const res = purchaseCatalogItem(goldWalletRef.current, itemId, {
         isAdminTest: adminTestActiveRef.current,
       });
@@ -3652,11 +4067,21 @@ function SwampGhostApp() {
       }
       return res;
     },
-    [commitGoldWalletUpdate]
+    [applyAdminFreePurchase, commitGoldWalletUpdate]
   );
 
   const handleShopUpgradeHelper = useCallback(
     (helperId: string): HelperUpgradeResult => {
+      if (isAdminSandboxActiveRef.current && isHelperId(helperId)) {
+        const res = applyAdminFreePurchase({ kind: 'upgrade_helper', helperId });
+        return {
+          ok: res.ok,
+          wallet: res.bundle.goldWallet,
+          newLevel: res.bundle.goldWallet.helperLevels[helperId] ?? 1,
+          spentGold: 0,
+          error: res.ok ? undefined : res.error,
+        };
+      }
       const res = upgradeOwnedHelper(goldWalletRef.current, helperId, {
         isAdminTest: adminTestActiveRef.current,
       });
@@ -3665,13 +4090,13 @@ function SwampGhostApp() {
       }
       return res;
     },
-    [commitGoldWalletUpdate]
+    [applyAdminFreePurchase, commitGoldWalletUpdate]
   );
 
   const handleShopToggleEquip = useCallback(
     (itemId: string): EquipShopItemResult => {
-      const res = toggleEquipShopItem(goldWalletRef.current, itemId, {
-        isAdminTest: adminTestActiveRef.current,
+      const res = toggleEquipShopItem(effectiveGoldWalletRef.current, itemId, {
+        isAdminTest: isAdminSandboxActiveRef.current ? false : adminTestActiveRef.current,
       });
       if (res.ok) {
         commitGoldWalletUpdate(res.wallet);
@@ -3682,9 +4107,9 @@ function SwampGhostApp() {
   );
 
   const handleToggleHelperEnabled = useCallback(() => {
-    const current = isWalletHelperEnabled(goldWalletRef.current);
-    const res = setWalletHelperEnabled(goldWalletRef.current, !current, {
-      isAdminTest: adminTestActiveRef.current,
+    const current = isWalletHelperEnabled(effectiveGoldWalletRef.current);
+    const res = setWalletHelperEnabled(effectiveGoldWalletRef.current, !current, {
+      isAdminTest: isAdminSandboxActiveRef.current ? false : adminTestActiveRef.current,
     });
     if (res.ok) {
       commitGoldWalletUpdate(res.wallet);
@@ -3693,6 +4118,10 @@ function SwampGhostApp() {
 
   const handleSelectActiveHelper = useCallback(
     (helperId: HelperId) => {
+      if (isAdminSandboxActiveRef.current) {
+        handleAdminSelectHelper(helperId);
+        return;
+      }
       const res = selectActiveHelper(goldWalletRef.current, helperId, {
         isAdminTest: adminTestActiveRef.current,
       });
@@ -3709,12 +4138,16 @@ function SwampGhostApp() {
         commitGoldWalletUpdate(nextWallet);
       }
     },
-    [commitGoldWalletUpdate]
+    [commitGoldWalletUpdate, handleAdminSelectHelper]
   );
 
   // Purchase one of the 12 Catalog Helper Ghosts (Gold dual-lock OR Elmas atomic purchase)
   const handlePurchaseCatalogHelper = useCallback(
     (helperId: CatalogHelperId): ShopActionOutcome => {
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({ kind: 'catalog_helper', helperId });
+        return { ok: res.ok, message: res.message };
+      }
       const def = getCatalogHelperDefinition(helperId);
       if (!def) {
         return { ok: false, message: 'Yardımcı hayalet bulunamadı.' };
@@ -3800,6 +4233,7 @@ function SwampGhostApp() {
     },
     [
       activeDifficultyMaxLevel,
+      applyAdminFreePurchase,
       commitCrystalWalletUpdate,
       commitGoldWalletUpdate,
       unlockedDifficulties,
@@ -3809,6 +4243,10 @@ function SwampGhostApp() {
   // Manual 5-stage evolution upgrade for the 11 Gold/Crystal catalog helper ghosts
   const handleUpgradeCatalogHelper = useCallback(
     (helperId: CatalogHelperId): ShopActionOutcome => {
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({ kind: 'upgrade_helper', helperId });
+        return { ok: res.ok, message: res.message };
+      }
       const res = upgradeCatalogHelperStage(
         goldWalletRef.current,
         crystalWalletRef.current,
@@ -3830,7 +4268,7 @@ function SwampGhostApp() {
       swampAudio.playCollectGold();
       return { ok: true, message: res.message };
     },
-    [commitCrystalWalletUpdate, commitGoldWalletUpdate]
+    [applyAdminFreePurchase, commitCrystalWalletUpdate, commitGoldWalletUpdate]
   );
 
   // Premium Shop Handlers: 1x/2x/3x Multi-Buy Magic Items (0%/2%/4%), Chests, Daily Deals, Weekly Quests, Special Offers
@@ -3838,6 +4276,10 @@ function SwampGhostApp() {
 
   const handlePurchaseMagicItemPack = useCallback(
     (abilityId: AbilityId, quantity: MagicItemPackQuantity): ShopActionOutcome => {
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({ kind: 'magic_item_pack', abilityId, quantity });
+        return { ok: res.ok, message: res.message };
+      }
       const nowMs = Date.now();
       const actionKey = `magic_pack:${abilityId}:${quantity}`;
       const prevGuard = shopActionGuardRef.current;
@@ -3890,11 +4332,15 @@ function SwampGhostApp() {
         message: `${def.name} envanterine eklendi!`,
       };
     },
-    [activeDifficultyMaxLevel, commitGoldWalletUpdate, unlockedDifficulties]
+    [activeDifficultyMaxLevel, applyAdminFreePurchase, commitGoldWalletUpdate, unlockedDifficulties]
   );
 
   const handlePurchaseShopChest = useCallback(
     (chestType: AnyShopChestType): ShopActionOutcome => {
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({ kind: 'shop_chest', chestType, quantity: 1 });
+        return { ok: res.ok, message: res.message };
+      }
       const nowMs = Date.now();
       const actionKey = `shop_chest:${chestType}:1`;
       const prevGuard = shopActionGuardRef.current;
@@ -3950,6 +4396,7 @@ function SwampGhostApp() {
     },
     [
       activeDifficultyMaxLevel,
+      applyAdminFreePurchase,
       commitCrystalWalletUpdate,
       commitGoldWalletUpdate,
       unlockedDifficulties,
@@ -3957,6 +4404,16 @@ function SwampGhostApp() {
   );
 
   const handleClaimDailyFreeGift = useCallback((): DailyDealActionResult => {
+    if (isAdminSandboxActiveRef.current) {
+      const res = applyAdminFreePurchase({ kind: 'daily_free_gift', nowMs: trustedNowMsRef.current });
+      return {
+        ok: res.ok,
+        message: res.message,
+        error: res.ok ? undefined : res.error,
+        nextCrystalWallet: res.bundle.crystalWallet,
+        nextGoldWallet: res.bundle.goldWallet,
+      };
+    }
     const res = claimDailyFreeGiftDeal(crystalWalletRef.current, goldWalletRef.current, {
       trustedNowMs: trustedNowMsRef.current,
       isAdminTest: adminTestActiveRef.current,
@@ -3968,9 +4425,19 @@ function SwampGhostApp() {
       swampAudio.playCollectGold();
     }
     return res;
-  }, [commitCrystalWalletUpdate, commitGoldWalletUpdate]);
+  }, [applyAdminFreePurchase, commitCrystalWalletUpdate, commitGoldWalletUpdate]);
 
   const handlePurchaseDailyDiscount = useCallback((): DailyDealActionResult => {
+    if (isAdminSandboxActiveRef.current) {
+      const res = applyAdminFreePurchase({ kind: 'daily_discount', nowMs: trustedNowMsRef.current });
+      return {
+        ok: res.ok,
+        message: res.message,
+        error: res.ok ? undefined : res.error,
+        nextCrystalWallet: res.bundle.crystalWallet,
+        nextGoldWallet: res.bundle.goldWallet,
+      };
+    }
     const res = purchaseDailyDiscountDeal(crystalWalletRef.current, goldWalletRef.current, {
       trustedNowMs: trustedNowMsRef.current,
       isAdminTest: adminTestActiveRef.current,
@@ -3982,9 +4449,22 @@ function SwampGhostApp() {
       swampAudio.playCollectGold();
     }
     return res;
-  }, [commitCrystalWalletUpdate, commitGoldWalletUpdate]);
+  }, [applyAdminFreePurchase, commitCrystalWalletUpdate, commitGoldWalletUpdate]);
 
   const handlePurchaseDailyCrystalDeal = useCallback((): DailyDealActionResult => {
+    if (isAdminSandboxActiveRef.current) {
+      const res = applyAdminFreePurchase({
+        kind: 'daily_crystal_deal',
+        nowMs: trustedNowMsRef.current,
+      });
+      return {
+        ok: res.ok,
+        message: res.message,
+        error: res.ok ? undefined : res.error,
+        nextCrystalWallet: res.bundle.crystalWallet,
+        nextGoldWallet: res.bundle.goldWallet,
+      };
+    }
     const res = purchaseDailyCrystalDeal(crystalWalletRef.current, goldWalletRef.current, {
       trustedNowMs: trustedNowMsRef.current,
       isAdminTest: adminTestActiveRef.current,
@@ -3996,13 +4476,32 @@ function SwampGhostApp() {
       swampAudio.playCollectGold();
     }
     return res;
-  }, [commitCrystalWalletUpdate, commitGoldWalletUpdate]);
+  }, [applyAdminFreePurchase, commitCrystalWalletUpdate, commitGoldWalletUpdate]);
 
   const handlePurchaseDailyMixedDeal = useCallback(
     (
       offerId: DailyMixedDealOffer['id'],
       quantity: DailyDealQuantity
     ): PurchaseDailyMixedDealResult => {
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({
+          kind: 'daily_mixed_deal',
+          offerId,
+          quantity,
+          nowMs: trustedNowMsRef.current,
+        });
+        return {
+          ok: res.ok,
+          message: res.message,
+          error: res.ok ? undefined : res.error,
+          purchasedQty: res.ok ? quantity : 0,
+          spentAmount: 0,
+          currency: null,
+          effectiveDiscountPercent: 100,
+          nextCrystalWallet: res.bundle.crystalWallet,
+          nextGoldWallet: res.bundle.goldWallet,
+        };
+      }
       const res = purchaseDailyMixedDeal(
         crystalWalletRef.current,
         goldWalletRef.current,
@@ -4021,11 +4520,25 @@ function SwampGhostApp() {
       }
       return res;
     },
-    [commitCrystalWalletUpdate, commitGoldWalletUpdate]
+    [applyAdminFreePurchase, commitCrystalWalletUpdate, commitGoldWalletUpdate]
   );
 
   const handlePurchaseSpecialOffer = useCallback(
     (offerId: string): SpecialOfferActionResult => {
+      if (isAdminSandboxActiveRef.current) {
+        const res = applyAdminFreePurchase({
+          kind: 'special_offer',
+          offerId,
+          nowMs: trustedNowMsRef.current,
+        });
+        return {
+          ok: res.ok,
+          message: res.message,
+          error: res.ok ? undefined : res.error,
+          nextCrystalWallet: res.bundle.crystalWallet,
+          nextGoldWallet: res.bundle.goldWallet,
+        };
+      }
       const offer = getSpecialOffersCatalog(trustedNowMsRef.current).find((o) => o.id === offerId);
       if (!offer) {
         return {
@@ -4048,7 +4561,7 @@ function SwampGhostApp() {
       }
       return res;
     },
-    [commitCrystalWalletUpdate, commitGoldWalletUpdate]
+    [applyAdminFreePurchase, commitCrystalWalletUpdate, commitGoldWalletUpdate]
   );
 
   const handleClaimWeeklyCrystalQuest = useCallback(
@@ -4236,8 +4749,8 @@ function SwampGhostApp() {
   );
 
   const dailyLoginStatus = useMemo(
-    () => getDailyLoginStatus(goldWallet, effectiveDailyDateKey),
-    [goldWallet, effectiveDailyDateKey]
+    () => getDailyLoginStatus(effectiveGoldWallet, effectiveDailyDateKey),
+    [effectiveGoldWallet, effectiveDailyDateKey]
   );
 
   // Automatically present Daily Login Rewards STRICTLY ONCE per trusted calendar day on first entry.
@@ -4477,7 +4990,11 @@ function SwampGhostApp() {
 
   const handleSelectProfileAvatar = useCallback(
     (avatarId: ProfileAvatarId) => {
-      const res = selectProfileAvatar(avatarId, progressionRef.current, ownedHelperIds);
+      if (isAdminSandboxActiveRef.current) {
+        setSelectedProfileAvatarId(avatarId);
+        return { ok: true as const, avatarId };
+      }
+      const res = selectProfileAvatar(avatarId, effectiveProgressionRef.current, ownedHelperIds);
       if (res.ok) {
         setSelectedProfileAvatarId(res.avatarId);
       }
@@ -4788,21 +5305,20 @@ function SwampGhostApp() {
 
   const handleOpenChest = useCallback(
     (chestType: TreasureChestType): ChestOpenOutcome => {
+      const isSandbox = isAdminSandboxActiveRef.current;
       const outcome = openTreasureChest(
-        progressionRef.current,
-        goldWalletRef.current,
+        effectiveProgressionRef.current,
+        effectiveGoldWalletRef.current,
         chestType,
-        { isAdminTest: adminTestActiveRef.current }
+        { isAdminTest: isSandbox ? false : adminTestActiveRef.current }
       );
       if (outcome.ok) {
-        progressionRef.current = outcome.nextState;
-        setProgression(outcome.nextState);
-        saveProgressionState(outcome.nextState);
+        commitEffectiveProgressionUpdate(outcome.nextState);
         commitGoldWalletUpdate(outcome.nextWallet);
       }
       return outcome;
     },
-    [commitGoldWalletUpdate]
+    [commitEffectiveProgressionUpdate, commitGoldWalletUpdate]
   );
 
   const bulkChestOpenInFlightRef = useRef(false);
@@ -4821,24 +5337,23 @@ function SwampGhostApp() {
           outcomes: [],
           headline: 'Sandıklar Açılıyor',
           subtext: 'Lütfen mevcut açılışın tamamlanmasını bekle.',
-          nextState: progressionRef.current,
-          nextWallet: goldWalletRef.current,
+          nextState: effectiveProgressionRef.current,
+          nextWallet: effectiveGoldWalletRef.current,
         };
       }
       bulkChestOpenInFlightRef.current = true;
       try {
+        const isSandbox = isAdminSandboxActiveRef.current;
         const outcome = openAllTreasureChests(
-          progressionRef.current,
-          goldWalletRef.current,
+          effectiveProgressionRef.current,
+          effectiveGoldWalletRef.current,
           {
             chestType,
-            isAdminTest: adminTestActiveRef.current,
+            isAdminTest: isSandbox ? false : adminTestActiveRef.current,
           }
         );
         if (outcome.ok) {
-          progressionRef.current = outcome.nextState;
-          setProgression(outcome.nextState);
-          saveProgressionState(outcome.nextState);
+          commitEffectiveProgressionUpdate(outcome.nextState);
           commitGoldWalletUpdate(outcome.nextWallet);
           triggerHapticFeedback(playerSettingsRef.current, [18, 28, 22]);
         }
@@ -4847,7 +5362,7 @@ function SwampGhostApp() {
         bulkChestOpenInFlightRef.current = false;
       }
     },
-    [commitGoldWalletUpdate]
+    [commitEffectiveProgressionUpdate, commitGoldWalletUpdate]
   );
 
   // Shop Chest opening bridge: preserves existing normal/gold/special chest odds & adds rare_item/weekly_special
@@ -4882,12 +5397,13 @@ function SwampGhostApp() {
         return { ok: true, message: outcome.headline, reveal };
       }
 
+      const isSandbox = isAdminSandboxActiveRef.current;
       const prem = openPremiumShopChest(
-        crystalWalletRef.current,
-        goldWalletRef.current,
+        effectiveCrystalWalletRef.current,
+        effectiveGoldWalletRef.current,
         chestType as PremiumShopChestType,
         {
-          isAdminTest: adminTestActiveRef.current,
+          isAdminTest: isSandbox ? false : adminTestActiveRef.current,
           timestampMs: trustedNowMsRef.current,
         }
       );
@@ -4920,23 +5436,26 @@ function SwampGhostApp() {
       if (bulkChestOpenInFlightRef.current) {
         return { ok: false, message: 'Sandıklar zaten açılıyor.' };
       }
-      if (adminTestActiveRef.current) {
+      const isSandbox = isAdminSandboxActiveRef.current;
+      if (adminTestActiveRef.current && !isSandbox) {
         return { ok: false, message: 'Admin Test Modunda toplu sandık açılamaz.' };
       }
 
       bulkChestOpenInFlightRef.current = true;
       try {
         if (chestType === 'normal' || chestType === 'gold' || chestType === 'special') {
-          const stdRes = openAllTreasureChests(progressionRef.current, goldWalletRef.current, {
-            chestType,
-            isAdminTest: false,
-          });
+          const stdRes = openAllTreasureChests(
+            effectiveProgressionRef.current,
+            effectiveGoldWalletRef.current,
+            {
+              chestType,
+              isAdminTest: false,
+            }
+          );
           if (!stdRes.ok) {
             return { ok: false, message: stdRes.error || 'Sandıklar açılamadı.' };
           }
-          progressionRef.current = stdRes.nextState;
-          setProgression(stdRes.nextState);
-          saveProgressionState(stdRes.nextState);
+          commitEffectiveProgressionUpdate(stdRes.nextState);
           commitGoldWalletUpdate(stdRes.nextWallet);
           swampAudio.unlock();
           swampAudio.playCollectGold();
@@ -4966,8 +5485,8 @@ function SwampGhostApp() {
         }
 
         const premBulk = openAllPremiumShopChestsOfType(
-          crystalWalletRef.current,
-          goldWalletRef.current,
+          effectiveCrystalWalletRef.current,
+          effectiveGoldWalletRef.current,
           chestType as PremiumShopChestType,
           {
             isAdminTest: false,
@@ -5004,7 +5523,7 @@ function SwampGhostApp() {
         bulkChestOpenInFlightRef.current = false;
       }
     },
-    [commitCrystalWalletUpdate, commitGoldWalletUpdate]
+    [commitCrystalWalletUpdate, commitEffectiveProgressionUpdate, commitGoldWalletUpdate]
   );
 
   const handleOpenAllShopChests = useCallback((): ShopActionOutcome => {
@@ -5012,16 +5531,17 @@ function SwampGhostApp() {
       return { ok: false, message: 'Sandıklar zaten açılıyor.' };
     }
     const ownedStd =
-      (progressionRef.current.chests.normal ?? 0) +
-      (progressionRef.current.chests.gold ?? 0) +
-      (progressionRef.current.chests.special ?? 0);
+      (effectiveProgressionRef.current.chests.normal ?? 0) +
+      (effectiveProgressionRef.current.chests.gold ?? 0) +
+      (effectiveProgressionRef.current.chests.special ?? 0);
     const ownedPrem =
-      (crystalWalletRef.current.premiumChests.rare_item ?? 0) +
-      (crystalWalletRef.current.premiumChests.weekly_special ?? 0);
+      (effectiveCrystalWalletRef.current.premiumChests.rare_item ?? 0) +
+      (effectiveCrystalWalletRef.current.premiumChests.weekly_special ?? 0);
     if (ownedStd + ownedPrem <= 0) {
       return { ok: false, message: 'Açılacak sandığın yok.' };
     }
-    if (adminTestActiveRef.current) {
+    const isSandbox = isAdminSandboxActiveRef.current;
+    if (adminTestActiveRef.current && !isSandbox) {
       return { ok: false, message: 'Admin Test Modunda toplu sandık açılamaz.' };
     }
 
@@ -5032,13 +5552,15 @@ function SwampGhostApp() {
       const itemCounts = new Map<string, number>();
 
       if (ownedStd > 0) {
-        const stdRes = openAllTreasureChests(progressionRef.current, goldWalletRef.current, {
-          isAdminTest: false,
-        });
+        const stdRes = openAllTreasureChests(
+          effectiveProgressionRef.current,
+          effectiveGoldWalletRef.current,
+          {
+            isAdminTest: false,
+          }
+        );
         if (stdRes.ok) {
-          progressionRef.current = stdRes.nextState;
-          setProgression(stdRes.nextState);
-          saveProgressionState(stdRes.nextState);
+          commitEffectiveProgressionUpdate(stdRes.nextState);
           commitGoldWalletUpdate(stdRes.nextWallet);
           totalOpened += stdRes.openedCount;
           totalGold += stdRes.totalGoldAwarded;
@@ -5048,8 +5570,8 @@ function SwampGhostApp() {
         }
       }
 
-      let curCrystal = crystalWalletRef.current;
-      let curGold = goldWalletRef.current;
+      let curCrystal = effectiveCrystalWalletRef.current;
+      let curGold = effectiveGoldWalletRef.current;
       const premTypes: readonly PremiumShopChestType[] = ['rare_item', 'weekly_special'];
       for (const pType of premTypes) {
         let safety = curCrystal.premiumChests[pType] ?? 0;
@@ -5070,10 +5592,10 @@ function SwampGhostApp() {
           }
         }
       }
-      if (curCrystal !== crystalWalletRef.current) {
+      if (curCrystal !== effectiveCrystalWalletRef.current) {
         commitCrystalWalletUpdate(curCrystal);
       }
-      if (curGold !== goldWalletRef.current) {
+      if (curGold !== effectiveGoldWalletRef.current) {
         commitGoldWalletUpdate(curGold);
       }
 
@@ -5101,22 +5623,22 @@ function SwampGhostApp() {
     } finally {
       bulkChestOpenInFlightRef.current = false;
     }
-  }, [commitCrystalWalletUpdate, commitGoldWalletUpdate]);
+  }, [commitCrystalWalletUpdate, commitEffectiveProgressionUpdate, commitGoldWalletUpdate]);
 
   const progressionBadges = useMemo(
-    () => countClaimableProgressionBadges(progression, selectedDifficulty),
-    [progression, selectedDifficulty]
+    () => countClaimableProgressionBadges(effectiveProgression, selectedDifficulty),
+    [effectiveProgression, selectedDifficulty]
   );
 
   const homeDockBadges = useMemo(
     () =>
       computeHomeDockBadges({
-        progression,
+        progression: effectiveProgression,
         selectedDifficulty,
-        crystalWallet,
+        crystalWallet: effectiveCrystalWallet,
         trustedNowMs,
       }),
-    [progression, selectedDifficulty, crystalWallet, trustedNowMs]
+    [effectiveProgression, selectedDifficulty, effectiveCrystalWallet, trustedNowMs]
   );
 
   // Keyboard shortcuts wired to live game state transitions (disabled while intro, modals, or inputs are active)
@@ -5246,25 +5768,29 @@ function SwampGhostApp() {
   ]);
 
   const activeEquippedEffectId =
-    goldWallet.equippedEffectId && isEffectId(goldWallet.equippedEffectId)
-      ? goldWallet.equippedEffectId
+    effectiveGoldWallet.equippedEffectId && isEffectId(effectiveGoldWallet.equippedEffectId)
+      ? effectiveGoldWallet.equippedEffectId
       : null;
 
-  const equippedHelperLevel = goldWallet.equippedHelperId
-    ? goldWallet.helperLevels[goldWallet.equippedHelperId] ?? 1
+  const equippedHelperLevel = effectiveGoldWallet.equippedHelperId
+    ? effectiveGoldWallet.helperLevels[effectiveGoldWallet.equippedHelperId] ?? 1
     : 0;
-  const phoenixQuotaExhausted = isPhoenixQuotaExhausted(phoenixDailyQuota);
-  const phoenixQuotaRemainingSec = getPhoenixQuotaRemainingSeconds(phoenixDailyQuota);
+  const phoenixQuotaExhausted = isAdminSandboxActive
+    ? false
+    : isPhoenixQuotaExhausted(phoenixDailyQuota);
+  const phoenixQuotaRemainingSec = isAdminSandboxActive
+    ? PHOENIX_DAILY_QUOTA_SECONDS
+    : getPhoenixQuotaRemainingSeconds(phoenixDailyQuota);
   const activeHelperConfig = useMemo(
     () => ({
-      helperId: goldWallet.equippedHelperId,
+      helperId: effectiveGoldWallet.equippedHelperId,
       level: equippedHelperLevel,
       enabled: helperEnabled,
       phoenixQuotaExhausted,
       phoenixQuotaRemainingSec,
     }),
     [
-      goldWallet.equippedHelperId,
+      effectiveGoldWallet.equippedHelperId,
       equippedHelperLevel,
       helperEnabled,
       phoenixQuotaExhausted,
@@ -5348,7 +5874,11 @@ function SwampGhostApp() {
         selectedDifficulty={selectedDifficulty}
         titleSelectedDifficulty={titleSelectedDifficulty}
         difficultySelectionWarning={titleSelectionWarning}
-        profile={profile}
+        profile={
+          isAdminSandboxActive
+            ? { ...profile, totalCoins: effectiveGoldWallet.balance }
+            : profile
+        }
         isSignedIn={Boolean(authUser)}
         isOnline={isOnline}
         pendingCount={pendingCount}
@@ -5378,7 +5908,7 @@ function SwampGhostApp() {
         startConfirmOpen={Boolean(startConfirmState)}
         worldMapOpen={worldMapOpen}
         canAccessAdmin={canAccessAdmin}
-        abilityCharges={goldWallet.abilityCharges}
+        abilityCharges={effectiveGoldWallet.abilityCharges}
         abilityNotice={abilityNotice}
         guidedAbilityId={guidedAbility?.abilityId ?? null}
         guidedAbilityPrompt={guidedAbility?.guidedPrompt ?? null}
@@ -5398,25 +5928,33 @@ function SwampGhostApp() {
           })
         }
         onOpenGoldOptions={handleOpenGoldOptions}
-        crystalBalance={crystalWallet.balance}
-        onOpenHomeGoldPackages={() =>
+        crystalBalance={effectiveCrystalWallet.balance}
+        onOpenHomeGoldPackages={() => {
+          if (isAdminSandboxActive) {
+            handleOpenShop('crystals', { singleTabOnly: false });
+            return;
+          }
           handleOpenParentalGate(
             'real_money_store',
             'Google Play Altın & Kristal Paketleri',
             'Sabit ve şeffaf içerikli altın ve kristal paketleri yalnızca Android Google Play sürümünde satın alınabilir.',
             undefined,
             { initialSection: 'gold' }
-          )
-        }
-        onOpenHomeCrystalPackages={() =>
+          );
+        }}
+        onOpenHomeCrystalPackages={() => {
+          if (isAdminSandboxActive) {
+            handleOpenShop('crystals', { singleTabOnly: false });
+            return;
+          }
           handleOpenParentalGate(
             'real_money_store',
             'Google Play Altın & Kristal Paketleri',
             'Sabit ve şeffaf içerikli altın ve kristal paketleri yalnızca Android Google Play sürümünde satın alınabilir.',
             undefined,
             { initialSection: 'crystal' }
-          )
-        }
+          );
+        }}
         onOpenShop={() => handleOpenShop('special_offers', { singleTabOnly: false })}
         onOpenDeals={() => handleOpenShop('daily_deals', { singleTabOnly: true })}
         onOpenProgression={() => handleOpenProgression('collection', { singleSectionMode: null })}
@@ -5441,7 +5979,7 @@ function SwampGhostApp() {
         onDismissNewGhostUnlock={handleDismissNewGhostUnlock}
         onDismissSmartTutorial={() => setActiveSmartTutorial(null)}
         ownedHelperIds={ownedHelperIds}
-        helperLevels={goldWallet.helperLevels}
+        helperLevels={effectiveGoldWallet.helperLevels}
         dragonEvolutionLevel={dragonEvolutionLevel || 1}
         onToggleHelperEnabled={handleToggleHelperEnabled}
         onSelectActiveHelper={handleSelectActiveHelper}
@@ -5512,7 +6050,7 @@ function SwampGhostApp() {
       {levelCompleteData && (
         <LevelCompleteModal
           data={levelCompleteData}
-          abilityCharges={goldWallet.abilityCharges}
+          abilityCharges={effectiveGoldWallet.abilityCharges}
           onReplay={handleReplayCompletedLevel}
           onContinue={handleContinueAfterLevelComplete}
           onReturnToMap={handleReturnToMapFromLevelComplete}
@@ -5521,12 +6059,17 @@ function SwampGhostApp() {
       )}
       {worldMapOpen && (
         <WorldMapView
-          key={worldMapAdminPreview ? 'admin-preview' : selectedDifficulty}
-          progress={worldMapAdminPreview ? createAdminPreviewMapProgress() : activeMapProgress}
-          playedLevels={worldMapAdminPreview ? [] : activePlayedLevels}
+          key={worldMapAdminPreview || isAdminSandboxActive ? 'admin-preview' : selectedDifficulty}
+          progress={
+            worldMapAdminPreview || isAdminSandboxActive
+              ? createAdminPreviewMapProgress(activeMapProgress)
+              : activeMapProgress
+          }
+          playedLevels={worldMapAdminPreview || isAdminSandboxActive ? [] : activePlayedLevels}
           initialZoneId={worldMapZone}
+          initialFocusLevel={worldMapFocusLevel}
           difficulty={selectedDifficulty}
-          isAdminPreview={worldMapAdminPreview}
+          isAdminPreview={worldMapAdminPreview || isAdminSandboxActive}
           showMap1CompletionCeremony={map1CeremonyOpen}
           map1RewardPoints={map1CeremonyReward}
           onDismissCeremony={() => setMap1CeremonyOpen(false)}
@@ -5561,6 +6104,7 @@ function SwampGhostApp() {
         isAndroidPlayRuntime={isAndroidGooglePlay}
         serverVerificationConfigured={Boolean(googlePlayServerStatus?.verificationConfigured)}
         billingBusy={googlePlayBillingBusy}
+        adminSandboxFreeBuy={isAdminSandboxActive}
         statusMessage={phoenixOfferStatus}
         onPurchase={() => {
           void handlePurchasePhoenixGhost();
@@ -5575,7 +6119,7 @@ function SwampGhostApp() {
             text: 'Efsanevi Anka Hayaleti aktif yardımcı olarak seçildi!',
           });
         }}
-        isPhoenixEquipped={goldWallet.equippedHelperId === PHOENIX_HELPER_ID}
+        isPhoenixEquipped={effectiveGoldWallet.equippedHelperId === PHOENIX_HELPER_ID}
       />
       <DragonOfferModal
         open={dragonIntroModalOpen}
@@ -5597,13 +6141,14 @@ function SwampGhostApp() {
         open={worldMapDragonDetailOpen}
         helperId={DRAGON_HELPER_ID}
         owned={dragonOwned}
-        equipped={goldWallet.equippedHelperId === DRAGON_HELPER_ID}
+        equipped={effectiveGoldWallet.equippedHelperId === DRAGON_HELPER_ID}
         currentLevel={dragonOwned ? dragonEvolutionLevel || 1 : 0}
-        goldBalance={goldWallet.balance}
-        crystalBalance={crystalWallet.balance}
+        goldBalance={effectiveGoldWallet.balance}
+        crystalBalance={effectiveCrystalWallet.balance}
         purchaseLock={null}
         dragonCatalog={dragonStoreCatalog}
         billingBusyProductId={billingBusyProductId}
+        adminSandboxFreeBuy={isAdminSandboxActive}
         onToggleEquipHelper={(helperId) => {
           handleShopToggleEquip(helperId);
         }}
@@ -5620,11 +6165,11 @@ function SwampGhostApp() {
       />
       <GhostShopModal
         open={shopOpen}
-        goldWallet={goldWallet}
-        displayGold={goldWallet.balance}
-        crystalWallet={crystalWallet}
-        permanentExtraLife={permanentExtraLife}
-        progression={progression}
+        goldWallet={effectiveGoldWallet}
+        displayGold={effectiveGoldWallet.balance}
+        crystalWallet={effectiveCrystalWallet}
+        permanentExtraLife={effectivePermanentExtraLife}
+        progression={effectiveProgression}
         trustedNowMs={trustedNowMs}
         selectedDifficulty={selectedDifficulty}
         initialTab={shopInitialTab}
@@ -5633,6 +6178,7 @@ function SwampGhostApp() {
           VISUAL_EFFECT_INTENSITY_META[playerSettings.visualEffectIntensity].enabled
         }
         isAdminTest={adminTestActiveRef.current}
+        adminSandboxFreeBuy={isAdminSandboxActive}
         pausedFromGameplay={wasPlayingBeforeShopRef.current}
         isAndroidPlayRuntime={isAndroidGooglePlay}
         billingStatus={googlePlayServerStatus}
@@ -5642,8 +6188,8 @@ function SwampGhostApp() {
         goldStoreProducts={googlePlayProducts}
         extraLifeStoreProduct={extraLifeStoreProduct}
         phoenixStoreProduct={phoenixStoreProduct}
-        phoenixQuotaRemainingSec={getPhoenixQuotaRemainingSeconds(phoenixDailyQuota)}
-        phoenixQuotaExhausted={isPhoenixQuotaExhausted(phoenixDailyQuota)}
+        phoenixQuotaRemainingSec={phoenixQuotaRemainingSec}
+        phoenixQuotaExhausted={phoenixQuotaExhausted}
         dragonStoreCatalog={dragonStoreCatalog}
         playerMaxLevel={activeDifficultyMaxLevel}
         unlockedDifficulties={unlockedDifficulties}
@@ -5684,11 +6230,12 @@ function SwampGhostApp() {
         open={progressionOpen}
         initialTab={progressionInitialTab}
         singleSectionMode={progressionSingleSection}
-        progression={progression}
-        goldBalance={goldWallet.balance}
+        progression={effectiveProgression}
+        goldBalance={effectiveGoldWallet.balance}
         selectedDifficulty={selectedDifficulty}
         isAdminTest={adminTestActiveRef.current}
-        crystalWallet={crystalWallet}
+        adminSandboxFreeBuy={isAdminSandboxActive}
+        crystalWallet={effectiveCrystalWallet}
         onClaimDailyQuest={handleClaimDailyQuest}
         onClaimAllDailyQuests={handleClaimAllDailyQuests}
         onClaimAchievement={handleClaimAchievement}
@@ -5700,7 +6247,7 @@ function SwampGhostApp() {
         onOpenAllPremiumChestsOfType={handleOpenAllShopChestsOfType}
         selectedProfileAvatarId={selectedProfileAvatarId}
         ownedHelperIds={ownedHelperIds}
-        helperLevels={goldWallet.helperLevels}
+        helperLevels={effectiveGoldWallet.helperLevels}
         dragonEvolutionLevel={dragonEvolutionLevel || 1}
         avatarSelectionMode={progressionAvatarPickerMode}
         onSelectProfileAvatar={handleSelectProfileAvatar}
@@ -5721,7 +6268,7 @@ function SwampGhostApp() {
       />
       <DailyLoginModal
         open={dailyLoginOpen}
-        goldWallet={goldWallet}
+        goldWallet={effectiveGoldWallet}
         todayDateKey={effectiveDailyDateKey}
         isAdminTest={adminTestActiveRef.current}
         onClaimDailyLogin={handleClaimDailyLogin}
@@ -5779,7 +6326,7 @@ function SwampGhostApp() {
       <GoldOptionsModal
         open={goldOptionsOpen}
         totalCoins={
-          goldWallet.balance +
+          effectiveGoldWallet.balance +
           (hud.phase === 'playing' || hud.phase === 'paused'
             ? Math.max(0, hud.runCoins - creditedRunCoinsRef.current)
             : 0)
@@ -5796,6 +6343,10 @@ function SwampGhostApp() {
         onOpenDailyLoginCalendar={handleOpenDailyLogin}
         onOpenParentalStore={() => {
           setGoldOptionsOpen(false);
+          if (isAdminSandboxActive) {
+            handleOpenShop('crystals', { singleTabOnly: false });
+            return;
+          }
           handleOpenParentalGate(
             'real_money_store',
             'Google Play Altın Paketleri',
@@ -5816,9 +6367,9 @@ function SwampGhostApp() {
       <ProfileModal
         open={profileOpen}
         profile={profile}
-        goldWallet={goldWallet}
+        goldWallet={effectiveGoldWallet}
         mapProgressStore={mapProgressStore}
-        progression={progression}
+        progression={effectiveProgression}
         isSignedIn={Boolean(authUser)}
         pendingCount={pendingCount}
         canAccessAdmin={canAccessAdmin}
@@ -5853,6 +6404,17 @@ function SwampGhostApp() {
           onOpenAdminMapPreview={handleOpenAdminMapPreview}
           onAdminSetLives={handleAdminSetLives}
           onAdminSpawnLifeDrop={handleAdminSpawnLifeDrop}
+          adminSandboxActive={isAdminSandboxActive}
+          sandboxOwnedHelperIds={ownedHelperIds}
+          sandboxEquippedHelperId={effectiveGoldWallet.equippedHelperId}
+          sandboxHelperEnabled={helperEnabled}
+          sandboxHelperLevels={effectiveGoldWallet.helperLevels}
+          onToggleAdminSandbox={handleToggleAdminSandbox}
+          onUnlockAllAdminContent={handleUnlockAllAdminContent}
+          onAdminSelectHelper={handleAdminSelectHelper}
+          onAdminSetHelperLevel={handleAdminSetHelperLevel}
+          onAdminToggleHelperEnabled={handleAdminToggleHelperEnabled}
+          onOpenAdminFreeShop={handleOpenAdminFreeShop}
           onClose={handleCloseAdminPanel}
         />
       )}

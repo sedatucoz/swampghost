@@ -155,24 +155,31 @@ export function createInitialMapProgress(): WorldMapProgress {
   };
 }
 
-export function createAdminPreviewMapProgress(): WorldMapProgress {
+export function createAdminPreviewMapProgress(
+  baseProgress?: WorldMapProgress | null
+): WorldMapProgress {
   const completedLevels: Record<number, LevelCompletionRecord> = {};
-  for (let lvl = 1; lvl <= MAX_PLAYABLE_RELEASE_LEVEL; lvl++) {
-    completedLevels[lvl] = {
-      completed: lvl < 11,
-      stars: lvl < 11 ? 3 : 0,
-      bestScore: lvl < 11 ? lvl * 250 : 0,
-    };
+  if (baseProgress) {
+    for (let lvl = 1; lvl <= MAX_PLAYABLE_RELEASE_LEVEL; lvl++) {
+      const rec = baseProgress.completedLevels[lvl];
+      if (rec?.completed) {
+        completedLevels[lvl] = {
+          completed: true,
+          stars: Math.max(1, Math.min(3, Math.floor(rec.stars || 1))) as 1 | 2 | 3,
+          bestScore: Math.max(0, Math.round(rec.bestScore || 0)),
+        };
+      }
+    }
   }
   return {
     version: 1,
     highestUnlockedLevel: MAX_PLAYABLE_RELEASE_LEVEL,
-    totalXp: 0,
+    totalXp: baseProgress?.totalXp ?? 0,
     completedLevels,
-    map1Completed: true,
+    map1Completed: Boolean(baseProgress?.map1Completed || completedLevels[10]?.completed),
     map2Unlocked: true,
-    map2Completed: false,
-    claimedBossMapRewards: { 10: true },
+    map2Completed: Boolean(baseProgress?.map2Completed || completedLevels[20]?.completed),
+    claimedBossMapRewards: { ...(baseProgress?.claimedBossMapRewards ?? {}) },
   };
 }
 
@@ -508,8 +515,16 @@ export function normalizeMapProgress(raw: unknown): WorldMapProgress {
     }
   }
 
+  let hasCompletedMap2Level = false;
+  for (let lvl = 11; lvl <= MAX_PLAYABLE_RELEASE_LEVEL; lvl++) {
+    if (completedLevels[lvl]?.completed) {
+      hasCompletedMap2Level = true;
+      break;
+    }
+  }
+
   const map1Completed = Boolean(obj.map1Completed || completedLevels[10]?.completed);
-  const map2Unlocked = Boolean(obj.map2Unlocked || map1Completed);
+  const map2Unlocked = Boolean(obj.map2Unlocked || map1Completed || hasCompletedMap2Level);
   const map2Completed = Boolean(obj.map2Completed || completedLevels[20]?.completed);
 
   const rawHighest = Number.isFinite(Number(obj.highestUnlockedLevel))
@@ -878,5 +893,49 @@ export function getHighestCompletedLevelFromMapStore(store: WorldMapProgressStor
     }
   }
   return highest;
+}
+
+export interface LevelCompletionFlowInput {
+  readonly completionId: string;
+  readonly completedLevel: number;
+  readonly isBoss: boolean;
+  readonly isAdminTest: boolean;
+  readonly alreadyCompletedBefore: boolean;
+  readonly alreadyProcessedCompletionId: boolean;
+}
+
+export interface LevelCompletionFlowDecision {
+  readonly validLevel: boolean;
+  readonly duplicateCompletion: boolean;
+  readonly shouldShowModal: boolean;
+  readonly shouldPersistProgress: boolean;
+  readonly isReplay: boolean;
+}
+
+/**
+ * Separates showing LevelCompleteModal from persisting new progression/rewards:
+ * - Previously completed levels (replays) ALWAYS open LevelCompleteModal on completion.
+ * - First-time completions, Boss completions (L10/L20), and isolated Admin replays ALL open LevelCompleteModal.
+ * - Duplicate completionIds for the same completion are strictly blocked so the modal never double-opens.
+ * - Progression/wallet persistence runs strictly for non-admin sessions (`shouldPersistProgress`).
+ */
+export function resolveLevelCompletionFlow(
+  input: LevelCompletionFlowInput
+): LevelCompletionFlowDecision {
+  const maxAllowedLevel = input.isAdminTest ? MAX_GAME_LEVEL : MAX_PLAYABLE_RELEASE_LEVEL;
+  const validLevel =
+    Number.isInteger(input.completedLevel) &&
+    input.completedLevel >= 1 &&
+    input.completedLevel <= maxAllowedLevel;
+  const duplicateCompletion = !input.completionId || input.alreadyProcessedCompletionId;
+  const shouldShowModal = validLevel && !duplicateCompletion;
+  const shouldPersistProgress = shouldShowModal && !input.isAdminTest;
+  return {
+    validLevel,
+    duplicateCompletion,
+    shouldShowModal,
+    shouldPersistProgress,
+    isReplay: Boolean(input.alreadyCompletedBefore),
+  };
 }
 

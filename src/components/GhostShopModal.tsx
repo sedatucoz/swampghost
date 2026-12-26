@@ -149,6 +149,7 @@ export interface GhostShopModalProps {
   singleTabOnly?: boolean;
   effectsEnabled?: boolean;
   isAdminTest?: boolean;
+  adminSandboxFreeBuy?: boolean;
   pausedFromGameplay?: boolean;
   parentalPurchaseProtection?: boolean;
   isAndroidPlayRuntime: boolean;
@@ -275,6 +276,7 @@ export function GhostShopModal({
   initialTab = 'special_offers',
   singleTabOnly = false,
   isAdminTest = false,
+  adminSandboxFreeBuy = false,
   pausedFromGameplay = false,
   parentalPurchaseProtection = false,
   isAndroidPlayRuntime,
@@ -483,6 +485,10 @@ export function GhostShopModal({
     description: string,
     action: () => void
   ) => {
+    if (adminSandboxFreeBuy) {
+      action();
+      return;
+    }
     if (parentalPurchaseProtection && onRequireParentalGate) {
       onRequireParentalGate(title, description, action);
       return;
@@ -808,9 +814,14 @@ export function GhostShopModal({
             </div>
           </div>
 
-          {isAdminTest && (
-            <div className="mt-2 px-2.5 py-1 rounded-lg bg-[#3B2610]/90 border border-[#F59E0B]/55 text-[11px] text-[#FDE68A] font-semibold">
-              Admin Test Modu aktif — gerçek satın alma ve kalıcı kayıt işlemleri izole edilir.
+          {(isAdminTest || adminSandboxFreeBuy) && (
+            <div
+              data-testid="shop-admin-banner"
+              className="mt-2 px-2.5 py-1 rounded-lg bg-[#3B2610]/90 border border-[#F59E0B]/55 text-[11px] text-[#FDE68A] font-semibold"
+            >
+              {adminSandboxFreeBuy
+                ? 'Tam Yetkili Admin Test Modu aktif — tüm mağaza, altın, kristal ve gerçek para ürünleri izole test oturumunda ÜCRETSİZ alınır (normal oyuncu verileri korunur).'
+                : 'Admin Test Modu aktif — gerçek satın alma ve kalıcı kayıt işlemleri izole edilir.'}
             </div>
           )}
 
@@ -986,19 +997,21 @@ export function GhostShopModal({
                       const isFull = currentStock >= ABILITY_MAX_CHARGES;
                       const fitsCapacity =
                         currentStock + chosenPack.packSize <= ABILITY_MAX_CHARGES;
-                      const canAfford = goldWallet.balance >= chosenPack.goldPrice;
+                      const canAfford =
+                        adminSandboxFreeBuy || goldWallet.balance >= chosenPack.goldPrice;
                       const lockRule =
                         GOLD_SHOP_DUAL_LOCKS[`${abilityId}_${chosenPack.packSize}x`] ??
                         GOLD_SHOP_DUAL_LOCKS[`${abilityId}_1x`];
-                      const lockEval = lockRule
-                        ? evaluateShopPurchaseLock({
-                            paymentCurrency: 'gold',
-                            requiredLevel: lockRule.requiredLevel,
-                            requiredDifficulty: lockRule.requiredDifficulty,
-                            playerMaxLevel,
-                            unlockedDifficulties,
-                          })
-                        : null;
+                      const lockEval =
+                        !adminSandboxFreeBuy && lockRule
+                          ? evaluateShopPurchaseLock({
+                              paymentCurrency: 'gold',
+                              requiredLevel: lockRule.requiredLevel,
+                              requiredDifficulty: lockRule.requiredDifficulty,
+                              playerMaxLevel,
+                              unlockedDifficulties,
+                            })
+                          : null;
                       const isDualLocked = Boolean(lockEval && !lockEval.allowed);
                       const disabled = isFull || !fitsCapacity;
                       const fxKey = `magic-${abilityId}`;
@@ -1264,10 +1277,13 @@ export function GhostShopModal({
                             unlockedDifficulties,
                           })
                         : null;
-                      const chestLocked = Boolean(chestLockEval && !chestLockEval.allowed);
-                      const canAfford = isCrystal
-                        ? crystalWallet.balance >= offer.price
-                        : goldWallet.balance >= offer.price;
+                      const chestLocked =
+                        !adminSandboxFreeBuy && Boolean(chestLockEval && !chestLockEval.allowed);
+                      const canAfford =
+                        adminSandboxFreeBuy ||
+                        (isCrystal
+                          ? crystalWallet.balance >= offer.price
+                          : goldWallet.balance >= offer.price);
                       const fxKey = `chest-${offer.chestType}`;
                       const fxActive = isPurchaseFxActive(fxKey);
 
@@ -1928,10 +1944,11 @@ export function GhostShopModal({
                     const isBusy = billingBusyProductId === pack.productId;
                     const tier = getCrystalArtTier(pack.productId);
                     const canPurchaseNow =
-                      isAndroidPlayRuntime &&
-                      pack.availableForPurchase &&
-                      Boolean(billingStatus?.verificationConfigured) &&
-                      !isAdminTest;
+                      adminSandboxFreeBuy ||
+                      (isAndroidPlayRuntime &&
+                        pack.availableForPurchase &&
+                        Boolean(billingStatus?.verificationConfigured) &&
+                        !isAdminTest);
 
                     const fxKey = `crystal-${pack.productId}`;
                     const fxActive = isPurchaseFxActive(fxKey);
@@ -2005,10 +2022,11 @@ export function GhostShopModal({
                       {goldStoreProducts.map((pack) => {
                         const isBusy = billingBusyProductId === pack.productId;
                         const canPurchaseNow =
-                          isAndroidPlayRuntime &&
-                          pack.availableForPurchase &&
-                          Boolean(billingStatus?.verificationConfigured) &&
-                          !isAdminTest;
+                          adminSandboxFreeBuy ||
+                          (isAndroidPlayRuntime &&
+                            pack.availableForPurchase &&
+                            Boolean(billingStatus?.verificationConfigured) &&
+                            !isAdminTest);
                         const fxKey = `gold-pack-${pack.productId}`;
                         const fxActive = isPurchaseFxActive(fxKey);
 
@@ -2471,6 +2489,7 @@ export function GhostShopModal({
                             : 1;
                           const spriteSrc = getHelperSpritePath(def.id, helperLevel);
                           const permanentlyUnlocked =
+                            adminSandboxFreeBuy ||
                             owned ||
                             unlockedCatalogSet.has(def.id) ||
                             playerMaxLevel >= def.unlockLevel;
@@ -2752,20 +2771,22 @@ export function GhostShopModal({
             : 1;
           const unlockedSet = new Set(goldWallet.unlockedCatalogHelperIds ?? []);
           const permUnlocked =
+            adminSandboxFreeBuy ||
             inspectedOwned ||
             unlockedSet.has(inspectedHelperId) ||
             playerMaxLevel >= inspectedDef.unlockLevel;
           if (!isInspectedDragon && !permUnlocked) return null;
-          const inspectedLock = isInspectedDragon
-            ? null
-            : evaluateShopPurchaseLock({
-                paymentCurrency: inspectedDef.currency,
-                requiredLevel: inspectedDef.unlockLevel,
-                requiredDifficulty: inspectedDef.requiredDifficulty,
-                playerMaxLevel,
-                unlockedDifficulties,
-                permanentlyUnlocked: permUnlocked,
-              });
+          const inspectedLock =
+            adminSandboxFreeBuy || isInspectedDragon
+              ? null
+              : evaluateShopPurchaseLock({
+                  paymentCurrency: inspectedDef.currency,
+                  requiredLevel: inspectedDef.unlockLevel,
+                  requiredDifficulty: inspectedDef.requiredDifficulty,
+                  playerMaxLevel,
+                  unlockedDifficulties,
+                  permanentlyUnlocked: permUnlocked,
+                });
 
           return (
             <HelperEvolutionDetailModal
@@ -2779,6 +2800,7 @@ export function GhostShopModal({
               purchaseLock={inspectedLock}
               dragonCatalog={resolvedDragonCatalog}
               billingBusyProductId={billingBusyProductId}
+              adminSandboxFreeBuy={adminSandboxFreeBuy}
               onBuyCatalogHelper={(hId) => {
                 if (inspectedLock && !inspectedLock.allowed) {
                   showToast('warn', inspectedLock.reason ?? `Seviye ${inspectedDef.unlockLevel} ile açılır.`);

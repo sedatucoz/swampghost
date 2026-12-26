@@ -53,11 +53,13 @@ import {
   type SwampCrystalWalletState,
 } from '../game/crystalAndShopSystem';
 import {
+  DEFAULT_COLLECTION_AVATAR_ENTRY_ID,
   DEFAULT_PROFILE_AVATAR_ID,
   listHelperProfileAvatarOptions,
   makeCollectionAvatarId,
   resolveEffectiveProfileAvatar,
   type ProfileAvatarId,
+  type ProfileAvatarOption,
   type SelectProfileAvatarResult,
 } from '../game/profileAvatar';
 import { validateUsername } from '../game/username';
@@ -89,6 +91,7 @@ interface ProgressionHubModalProps {
   goldBalance: number;
   selectedDifficulty: DifficultyId;
   isAdminTest?: boolean;
+  adminSandboxFreeBuy?: boolean;
   crystalWallet?: SwampCrystalWalletState;
   onClaimDailyQuest: (questId: string) => { ok: boolean; error?: string };
   onClaimAllDailyQuests?: () => {
@@ -276,6 +279,7 @@ export function ProgressionHubModal({
   goldBalance,
   selectedDifficulty,
   isAdminTest = false,
+  adminSandboxFreeBuy = false,
   crystalWallet,
   onClaimDailyQuest,
   onClaimAllDailyQuests,
@@ -315,6 +319,11 @@ export function ProgressionHubModal({
   const [milestoneDiff, setMilestoneDiff] = useState<DifficultyId>(selectedDifficulty);
   const [selectedCollectionEntry, setSelectedCollectionEntry] =
     useState<GhostCollectionEntryDefinition | null>(null);
+  const [pendingAvatarConfirm, setPendingAvatarConfirm] = useState<{
+    readonly avatarId: ProfileAvatarId;
+    readonly name: string;
+    readonly previewAvatar: ProfileAvatarOption;
+  } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [chestAnimStage, setChestAnimStage] = useState<'idle' | 'shaking' | 'revealed'>('idle');
   const [openingChestType, setOpeningChestType] = useState<
@@ -326,7 +335,6 @@ export function ProgressionHubModal({
     NonNullable<ProgressionPremiumChestOutcome['reveal']> | null
   >(null);
   const [countdownText, setCountdownText] = useState<string>(() => getCountdownToLocalMidnight());
-  const [chestAudioKey, setChestAudioKey] = useState<string | null>(null);
   const [editingUsername, setEditingUsername] = useState(false);
   const [usernameInput, setUsernameInput] = useState(playerProfile?.username ?? '');
   const [usernameSaving, setUsernameSaving] = useState(false);
@@ -350,6 +358,7 @@ export function ProgressionHubModal({
       setActiveTab(effectiveSingleSection ?? initialTab);
       setMilestoneDiff(selectedDifficulty);
       setSelectedCollectionEntry(null);
+      setPendingAvatarConfirm(null);
       setNotice(null);
       setCountdownText(getCountdownToLocalMidnight());
       setEditingUsername(false);
@@ -361,6 +370,7 @@ export function ProgressionHubModal({
       chestOpenLockRef.current = false;
     } else {
       setSelectedCollectionEntry(null);
+      setPendingAvatarConfirm(null);
       setChestAnimStage('idle');
       setOpeningChestType(null);
       setLastOutcome(null);
@@ -370,22 +380,39 @@ export function ProgressionHubModal({
     }
   }, [open, initialTab, effectiveSingleSection, selectedDifficulty, playerProfile?.username]);
 
-  const chestScreenActive = open && (activeTab === 'chests' || chestAnimStage !== 'idle');
+  useEffect(() => {
+    if (!open || !pendingAvatarConfirm) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setPendingAvatarConfirm(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [open, pendingAvatarConfirm]);
+
+  const chestScreenActive =
+    open && ((effectiveSingleSection ?? activeTab) === 'chests' || chestAnimStage !== 'idle');
 
   useEffect(() => {
     const wasActive = prevChestScreenActiveRef.current;
     prevChestScreenActiveRef.current = chestScreenActive;
-    if (!chestScreenActive && wasActive) {
-      setChestAudioKey(null);
+    if (chestScreenActive && !wasActive) {
+      chestScreenVisitSeqRef.current += 1;
+      const nextKey = `chest-screen-visit-${chestScreenVisitSeqRef.current}`;
+      onChestScreenAudioChange?.({
+        active: true,
+        triggerKey: nextKey,
+      });
+    } else if (!chestScreenActive && wasActive) {
       swampAudio.stopChestOpenMusic();
+      onChestScreenAudioChange?.({
+        active: false,
+        triggerKey: null,
+      });
     }
-  }, [chestScreenActive]);
-
-  useEffect(() => {
-    onChestScreenAudioChange?.({
-      active: false,
-      triggerKey: null,
-    });
   }, [chestScreenActive, onChestScreenAudioChange]);
 
   useEffect(() => {
@@ -432,14 +459,68 @@ export function ProgressionHubModal({
     if (!onSelectProfileAvatar) return;
     const res = onSelectProfileAvatar(avatarId);
     if (res.ok) {
-      flashNotice(`Profil hayaleti güncellendi: ${label}`);
-      if (avatarSelectionMode) {
-        setSelectedCollectionEntry(null);
-        onClose();
-      }
+      flashNotice(`Profil resmin güncellendi: ${label}`);
+      setPendingAvatarConfirm(null);
+      setSelectedCollectionEntry(null);
     } else if (res.error) {
       flashNotice(res.error);
+      setPendingAvatarConfirm(null);
     }
+  };
+
+  const openAvatarConfirmForCollectionEntry = (entry: GhostCollectionEntryDefinition) => {
+    if (!onSelectProfileAvatar) return;
+    const avatarId = makeCollectionAvatarId(entry.id);
+    setPendingAvatarConfirm({
+      avatarId,
+      name: entry.name,
+      previewAvatar: {
+        id: avatarId,
+        source: 'collection',
+        name: entry.name,
+        subtitle: entry.isBoss
+          ? `Seviye ${entry.unlockLevel} · Boss`
+          : `Seviye ${entry.unlockLevel} Hayaleti`,
+        collectionEntryId: entry.id,
+        ghostKind: entry.kind,
+        unlocked: true,
+        isDefault: entry.id === DEFAULT_COLLECTION_AVATAR_ENTRY_ID,
+      },
+    });
+  };
+
+  const openAvatarConfirmForHelperOption = (option: ProfileAvatarOption) => {
+    if (!onSelectProfileAvatar || !option.unlocked) return;
+    setPendingAvatarConfirm({
+      avatarId: option.id,
+      name: option.name,
+      previewAvatar: option,
+    });
+  };
+
+  const openDefaultAvatarConfirm = () => {
+    if (!onSelectProfileAvatar) return;
+    const normalEntry = COLLECTION_CATALOG.find(
+      (entry) => entry.id === DEFAULT_COLLECTION_AVATAR_ENTRY_ID
+    );
+    if (normalEntry) {
+      openAvatarConfirmForCollectionEntry(normalEntry);
+      return;
+    }
+    setPendingAvatarConfirm({
+      avatarId: DEFAULT_PROFILE_AVATAR_ID,
+      name: 'Normal Hayalet',
+      previewAvatar: {
+        id: DEFAULT_PROFILE_AVATAR_ID,
+        source: 'collection',
+        name: 'Normal Hayalet',
+        subtitle: 'Varsayılan Profil Hayaleti',
+        collectionEntryId: DEFAULT_COLLECTION_AVATAR_ENTRY_ID,
+        ghostKind: 'normal',
+        unlocked: true,
+        isDefault: true,
+      },
+    });
   };
 
   const dailyQuests = useMemo(
@@ -493,7 +574,6 @@ export function ProgressionHubModal({
     setChestAnimStage('shaking');
     chestOpenAnimSeqRef.current += 1;
     const triggerKey = `chest-open:${chestOpenAnimSeqRef.current}`;
-    setChestAudioKey(triggerKey);
     swampAudio.triggerChestOpenMusic(triggerKey);
     if (chestTimerRef.current !== null) window.clearTimeout(chestTimerRef.current);
     chestTimerRef.current = window.setTimeout(() => {
@@ -517,7 +597,6 @@ export function ProgressionHubModal({
     setChestAnimStage('shaking');
     chestOpenAnimSeqRef.current += 1;
     const triggerKey = `chest-open-bulk:${chestOpenAnimSeqRef.current}`;
-    setChestAudioKey(triggerKey);
     swampAudio.triggerChestOpenMusic(triggerKey);
     if (chestTimerRef.current !== null) window.clearTimeout(chestTimerRef.current);
     chestTimerRef.current = window.setTimeout(() => {
@@ -545,7 +624,6 @@ export function ProgressionHubModal({
     setChestAnimStage('shaking');
     chestOpenAnimSeqRef.current += 1;
     const triggerKey = `chest-open-premium:${chestOpenAnimSeqRef.current}`;
-    setChestAudioKey(triggerKey);
     swampAudio.triggerChestOpenMusic(triggerKey);
     if (chestTimerRef.current !== null) window.clearTimeout(chestTimerRef.current);
     chestTimerRef.current = window.setTimeout(() => {
@@ -709,11 +787,16 @@ export function ProgressionHubModal({
               {effectiveSingleSection === 'collection' && playerProfile && (
                 <div
                   data-testid="unified-profile-player-card"
+                  data-active-avatar-id={activeProfileAvatar.id}
+                  data-active-avatar-name={activeProfileAvatar.name}
                   className="rounded-xl border-2 border-[#6D28D9] bg-gradient-to-br from-[#2B1746] via-[#221238] to-[#190D2B] p-3 text-[#FAF0D7] shadow-inner space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[#E7BC5C] bg-[#162734] p-1 shadow-[0_2px_10px_rgba(0,0,0,0.5)]">
+                      <div
+                        data-testid="unified-profile-avatar-frame"
+                        className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[#E7BC5C] bg-[#162734] p-1 shadow-[0_2px_10px_rgba(0,0,0,0.5)]"
+                      >
                         <ProfileAvatarRenderer avatar={activeProfileAvatar} className="h-10 w-10" />
                         <span
                           data-testid="unified-profile-level-badge"
@@ -752,6 +835,17 @@ export function ProgressionHubModal({
                           </span>
                           <span>·</span>
                           <span>{isSignedIn ? 'Online Hesap' : 'Yerel Hesap'}</span>
+                          {onSelectProfileAvatar &&
+                            activeProfileAvatar.id !== DEFAULT_PROFILE_AVATAR_ID && (
+                              <button
+                                type="button"
+                                data-testid="reset-default-avatar-btn"
+                                onClick={openDefaultAvatarConfirm}
+                                className="rounded-md border border-[#E7BC5C]/65 bg-[#3B1E5E] px-1.5 py-[1px] text-[9.5px] font-extrabold text-[#FDE68A] transition hover:bg-[#4C267A] cursor-pointer"
+                              >
+                                Varsayılan
+                              </button>
+                            )}
                         </div>
                       </div>
                     </div>
@@ -963,73 +1057,6 @@ export function ProgressionHubModal({
                 </div>
               )}
 
-              {onSelectProfileAvatar && (
-                <div
-                  data-testid="collection-profile-avatar-banner"
-                  className={`flex items-center justify-between gap-2.5 rounded-xl border-2 p-2.5 shadow-inner ${
-                    avatarSelectionMode
-                      ? 'border-[#6D28D9] bg-gradient-to-r from-[#3B1E5E] via-[#2C1547] to-[#23113A] text-[#FAF0D7]'
-                      : 'border-[#6B4423] bg-[#DFC592] text-[#2B1B10]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-[#E7BC5C] bg-[#1A2D38] p-1 shadow-[0_2px_8px_rgba(0,0,0,0.45)]">
-                      <ProfileAvatarRenderer avatar={activeProfileAvatar} className="h-9 w-9" />
-                    </div>
-                    <div className="min-w-0">
-                      <div
-                        className={`text-[10px] font-black uppercase tracking-wider ${
-                          avatarSelectionMode ? 'text-[#FDE047]' : 'text-[#6B4423]'
-                        }`}
-                      >
-                        Aktif Profil Hayaleti
-                      </div>
-                      <div
-                        data-testid="collection-active-avatar-name"
-                        className="truncate text-xs sm:text-sm font-extrabold leading-tight"
-                      >
-                        {activeProfileAvatar.name}
-                      </div>
-                      <p
-                        className={`text-[10px] font-semibold leading-snug ${
-                          avatarSelectionMode ? 'text-[#E9D5FF]' : 'text-[#5C3D24]'
-                        }`}
-                      >
-                        Sahip olduğun herhangi bir hayaleti profil simgesi olarak seçebilirsin.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {activeProfileAvatar.id !== DEFAULT_PROFILE_AVATAR_ID && (
-                      <button
-                        type="button"
-                        data-testid="reset-default-avatar-btn"
-                        onClick={() =>
-                          handleChooseProfileAvatar(DEFAULT_PROFILE_AVATAR_ID, 'Normal Hayalet')
-                        }
-                        className="shrink-0 rounded-lg border-2 border-[#26160C] bg-[#F5B928] px-2 py-1 text-[10px] font-black text-[#26160C] shadow-[0_2px_0_#26160C] hover:bg-[#FACC15] active:translate-y-[1px] cursor-pointer"
-                      >
-                        Varsayılan
-                      </button>
-                    )}
-                    {avatarSelectionMode && (
-                      <SwampButton
-                        variant="confirm"
-                        data-testid="avatar-picker-confirm-btn"
-                        onClick={() => {
-                          setSelectedCollectionEntry(null);
-                          onClose();
-                        }}
-                        className="shrink-0 !h-[36px] !min-w-[104px]"
-                        textClassName="!text-[11px]"
-                      >
-                        Tamam
-                      </SwampButton>
-                    )}
-                  </div>
-                </div>
-              )}
-
               <div className="rounded-xl border-2 border-[#6B4423] bg-[#E8D09E] p-2.5 shadow-inner space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -1037,7 +1064,9 @@ export function ProgressionHubModal({
                       Hayalet Koleksiyonu
                     </h3>
                     <p className="text-[10px] font-semibold text-[#5C3D24] leading-snug">
-                      Açılan hayaletlere dokunarak detayını incele veya profil simgesi seç.
+                      {avatarSelectionMode
+                        ? 'Profil resmi yapmak istediğin hayaletin görseline dokun.'
+                        : 'Açılan hayaletlere dokunarak detayını incele veya profil simgesi seç.'}
                     </p>
                   </div>
                   <span
@@ -1151,7 +1180,13 @@ export function ProgressionHubModal({
                             type="button"
                             data-testid={`collection-card-${entry.id}`}
                             data-unlocked="1"
-                            onClick={() => setSelectedCollectionEntry(entry)}
+                            onClick={() => {
+                              if (onSelectProfileAvatar && avatarSelectionMode) {
+                                openAvatarConfirmForCollectionEntry(entry);
+                              } else {
+                                setSelectedCollectionEntry(entry);
+                              }
+                            }}
                             className={`relative flex flex-col justify-between rounded-xl border-[1.5px] p-1.5 text-left transition cursor-pointer active:scale-[0.98] ${
                               isActiveProfileAvatar
                                 ? 'ring-2 ring-[#7C3AED] border-[#7C3AED] bg-[#F5EEFF]'
@@ -1264,7 +1299,7 @@ export function ProgressionHubModal({
                           type="button"
                           data-testid={`helper-avatar-card-${option.helperId}`}
                           data-unlocked="1"
-                          onClick={() => handleChooseProfileAvatar(option.id, option.name)}
+                          onClick={() => openAvatarConfirmForHelperOption(option)}
                           className={`relative flex flex-col justify-between rounded-xl border-[1.5px] p-1.5 text-left transition cursor-pointer active:scale-[0.98] ${
                             isActive
                               ? 'ring-2 ring-[#7C3AED] border-[#7C3AED] bg-[#F5EEFF]'
@@ -1768,10 +1803,10 @@ export function ProgressionHubModal({
                               <button
                                 type="button"
                                 data-testid={`open-chest-btn-${chestType}`}
-                                disabled={owned <= 0 || isAdminTest || chestAnimStage !== 'idle'}
+                                disabled={owned <= 0 || (isAdminTest && !adminSandboxFreeBuy) || chestAnimStage !== 'idle'}
                                 onClick={() => handleTriggerOpenChest(chestType)}
                                 className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3.5 text-xs font-black transition whitespace-nowrap ${
-                                  owned > 0 && !isAdminTest && chestAnimStage === 'idle'
+                                  owned > 0 && (!isAdminTest || adminSandboxFreeBuy) && chestAnimStage === 'idle'
                                     ? 'bg-[#F5B928] text-[#26160C] shadow-[0_2px_0_#26160C] hover:bg-[#FACC15] active:translate-y-[1px] cursor-pointer'
                                     : 'bg-[#D5C29B] text-[#7A6345] opacity-70 cursor-not-allowed'
                                 }`}
@@ -1783,10 +1818,10 @@ export function ProgressionHubModal({
                                 <button
                                   type="button"
                                   data-testid={`open-all-chest-btn-${chestType}`}
-                                  disabled={owned <= 0 || isAdminTest || chestAnimStage !== 'idle'}
+                                  disabled={owned <= 0 || (isAdminTest && !adminSandboxFreeBuy) || chestAnimStage !== 'idle'}
                                   onClick={() => handleTriggerOpenAllChests(chestType)}
                                   className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3 text-[11px] font-black transition whitespace-nowrap ${
-                                    owned > 0 && !isAdminTest && chestAnimStage === 'idle'
+                                    owned > 0 && (!isAdminTest || adminSandboxFreeBuy) && chestAnimStage === 'idle'
                                       ? 'bg-[#2F6A4A] text-[#FEF3C7] shadow-[0_2px_0_#1A3D2A] hover:bg-[#3A7D58] active:translate-y-[1px] cursor-pointer'
                                       : 'bg-[#D5C29B] text-[#7A6345] opacity-70 cursor-not-allowed'
                                   }`}
@@ -1863,10 +1898,10 @@ export function ProgressionHubModal({
                                   <button
                                     type="button"
                                     data-testid={`open-chest-btn-${premiumType}`}
-                                    disabled={owned <= 0 || isAdminTest || chestAnimStage !== 'idle'}
+                                    disabled={owned <= 0 || (isAdminTest && !adminSandboxFreeBuy) || chestAnimStage !== 'idle'}
                                     onClick={() => handleTriggerOpenPremiumChest(premiumType, false)}
                                     className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3.5 text-xs font-black transition whitespace-nowrap ${
-                                      owned > 0 && !isAdminTest && chestAnimStage === 'idle'
+                                      owned > 0 && (!isAdminTest || adminSandboxFreeBuy) && chestAnimStage === 'idle'
                                         ? 'bg-[#F5B928] text-[#26160C] shadow-[0_2px_0_#26160C] hover:bg-[#FACC15] active:translate-y-[1px] cursor-pointer'
                                         : 'bg-[#D5C29B] text-[#7A6345] opacity-70 cursor-not-allowed'
                                     }`}
@@ -1879,10 +1914,10 @@ export function ProgressionHubModal({
                                   <button
                                     type="button"
                                     data-testid={`open-all-chest-btn-${premiumType}`}
-                                    disabled={owned <= 0 || isAdminTest || chestAnimStage !== 'idle'}
+                                    disabled={owned <= 0 || (isAdminTest && !adminSandboxFreeBuy) || chestAnimStage !== 'idle'}
                                     onClick={() => handleTriggerOpenPremiumChest(premiumType, true)}
                                     className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-xl border-2 border-[#26160C] px-3 text-[11px] font-black transition whitespace-nowrap ${
-                                      owned > 0 && !isAdminTest && chestAnimStage === 'idle'
+                                      owned > 0 && (!isAdminTest || adminSandboxFreeBuy) && chestAnimStage === 'idle'
                                         ? 'bg-[#2F6A4A] text-[#FEF3C7] shadow-[0_2px_0_#1A3D2A] hover:bg-[#3A7D58] active:translate-y-[1px] cursor-pointer'
                                         : 'bg-[#D5C29B] text-[#7A6345] opacity-70 cursor-not-allowed'
                                     }`}
@@ -1934,10 +1969,10 @@ export function ProgressionHubModal({
                       <button
                         type="button"
                         data-testid="open-all-chests-global-btn"
-                        disabled={isAdminTest || chestAnimStage !== 'idle'}
+                        disabled={(isAdminTest && !adminSandboxFreeBuy) || chestAnimStage !== 'idle'}
                         onClick={() => handleTriggerOpenAllChests(undefined)}
                         className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#26160C] px-3.5 text-xs font-black transition whitespace-nowrap ${
-                          !isAdminTest && chestAnimStage === 'idle'
+                          (!isAdminTest || adminSandboxFreeBuy) && chestAnimStage === 'idle'
                             ? 'bg-[#2F6A4A] text-[#FEF3C7] shadow-[0_2px_0_#1A3D2A] hover:bg-[#3A7D58] active:translate-y-[1px] cursor-pointer'
                             : 'bg-[#B5C4BA] text-[#5B6B61] opacity-70 cursor-not-allowed'
                         }`}
@@ -2167,12 +2202,10 @@ export function ProgressionHubModal({
                         onClick={() => {
                           if (isCurrentAvatar) {
                             setSelectedCollectionEntry(null);
-                            if (avatarSelectionMode) {
-                              onClose();
-                            }
                             return;
                           }
-                          handleChooseProfileAvatar(avatarId, entry.name);
+                          setSelectedCollectionEntry(null);
+                          openAvatarConfirmForCollectionEntry(entry);
                         }}
                         className={`mt-3 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border-2 px-3 text-xs font-black transition cursor-pointer ${
                           isCurrentAvatar
@@ -2182,11 +2215,7 @@ export function ProgressionHubModal({
                       >
                         <Check className="h-4 w-4" aria-hidden="true" />
                         <span>
-                          {avatarSelectionMode
-                            ? 'Tamam'
-                            : isCurrentAvatar
-                            ? 'Aktif Profil Simgesi'
-                            : 'Profil Simgesi Yap'}
+                          {isCurrentAvatar ? 'Aktif Profil Simgesi' : 'Profil Simgesi Yap'}
                         </span>
                       </button>
                     );
@@ -2195,6 +2224,74 @@ export function ProgressionHubModal({
               </div>
             );
           })()}
+
+        {/* =============================================================== */}
+        {/* COMPACT PROFILE AVATAR CONFIRMATION DIALOG                      */}
+        {/* =============================================================== */}
+        {pendingAvatarConfirm && (
+          <div
+            data-testid="avatar-confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="avatar-confirm-title"
+            className="absolute inset-0 z-40 flex items-center justify-center bg-[#090512]/78 p-4 backdrop-blur-[2px]"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setPendingAvatarConfirm(null);
+              }
+            }}
+          >
+            <div className="w-full max-w-[320px] rounded-2xl border-[2.5px] border-[#E7BC5C] bg-gradient-to-b from-[#3B1E62] via-[#281344] to-[#1A0C2E] p-4 sm:p-5 text-center text-[#FAF0D7] shadow-[0_20px_48px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,232,174,0.3)]">
+              <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-2xl border-2 border-[#E7BC5C]/85 bg-[radial-gradient(circle_at_50%_40%,#244F5A_0%,#152C38_65%,#0D1824_100%)] p-2 shadow-[0_8px_22px_rgba(0,0,0,0.55),inset_0_1px_8px_rgba(253,230,138,0.18)]">
+                <ProfileAvatarRenderer
+                  avatar={pendingAvatarConfirm.previewAvatar}
+                  className="h-24 w-24"
+                />
+              </div>
+
+              <h4
+                id="avatar-confirm-title"
+                data-testid="avatar-confirm-name"
+                className="mt-3 font-display text-lg font-extrabold tracking-wide text-[#FDE68A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)]"
+              >
+                {pendingAvatarConfirm.name}
+              </h4>
+
+              <p
+                data-testid="avatar-confirm-message"
+                className="mt-1.5 text-xs sm:text-[13px] font-semibold leading-snug text-[#EFE3FF]"
+              >
+                Bu hayaleti profil resmin yapmak istiyor musun?
+              </p>
+
+              <div className="mt-4 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  data-testid="avatar-confirm-cancel-btn"
+                  onClick={() => setPendingAvatarConfirm(null)}
+                  className="inline-flex h-[44px] w-full items-center justify-center rounded-xl border-2 border-[#C8964C]/75 bg-gradient-to-b from-[#331A54] to-[#200E36] px-3 text-[13px] font-extrabold text-[#EFE3FF] shadow-[0_3px_0_#120720] transition hover:brightness-110 active:translate-y-[1px] cursor-pointer"
+                >
+                  Vazgeç
+                </button>
+
+                <SwampButton
+                  variant="confirm"
+                  data-testid="avatar-confirm-ok-btn"
+                  onClick={() =>
+                    handleChooseProfileAvatar(
+                      pendingAvatarConfirm.avatarId,
+                      pendingAvatarConfirm.name
+                    )
+                  }
+                  className="w-full !min-w-0 !h-[44px]"
+                  textClassName="!text-[13px]"
+                >
+                  Tamam
+                </SwampButton>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* =============================================================== */}
         {/* INTERACTIVE CHEST OPENING ANIMATION & REWARD REVEAL OVERLAY     */}

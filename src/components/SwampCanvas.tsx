@@ -59,6 +59,7 @@ import {
 import { countActiveCosmeticEffects } from '../game/cosmeticEffects';
 import { type EffectId } from '../game/cosmetics';
 import type { HelperCompanionConfig } from '../game/helperCompanion';
+import { isBossLevel } from '../game/boss';
 import { MAX_GAME_LEVEL, MAX_PLAYABLE_RELEASE_LEVEL } from '../game/levels';
 import { evaluateLevelItemIntroPhase } from '../game/levelItemGifts';
 import { getCharacterDefinition } from '../game/characters';
@@ -2881,15 +2882,16 @@ export const SwampCanvas = memo(function SwampCanvas({
         }
         if (stepEvents.leveledUpTo !== null) {
           swampAudio.playLevelUp();
-          const prevLevel = Math.max(1, stepEvents.leveledUpTo - 1);
-          if (prevLevel % 10 !== 0) {
-            const stats = gameState.lastCompletedLevelStats;
+          const stats = gameState.lastCompletedLevelStats;
+          const completedLvl =
+            stats && !stats.isBoss ? stats.level : Math.max(1, stepEvents.leveledUpTo - 1);
+          if (!isBossLevel(completedLvl)) {
             onLevelCompletedRef.current?.({
               completionId:
                 stats?.completionId ??
-                `I${gameState.engineInstanceId ?? 0}:R${gameState.runCounter}:L${prevLevel}:${gameState.levelCompletionSeq}`,
+                `I${gameState.engineInstanceId ?? 0}:R${gameState.runCounter}:L${completedLvl}:${gameState.levelCompletionSeq}`,
               difficulty: stats?.difficulty ?? gameState.difficulty,
-              completedLevel: stats?.level ?? prevLevel,
+              completedLevel: completedLvl,
               score: stats?.score ?? gameState.levelScore,
               coins: stats?.coins ?? gameState.levelEarnedCoins,
               xp: stats?.xp ?? gameState.levelEarnedXp,

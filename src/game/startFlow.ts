@@ -11,12 +11,16 @@ export interface PendingArenaLaunch {
 
 export type MainMenuStartDecision =
   | { readonly action: 'play_difficulty_intro'; readonly difficulty: DifficultyId }
-  | { readonly action: 'open_world_map'; readonly difficulty: DifficultyId; readonly level: number };
+  | {
+      readonly action: 'start_level_direct';
+      readonly difficulty: DifficultyId;
+      readonly level: number;
+    };
 
 export type PostOpeningIntroDecision = { readonly action: 'enter_main_menu' };
 
 export type PostDifficultyIntroDecision = {
-  readonly action: 'open_world_map';
+  readonly action: 'start_level_direct';
   readonly difficulty: DifficultyId;
   readonly level: number;
   readonly returnToMainMenu: false;
@@ -59,7 +63,8 @@ export function resolvePostOpeningIntroAction(_params?: {
 /**
  * Resolves what happens when the player presses BAŞLAT on the Main Menu.
  * - If the per-difficulty 2nd intro video has not been watched yet, play it once (sole trigger).
- * - Otherwise open the World Map directly without replaying Video 2.
+ * - Otherwise start the player's next playable level directly (Level 1 on first install,
+ *   or current next playable level for returning players) without redirecting to World Map.
  */
 export function resolveMainMenuStartAction(params: {
   difficulty: DifficultyId;
@@ -74,7 +79,7 @@ export function resolveMainMenuStartAction(params: {
     };
   }
   return {
-    action: 'open_world_map',
+    action: 'start_level_direct',
     difficulty: params.difficulty,
     level: safeLevel,
   };
@@ -83,7 +88,8 @@ export function resolveMainMenuStartAction(params: {
 /**
  * Resolves what happens immediately AFTER the 2nd intro video (DifficultyIntroPlayer)
  * finishes completely:
- * ALWAYS opens the World Map directly (never jumping straight into gameplay and never replaying).
+ * Directly launches the player's target playable level (Level 1 on first install, or next
+ * playable level for returning players) without redirecting to World Map or replaying.
  */
 export function resolvePostDifficultyIntroAction(params: {
   difficulty: DifficultyId;
@@ -91,7 +97,7 @@ export function resolvePostDifficultyIntroAction(params: {
 }): PostDifficultyIntroDecision {
   const safeLevel = Math.max(1, Math.floor(params.nextPlayableLevel));
   return {
-    action: 'open_world_map',
+    action: 'start_level_direct',
     difficulty: params.difficulty,
     level: safeLevel,
     returnToMainMenu: false,
